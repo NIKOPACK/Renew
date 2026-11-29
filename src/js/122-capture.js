@@ -2,7 +2,7 @@
 /* 精准做法：识别两次独立比对，不一致的字段标出来；原图裁剪放在旁边对照；没有答案的题盲解 3 次；你确认后才入库。 */
 const Cap = { qs: [], course: '', scope: 'all', imgs: [], urls: [], stage: '', total: '', defSec: '', err: '', batch: 0, ctl: null, args: null, saved: false };
 /* 「我的题目」课程在入库时才创建；识别时用一个空的占位课程 */
-const capC = cid => cid === '_new' ? COURSES.get(cid) || { id: '_new', title: '我的题目', chapters: [] } : COURSES.get(cid);
+const capC = cid => cid === '_new' ? [...COURSES.values()].find(x => !x.builtin && x.title === '我的题目') || { id: '_new', title: '我的题目', chapters: [] } : COURSES.get(cid);
 const CAP_TYPES = { choice: '单选', multi: '多选', tf: '判断', qa: '其他' };
 function capSecs(cid) { const c = COURSES.get(cid); return c ? courseSecs(c) : []; }
 function captureSheet({ course, files } = {}) {
@@ -60,10 +60,11 @@ ${fromText ? '' : 'page 第几张图（从 1 开始）；box 这道题（含选�
 「${c.title}」的小节：
 ${capSecList(c)}${fromText ? `\n\n文字：\n"""\n${fromText.slice(0, 30000)}\n"""` : ''}`;
 }
+const strv = v => typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
 function cleanQ(q, c, nImg) {
   const type = ['choice', 'multi', 'tf', 'qa'].includes(q?.type) ? q.type : 'qa';
   const box = Array.isArray(q?.box) && q.box.length === 4 && q.box.every(v => Number.isFinite(+v)) ? q.box.map(v => Math.max(0, Math.min(1000, +v))) : null;
-  return { page: Math.max(1, Math.min(nImg || 1, parseInt(q?.page) || 1)), box: box && box[2] > box[0] + 20 && box[3] > box[1] + 20 ? box : null, no: String(q?.no ?? '').slice(0, 8), type, stem: String(q?.stem || '').trim(), options: [].concat(q?.options || []).map(o => String(o).trim()).filter(Boolean).slice(0, 6), answer: String(q?.answer ?? '').trim(), mine: String(q?.mine ?? '').trim(), mark: q?.mark === 'right' || q?.mark === 'wrong' ? q.mark : '', sec: capSecs(c.id).some(s => s.id === q?.sec) ? q.sec : '', unsure: [].concat(q?.unsure || []).map(String) };
+  return { page: Math.max(1, Math.min(nImg || 1, parseInt(q?.page) || 1)), box: box && box[2] > box[0] + 20 && box[3] > box[1] + 20 ? box : null, no: strv(q?.no).slice(0, 8), type, stem: strv(q?.stem), options: (Array.isArray(q?.options) ? q.options : []).map(strv).filter(Boolean).slice(0, 6), answer: strv(q?.answer), mine: strv(q?.mine), mark: q?.mark === 'right' || q?.mark === 'wrong' ? q.mark : '', sec: capSecs(c.id).some(s => s.id === q?.sec) ? q.sec : '', unsure: [].concat(q?.unsure || []).map(String) };
 }
 /* 两次识别对齐：同一页同一题号优先，否则按顺序 */
 function capCompare(a, b) {
@@ -228,5 +229,7 @@ async function capCommit() {
   if (Cap.scope === 'wrong' && +Cap.total > live.length) attPaperCount({ sec: Cap.defSec, right: +Cap.total - live.length, wrong: 0, t: now });
   touched.forEach(saveSrs); Cap.saved = true; logEvent(`录题 ${recs.length} 道`); saveState();
   toast(`已入库 ${recs.length} 道`); Cap.stage = 'done';
-  Nav.stack.pop(); go('wrongbook', { course: Cap.course });
+  Nav.stack.pop(); const below = Nav.stack[Nav.stack.length - 1]; if (below?.view === 'wrongbook') { below.params = { course: Cap.course }; Nav.fx = 'pop'; render(true); } else go('wrongbook', { course: Cap.course });
 }
+const capDirty = () => !Cap.saved && (Cap.stage === 'recog' || Cap.stage === 'solve' || Cap.qs.some(q => !q.del));
+const capCancel = () => { Cap.batch++; Cap.ctl?.abort(); Cap.stage = 'done'; };

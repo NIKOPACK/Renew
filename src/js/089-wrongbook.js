@@ -63,7 +63,7 @@ function exportWrong(list) {
 const wbTabs = tab => `<div class="seg" id="wb-tab"><button data-t="todo" aria-pressed="${tab === 'todo'}">${ico('alert')}待巩固</button><button data-t="won" aria-pressed="${tab === 'won'}">${ico('trophy')}已攻克</button><button data-t="ask" aria-pressed="${tab === 'ask'}">${ico('chat')}问过</button></div>`;
 /* 问过的题：卡片上问 AI 和 AI 对话里的学习提问 */
 function viewAsked({ course = '' } = {}) {
-  const v = $('#view'), top = Nav.stack[Nav.stack.length - 1], all = askLive().slice().reverse();
+  const v = $('#view'), top = Nav.stack[Nav.stack.length - 1], all = askLive().filter(r => !S().hiddenCourses[r.c]).sort((a, b) => b.t - a.t);
   const courses = [...new Set(all.map(r => r.c).filter(id => COURSES.has(id)))].map(id => COURSES.get(id));
   const list = all.filter(r => !course || r.c === course), shown = list.slice(0, top.more ? 500 : 80);
   v.innerHTML = appbar('', askOn() ? '' : `<span class="pill warn">${ico('eyeoff')}未开启</span>`) + `<div class="wrap"><div class="stack">

@@ -12,6 +12,7 @@ function renderTabbar() {
   });
 }
 function go(view, params = {}, opt = {}) {
+  if (opt.tab && !opt.force && Nav.stack[Nav.stack.length - 1]?.view === 'capture' && typeof capDirty === 'function' && capDirty()) { confirmBox('放弃录入', '识别结果还没有入库。', '放弃', true).then(ok => { if (ok) { capCancel(); go(view, params, { ...opt, force: true }); } }); return; }
   const cur = Nav.stack[Nav.stack.length - 1]; if (cur) cur.y = scrollY;
   let keep = false;
   if (opt.tab) {

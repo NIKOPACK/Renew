@@ -48,11 +48,12 @@ function pfaRows(cid) {
   for (const r of attAll()) {
     if (r.ok === undefined || !r.first || r.c !== cid || r.self) continue;
     const sid = r.id ? ITEMS.get(r.id)?.sec : r.s; if (!sid || !SECS.has(sid)) continue;
-    const c = cnt.get(sid) || { s: 0, f: 0, ev: [] };
-    for (let k = 0; k < (r.k || 1); k++) { rows.push({ sid, y: r.ok ? 1 : 0, s: c.s, f: c.f, t: r.t, ev: c.ev.slice() }); r.ok ? c.s++ : c.f++; c.ev.push([r.t, r.ok ? 1 : 0]); }
+    const c = cnt.get(sid) || { s: 0, f: 0, a: 0, b: 0, t: r.t };
+    const dec = Math.pow(.5, Math.max(0, r.t - c.t) / DAY / MASTERY.half); c.a *= dec; c.b *= dec; c.t = r.t; // 学情页掌握度（Beta）的计数，按时间增量衰减
+    for (let k = 0; k < (r.k || 1); k++) { rows.push({ sid, y: r.ok ? 1 : 0, s: c.s, f: c.f, base: (1 + c.a) / (2 + c.a + c.b) }); r.ok ? (c.s++, c.a++) : (c.f++, c.b++); }
     cnt.set(sid, c);
   }
-  return rows;
+  return rows.length > 6000 ? rows.slice(-6000) : rows;
 }
 const sigm = z => 1 / (1 + Math.exp(-z));
 function pfaFit(rows, iters = 400) {
@@ -67,7 +68,7 @@ function pfaFit(rows, iters = 400) {
   return { b, g, rho, p: x => sigm((b.get(x.sid) || 0) + g * Math.log1p(x.s) + rho * Math.log1p(x.f)) };
 }
 /* 基线：学情页用的 Beta 掌握度（同样的半衰期），按时间顺序只用之前的作答 */
-const betaPred = x => { let a = 1, bb = 1; for (const [t, ok] of x.ev) { const w = Math.pow(.5, Math.max(0, x.t - t) / DAY / MASTERY.half); ok ? a += w : bb += w; } return a / (a + bb); };
+const betaPred = x => x.base;
 function fitPfa(cid) {
   const rows = pfaRows(cid); if (rows.length < MODEL_MIN.pfa) return { ok: false, n: rows.length, need: MODEL_MIN.pfa };
   const cut = Math.floor(rows.length * .8), train = rows.slice(0, cut), test = rows.slice(cut), m = pfaFit(train);

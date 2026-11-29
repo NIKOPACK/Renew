@@ -59,7 +59,7 @@ const Platform = {
       if (VizView.cur) return VizView.cur();
       const sh = $$('.sheet-wrap').filter(x => x.style.pointerEvents !== 'none').pop(); if (sh) return $('[data-close]', sh).click();
       if (Detail.cur) return Detail.cur();
-      const b = $('#view [data-back]') || $('#view [data-close-s]') || $('#ch-back'); if (b) return b.click();
+      const b = $('#view [data-back]') || $('#view [data-close-s]') || $('#ch-back') || $('body > [data-navfix] [data-back], body > [data-navfix] [data-close-s]'); if (b) return b.click(); // 转场中返回栏临时在 body 上
       if (Nav.tab !== 'today') return go('today', {}, { tab: true });
       (app.minimizeApp || app.exitApp).call(app);
     });

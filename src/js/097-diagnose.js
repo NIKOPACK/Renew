@@ -169,7 +169,8 @@ let reportBusy = false;
 async function runReport(c) {
   if (reportBusy || !AI.requireA()) return;
   const box = $('#in-report'); if (!box) return;
-  reportBusy = true; try { await runReport1(c, box); } finally { reportBusy = false; }
+  reportBusy = true; let ok = false; try { ok = await runReport1(c, box); } finally { reportBusy = false; }
+  if (ok && Nav.stack[Nav.stack.length - 1]?.view === 'insight') refresh(); // 生成结束后再刷新，避免还显示「分析中」
 }
 async function runReport1(c, box) {
   box.innerHTML = `<div class="card"><div class="prog"><span class="spin"></span>${ico('bulb')}关联知识点…</div></div>`;
@@ -180,10 +181,11 @@ async function runReport1(c, box) {
     if (!rep.findings.length) { if (S().reports?.[c.id]) { box.innerHTML = reportBlock(c); bindReport(box, c); toast('这次没有得到可靠的结论，保留上次的分析'); } else box.innerHTML = `<div class="card empty-s">${ico('alert')}这次没有得到可靠的结论，稍后再试</div>`; return; }
     (S().reports ||= {})[c.id] = { at: Date.now(), n: E.ins.n, M: E.M, R: E.R, ...rep }; saveState(); logEvent('学情分析 ' + c.title);
   } catch (e) { if (S().reports?.[c.id]) { box.innerHTML = reportBlock(c); bindReport(box, c); toast(AI.err(e)); } else box.innerHTML = `<div class="card empty-s">${ico('alert')}${esc(AI.err(e))}</div>`; return; }
-  if (Nav.stack[Nav.stack.length - 1]?.view === 'insight') refresh();
+  return true;
 }
 function reportBlock(c) {
   const r = S().reports?.[c.id];
+  if (reportBusy) return `<div class="card"><div class="prog"><span class="spin"></span>${ico('spark')}分析中…</div></div>`;
   if (!r) return `<button class="card rp-new" data-rp-run>${ico('spark', '', 'duo')}<span>${AI.A ? '生成分析' : 'AI 分析'}</span></button>`;
   const stale = courseInsight(c).n - r.n;
   const act = { practice: ['play', '练这些'], explain: ['bulb', '换个讲法'], variant: ['repeat', '举一反三'], review: ['review', '复习'] };
@@ -203,4 +205,5 @@ function reportAction({ type, ref }, c) {
   if (k === 'q' && it) return go('session', { kind: 'items', ids: [id], lab: '补弱' });
   if (k === 'k' && it) return practiceWeak({ it });
   if (sec) return practiceWeak({ sec });
+  toast('这条结论引用的内容已经删除，可以点「更新」重新分析');
 }

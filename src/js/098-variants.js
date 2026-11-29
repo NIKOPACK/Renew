@@ -24,6 +24,7 @@ ${it.q}${it.o ? '\n' + it.o.map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`
 }
 async function solveBlind(it, n = 3, signal) {
   const runs = await Promise.allSettled(Array.from({ length: n }, () => AI.A.json(solvePrompt(it), { signal, cache: false })));
+  if (runs.every(r => r.status === 'rejected') && runs[0].reason?.code !== 'invalid_json') throw runs[0].reason; // 网络、额度等错误：交给调用方提示
   const votes = [];
   for (const r of runs) {
     if (r.status !== 'fulfilled' || !r.value) continue;
@@ -72,6 +73,7 @@ function variantSheet(ids) {
         const { text } = await AI.A(variantPrompt(it), { signal: ctl.signal, cache: false });
         const cands = parseDSL(text, it.sec, 'v').items.filter(c => ['choice', 'multi', 'tf'].includes(c.t) || (c.t === 'qa' && asNum(c.a) != null)).slice(0, 3);
         let ok = 0, bad = 0; const good = [];
+        if (!cands.length) { row.innerHTML = `${ico('alert')}AI 没有给出可用的题`; continue; }
         for (const c of cands) {
           if (stopped) break; row.innerHTML = `<span class="spin" style="width:14px;height:14px;border-width:2px"></span> ${ico('check')}${ok} ${ico('x')}${bad}`;
           const r = await solveBlind(c, 3, ctl.signal); if (stopped) break; // 中途停止的不计为不一致

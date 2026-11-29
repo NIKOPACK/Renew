@@ -40,7 +40,7 @@ function addEv(e, ok, w, t, k = 1) { if (ok) e.a += w; else e.b += w; e.n += w; 
 /* 一次性算出所有小节与知识点的证据；作答记录有变化时缓存失效 */
 function evidence() {
   const list = attAll(), now = Date.now();
-  if (Att.ev && Att.ev.len === list.length && Att.ev.ver === Att.ver && now - Att.ev.at < 6e4) return Att.ev;
+  if (Att.ev && Att.ev.len === list.length && Att.ev.ver === Att.ver && Att.ev.items === ITEMS.size && now - Att.ev.at < 6e4) return Att.ev;
   const sec = new Map(), kp = new Map(), get = (m, k) => m.get(k) || (m.set(k, newEv()), m.get(k));
   for (const r of list) {
     if (r.ok === undefined || !r.first) continue;
@@ -52,7 +52,7 @@ function evidence() {
     const ks = it ? kpsOf(it) : [];
     for (const id of ks) addEv(get(kp, id), r.ok, base / ks.length, r.t, 1);
   }
-  Att.ev = { len: list.length, ver: Att.ver, at: now, sec, kp };
+  Att.ev = { len: list.length, ver: Att.ver, items: ITEMS.size, at: now, sec, kp };
   return Att.ev;
 }
 /* 记忆强度：当前回忆概率的平均值（只算学过的卡） */

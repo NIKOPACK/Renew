@@ -86,7 +86,7 @@ function secSheet(sec) {
 /* ---- 记忆：遗忘预测 + 最先忘的小节 + 预测准确度 + 个性化 ---- */
 function memTab(c) {
   const F = forgetForecast(c), pc = v => Math.round(v * 100) + '%';
-  if (!F.n) return `<div class="card empty-s">${ico('clock')}还没有学过的卡片</div>${modelCard(refreshModels(), c.id)}`;
+  if (!F.n) return `<div class="card empty-s">${ico('clock')}还没有学过的卡片</div>${modelCard(fitNow(), c.id)}`;
   const at = d => F.days[Math.min(Math.max(0, d), F.D)], minLo = Math.min(...F.days.map(p => p.lo)), y0 = Math.max(0, Math.min(F.target - .1, Math.floor(minLo * 10) / 10));
   const xt = [[0, '今天'], ...[7, 14].filter(d => d < F.D - 3).map(d => [d, d + '天']), [F.D, F.D + '天']];
   const chart = chartLine({ label: `不复习的话，接下来 ${F.D} 天预计还记得的比例`, x0: 0, x1: F.D, y0, y1: 1,
@@ -100,7 +100,7 @@ function memTab(c) {
   <div class="card card-in">${chart}<p class="ch-cap">${ico('hourglass')}预计还记得的比例；${F.n >= 5 ? '浅色带是 80% 的可能范围' : '卡片少于 5 张，暂不显示可能范围'}。拖动查看每一天</p></div>
   ${F.soon.length ? `<div class="gh"><b>最先忘</b><span class="num">${F.soon.length}</span></div><div class="group">${F.soon.slice(0, 6).map(x => `<div class="rowi wrow"><button class="grow wr-t" data-is="${x.sec.id}"><div class="t">${esc(x.sec.title)}</div><div class="m">${ico('clock')}${x.day === 0 ? '已低于目标' : `<span class="num">${x.day}</span> 天后低于目标`} · ${ico('layers')}<span class="num">${x.n}</span></div></button><button class="play sm" data-rv="${x.sec.id}" aria-label="复习这节">${ico('play', '', 'fill')}</button></div>`).join('')}</div>` : ''}
   ${calibration(c.id).n >= 200 ? calibrationCard(calibration(c.id)) : ''}
-  ${modelCard(refreshModels(), c.id)}`;
+  ${modelCard(fitNow(), c.id)}`;
 }
 /* 复习一节：按当前回忆概率从低到高 */
 function reviewSec(sec) {
@@ -168,3 +168,10 @@ function askBlock(c) {
 }
 /* 距离到期还有多久（按到期时间，不按间隔） */
 const dueText = st => !st?.due ? '' : st.due <= Date.now() ? '已到期，可以复习' : fmtIvl(st.due - Date.now()) + '后复习';
+/* 个性化模型：先显示上次的结果，需要重新计算时放到页面显示之后再算，算完刷新（数据多时也不卡住切换） */
+function fitNow() {
+  const fit = plan().fit;
+  if (!fit?.at) return refreshModels();
+  setTimeout(() => { const at = plan().fit?.at; refreshModels(); const top = Nav.stack[Nav.stack.length - 1]; if (plan().fit?.at !== at && top?.view === 'insight' && top.params?.tab === 'mem') refresh(); }, 400);
+  return fit;
+}

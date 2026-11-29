@@ -98,7 +98,7 @@ function navType(fx, prevImm, newImm) {
 /* ---- 左边缘右滑返回 ---- */
 (() => {
   let sx = 0, sy = 0, dx = 0, st = null, t0 = 0;
-  const backBtn = () => $('#view [data-back]') || $('#view [data-close-s]') || $('#ch-back');
+  const backBtn = () => $('#view [data-back]') || $('#view [data-close-s]') || $('#ch-back') || $('body > [data-navfix] [data-back], body > [data-navfix] [data-close-s]');
   addEventListener('touchstart', e => {
     st = null; if (e.touches.length !== 1 || !Motion.ok() || $('.sheet-wrap') || Detail.cur) return;
     const t = e.touches[0]; if (t.clientX > 28 || !backBtn()) return;

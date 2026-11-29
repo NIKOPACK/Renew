@@ -60,8 +60,8 @@ async function askFromChat(chat, um, text, att) {
     if (!j || j.study === false) { um.ask = { no: 1 }; return; }
     const sec = cands.some(x => x.s.id === j.sec) ? SECS.get(j.sec) : null, kind = ASK_KIND[j.kind] ? j.kind : 'concept';
     const kps = sec && secKps(sec).length === 1 ? [secKps(sec)[0].id] : [];
-    const prob = j.prob && String(j.prob.stem || '').trim() ? { stem: String(j.prob.stem).trim().slice(0, 1500), options: [].concat(j.prob.options || []).map(String).filter(Boolean).slice(0, 6), answer: String(j.prob.answer || '').trim().slice(0, 200) } : null;
-    const rec = askAdd({ id: newId('q'), t: um.t || Date.now(), src: 'chat', q: String(text || '').slice(0, 600), img: imgs.length ? 1 : 0, c: sec?.course || chat.ctx || '', s: sec?.id || '', kps, kind, topic: String(j.topic || '').trim().slice(0, 20), conf: String(j.confusion || '').trim().slice(0, 40), ...(prob ? { prob } : {}), by: 'ai', cid: chat.id });
+    const prob = j.prob && strv(j.prob.stem) ? { stem: strv(j.prob.stem).slice(0, 1500), options: (Array.isArray(j.prob.options) ? j.prob.options : []).map(strv).filter(Boolean).slice(0, 6), answer: strv(j.prob.answer).slice(0, 200) } : null;
+    const rec = askAdd({ id: newId('q'), t: um.t || Date.now(), src: 'chat', q: String(text || '').slice(0, 600), img: imgs.length ? 1 : 0, c: sec?.course || chat.ctx || '', s: sec?.id || '', kps, kind, topic: strv(j.topic).slice(0, 20), conf: strv(j.confusion).slice(0, 40), ...(prob ? { prob } : {}), by: 'ai', cid: chat.id });
     um.ask = { rid: rec.id };
   } catch { /* 分类失败不影响对话 */ }
   finally { Chat.save(); if (Nav.stack[Nav.stack.length - 1]?.view === 'ai' && Chat.cur === chat.id) drawMsgs(); }
@@ -90,11 +90,16 @@ function askPickSec(r, after) {
 async function askToCard(r) {
   if (!r.prob) return; const sec = SECS.get(r.s) || courseSecs(capCourse('_new'))[0];
   const p = r.prob, opt = p.options.length >= 2, t = opt ? 'choice' : 'qa';
-  let key = ansKey(t, p.answer), x = '';
-  if (!key && AI.A) { toast('AI 正在解这道题…'); try { const s = await solveBlind({ t, q: p.stem, o: opt ? p.options : undefined }, 3); if (s.agree >= 2) { key = s.key; x = s.x; } } catch {} }
+  let key = ansKey(t, p.answer), x = '', unsure = false;
+  if (!key) {
+    if (!AI.requireA()) return;
+    toast('AI 正在解这道题…');
+    try { const s = await solveBlind({ t, q: p.stem, o: opt ? p.options : undefined }, 3); if (s.agree >= 2) { key = s.key; x = s.x; } else unsure = true; }
+    catch (e) { toast(AI.err(e)); return; } // 出错不存，可以再试
+  }
   const it = opt && key ? { t: key.includes(',') ? 'multi' : 'choice', q: p.stem, o: p.options, a: key.includes(',') ? key.split(',').map(Number) : +key } : { t: 'qa', q: p.stem + (opt ? '\n\n' + p.options.map((o, j) => `${String.fromCharCode(65 + j)}. ${o}`).join('\n') : ''), a: key ? (key.startsWith('n:') ? key.slice(2) : p.answer || '') : '答案待确认', ...(key ? {} : { unk: 1 }) };
   Object.assign(it, { id: `${sec.id}-q${Date.now().toString(36)}`, pr: 1, src: 'ask', ...(x ? { x } : {}), ...(r.kps?.length ? { kps: r.kps, kpsBy: 'auto' } : {}) });
-  saveItems(sec.id, [it]); r.item = it.id; if (!r.s) { r.s = sec.id; r.c = sec.course; } askSave(r); logEvent('提问存为练习'); saveState(); toast('已加入练习');
+  saveItems(sec.id, [it]); r.item = it.id; if (!SECS.has(r.s)) { r.s = sec.id; r.c = sec.course; } askSave(r); logEvent('提问存为练习'); saveState(); toast(unsure ? 'AI 几次解答不一致，已加入练习，答案待确认' : '已加入练习');
 }
 
 /* ---- 统计：每节、每个知识点近 60 天被问了多少次（按时间衰减、按类型加权） ---- */
@@ -103,7 +108,7 @@ function askStats(cid) {
   const now = Date.now(), sec = new Map(), kp = new Map(), add = (m, k, r, w) => { const o = m.get(k) || { w: 0, n: 0, last: 0, kinds: {}, confs: [], ids: [] }; o.w += w; o.n++; o.last = Math.max(o.last, r.t); o.kinds[r.kind] = (o.kinds[r.kind] || 0) + 1; if (r.conf) o.confs.push(r.conf); o.ids.push(r.id); m.set(k, o); };
   let none = 0;
   for (const r of askLive()) {
-    if (cid && r.c !== cid) continue; if (now - r.t > 60 * DAY) continue;
+    if (cid && r.c !== cid) continue; if (now - r.t > 60 * DAY) continue; if (S().hiddenCourses[r.c] || S().sec[r.s] === 'skip') continue;
     const w = Math.pow(.5, (now - r.t) / DAY / 30) * (ASK_WEIGHT[r.kind] ?? 1);
     if (!r.s || !SECS.has(r.s)) { none++; continue; }
     add(sec, r.s, r, w); for (const k of r.kps || []) if (ITEMS.has(k)) add(kp, k, r, w / (r.kps.length || 1));

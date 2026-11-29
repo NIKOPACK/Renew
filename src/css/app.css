@@ -1229,3 +1229,5 @@ body.dtl-on{overflow:hidden}
 .sheet .small .ic{width:14px;height:14px;vertical-align:-2px;margin-right:3px}
 .wr-t .m{flex-wrap:nowrap;white-space:nowrap;min-width:0}.wr-t .m .ell{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
 [hidden]{display:none!important}
+.aqr .wr-t{min-width:0;overflow:hidden}.aqr .wr-t .m{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.km-leg .km-new{box-shadow:inset 0 0 0 1.5px var(--ink-3)}.km-leg .km-none{box-shadow:inset 0 0 0 1px var(--sep)}

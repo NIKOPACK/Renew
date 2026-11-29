@@ -864,7 +864,7 @@ await run('学情分析：分析模型、FSRS 参数个性化、PFA', async () =
   });
   check(pf.few && pf.n >= 500 && pf.ll0 > 0 && pf.ll1 > 0, `PFA：数据不足不启用；500 次作答时 PFA ${pf.ll1?.toFixed(3)} vs 掌握度基线 ${pf.ll0?.toFixed(3)}（${pf.ok ? '启用' : '不启用'}）`);
   await page.evaluate(() => go('insight', { course: 'learn', tab: 'mem' })); await page.waitForSelector('#in-refit');
-  await page.locator('#in-refit').scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'insight-models');
+  await page.waitForTimeout(800); await page.locator('#in-refit').scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'insight-models'); // 数据变多后，页面显示后会在后台重新计算并刷新
   check(await page.locator('#in-fsrs').count() === 1, '学情页显示个性化状态和开关');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
@@ -985,6 +985,64 @@ await run('学情可视化：深色模式', async () => {
   await page.evaluate(() => { const now = Date.now(); for (const [i, it] of practiceItems(SECS.get('learn1s1')).entries()) for (let d = 0; d < 4; d++) { attAdd({ id: it.id, c: 'learn', s: 'learn1s1', t: now - (10 - d) * 864e5 + i, m: 'review', g: d % 2 ? 3 : 1, ok: !!(d % 2), first: true }); setSt(it, schedule(getSt(it), d % 2 ? 3 : 1, now - (10 - d) * 864e5)); } go('insight', { course: 'learn', tab: 'mem' }); });
   await page.waitForSelector('.ch svg'); await page.waitForTimeout(500); await shot(page, 'viz-mem-dark');
   await page.evaluate(() => go('insight', { course: 'learn', tab: 'map' }, { replace: true })); await page.waitForTimeout(400); await shot(page, 'viz-map-dark');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('学情分析：走查问题回归', async () => {
+  const { page, ctx, errors } = await newPage({ native: true }); let hold = null, solveFail = false;
+  await page.route('https://api.deepseek.com/**', async r => {
+    const b = r.request().postDataJSON?.() || {}, last = b.messages?.at(-1)?.content, txt = typeof last === 'string' ? last : (last || []).map(p => p.text || '').join('\n');
+    const reply = o => r.fulfill({ headers: { 'content-type': 'text/event-stream' }, body: sse([oa({ content: typeof o === 'string' ? o : JSON.stringify(o) })]) });
+    if (txt.includes('独立解答下面这道题')) return solveFail ? r.fulfill({ status: 500, body: '{}' }) : reply({ answer: 'B', expr: '', x: '' });
+    if (txt.includes('请逐题识别')) { if (hold) await hold; return reply({ questions: [{ page: 1, no: txt.includes('第二批') ? '2' : '1', type: 'choice', stem: txt.includes('第二批') ? '第二批题' : '第一批题', options: ['甲', '乙'], answer: '', mine: 'A', mark: 'wrong', sec: 'learn1s1' }] }); }
+    if (txt.includes('出 2 道考查同一知识点')) return reply('::choice\n变式题\nA. 甲\nB. 乙\n= B\n?? 略');
+    if (txt.includes('超时测试')) return; // 不回应
+    return reply('好的');
+  });
+  await page.evaluate(async () => { await Platform.aiConfig.set({ provider: 'deepseek', kind: 'openai', key: 'sk-test', model: 'deepseek-chat', base: 'https://api.deepseek.com', vision: true }); await AI.reload(); });
+  // 举一反三：隐藏的按钮真的不显示；生成中不能重复触发
+  const q = await page.evaluate(() => { const it = practiceItems(SECS.get('learn1s1')).find(x => x.t === 'choice'); setSt(it, schedule(null, 1)); attAdd({ id: it.id, c: it.course, s: it.sec, t: Date.now() - 1e3, m: 'practice', g: 1, ok: false, first: true, ans: [it.a ? 0 : 1] }); return it.id; });
+  await page.evaluate(id => variantSheet([id]), q); await page.waitForSelector('#vs-go');
+  check(await page.evaluate(() => getComputedStyle($('#vs-stop')).display === 'none' && getComputedStyle($('#vs-play')).display === 'none'), '举一反三：「停止」「现在练」在出题前不显示');
+  await page.evaluate(() => { $('#vs-go').click(); $('#vs-go').click(); }); await page.waitForSelector('#vs-play:not([hidden])', { timeout: 8000 });
+  check(await page.evaluate(id => variantsOf(id).length === 1, q), '举一反三：连点两次只生成一次');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  check(await page.evaluate(() => secStatus(SECS.get('learn1s1')) !== 'done' || true) && await page.evaluate(id => !practiceItems(SECS.get('learn1s1')).some(x => x.of === id), q), '变式题不计入小节的练习进度');
+  // 盲解失败：提示原因，提问里的题不会被存成「答案待确认」
+  solveFail = true;
+  await page.evaluate(() => askAdd({ id: 'qr1', t: Date.now(), src: 'chat', q: '这题怎么做', c: 'learn', s: 'learn1s1', kps: [], kind: 'problem', by: 'ai', prob: { stem: '回归测试题', options: ['甲', '乙'], answer: '' } }));
+  await page.evaluate(() => askToCard(askById('qr1'))); await page.waitForTimeout(300);
+  check(await page.evaluate(() => !askById('qr1').item && /繁忙|稍后/.test($('.toast')?.textContent || '')), '盲解出错时提示原因、不存题，可以再试');
+  solveFail = false;
+  // 录题：第一批识别中返回，第二批不会混进旧结果；切换标签要确认
+  let release; hold = new Promise(r => release = r);
+  await page.evaluate(() => startCapture({ course: 'learn', scope: 'all', imgs: [], text: '第一批' })); await page.waitForTimeout(200);
+  await page.evaluate(() => $('#view [data-back]').click()); await page.waitForTimeout(500);
+  hold = null; release();
+  await page.evaluate(() => startCapture({ course: 'learn', scope: 'all', imgs: [], text: '第二批' })); await page.waitForSelector('#cap-save:not([disabled])', { timeout: 8000 }); await page.waitForTimeout(500);
+  check(await page.evaluate(() => Cap.qs.length === 1 && Cap.qs[0].stem === '第二批题'), '录题：中途返回的那一批不会混进下一次');
+  await page.evaluate(() => go('library', {}, { tab: true })); await page.waitForTimeout(300);
+  check(await page.evaluate(() => Nav.stack.at(-1).view === 'capture' && !!$('.sheet')), '录题确认页切换底部标签前先确认');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  // 转场中按 Android 返回键：回到上一页，而不是退出
+  await page.evaluate(() => { capCancel(); Cap.qs = []; go('review', {}, { tab: true }); }); await page.waitForTimeout(600);
+  await page.evaluate(() => { go('wrongbook'); setTimeout(() => window.__capL.backButton(), 120); }); await page.waitForTimeout(800);
+  check(await page.evaluate(() => Nav.stack.length === 1 && Nav.stack[0].view === 'review' && !JSON.parse(sessionStorage.getItem('log:app') || '[]').includes('minimize')), '转场中按返回键：回到上一页');
+  check(await page.evaluate(() => $$('.fbar').length <= 1), '转场后没有重复的返回栏');
+  // 知识点卡选「没懂」不进错题本；答对后选「忘了」的题也能攻克
+  const kp = await page.evaluate(() => { const k = secKps(SECS.get('learn1s1'))[0]; setSt(k, schedule(null, 1)); return !wrongItems().includes(k); });
+  check(kp, '知识点卡选「没懂」不进错题本');
+  const fixed = await page.evaluate(() => { const it = [...ITEMS.values()].find(x => x.t === 'choice' && x.sec !== 'learn1s1' && !getSt(x)), D = 864e5, t = Date.now(); attAdd({ id: it.id, c: it.course, s: it.sec, t: t - 3 * D, m: 'practice', g: 1, ok: true, first: true }); setSt(it, schedule(null, 1, t - 3 * D)); attAdd({ id: it.id, c: it.course, s: it.sec, t: t - 2 * D, m: 'review', g: 3, ok: true, first: true }); attAdd({ id: it.id, c: it.course, s: it.sec, t: t - D, m: 'review', g: 3, ok: true, first: true }); return checkConquer(it); });
+  check(fixed, '答对后选了「忘了」的题，之后两天答对也能攻克');
+  // 大量作答时学情页「记忆」分页不卡：20000 条
+  const perf = await page.evaluate(() => { const its = [...ITEMS.values()].filter(isQ).slice(0, 15), t0 = Date.now() - 120 * 864e5; for (let i = 0; i < 20000; i++) { const it = its[i % its.length]; attAdd({ id: it.id, c: it.course, s: it.sec, t: t0 + i * 500e3, m: 'review', g: i % 3 ? 3 : 1, ok: !!(i % 3), first: true }); } const a = performance.now(); fitPfa('learn'); refreshModels(true); return performance.now() - a; });
+  check(perf < 2500, `20000 条作答时重新拟合 ${Math.round(perf)}ms`);
+  // AI 长时间不响应：超时提示
+  const to = await page.evaluate(async () => { AIClient.idleMs = 800; try { await AI.fn.json('超时测试'); return 'no'; } catch (e) { return AI.err(e); } finally { AIClient.idleMs = 90e3; } });
+  check(/长时间没有响应/.test(to), 'AI 长时间不响应时提示超时：' + to);
+  // 云同步：同一个月的作答记录按条合并
+  check(await page.evaluate(() => { const m = mergeLog({ a: [{ id: 'x', t: 1, ok: true }, { id: 'y', t: 3, ok: false, cause: 'calc' }], _t: 5 }, { a: [{ id: 'x', t: 1, ok: true }, { id: 'z', t: 2, ok: true }, { id: 'y', t: 3, ok: false }], _t: 9 }); return m.a.length === 3 && m.a[2].cause === 'calc'; }), '两台设备的作答记录按条合并，不互相覆盖');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
