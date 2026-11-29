@@ -18,6 +18,7 @@ function checkConquer(it) {
   return ok;
 }
 function viewWrongbook({ course = '', cause = '', tab = 'todo' } = {}) {
+  if (tab === 'ask') return viewAsked({ course });
   const v = $('#view'), top = Nav.stack[Nav.stack.length - 1], all = tab === 'won' ? conqueredItems() : wrongItems();
   const courses = [...new Set([...wrongItems(), ...conqueredItems()].map(it => it.course))].map(id => COURSES.get(id)).filter(Boolean);
   const causeOf = it => lastWrong(it.id)?.cause || '';
@@ -27,7 +28,7 @@ function viewWrongbook({ course = '', cause = '', tab = 'todo' } = {}) {
   v.innerHTML = appbar('', `<button class="ibtn" id="wb-cap" aria-label="录题">${ico('scan')}</button><button class="ibtn" id="wb-exp" aria-label="导出">${ico('printer')}</button>`) + `<div class="wrap"><div class="stack">
   <header style="padding:4px 4px 0"><h1 class="phead">错题本</h1></header>
   <div class="dueh"><div class="grow"><div class="big" data-count>${tab === 'won' ? conqueredItems().length : wrongItems().length}</div><div class="lab">${tab === 'won' ? `${ico('trophy')}已攻克` : `${ico('alert')}待巩固`}</div></div>${tab !== 'won' && list.length ? `<button class="play" id="wb-go" aria-label="刷错题" style="width:56px;height:56px">${ico('play', '', 'fill')}</button>` : ''}</div>
-  <div class="seg" id="wb-tab"><button data-t="todo" aria-pressed="${tab !== 'won'}">${ico('alert')}待巩固</button><button data-t="won" aria-pressed="${tab === 'won'}">${ico('trophy')}已攻克</button></div>
+  ${wbTabs(tab)}
   ${courses.length > 1 ? `<div class="chips">${[['', '全部'], ...courses.map(c => [c.id, c.title])].map(([id, t]) => `<button class="chip" data-wc="${id}" aria-pressed="${course === id}">${id ? `<i class="cdot" style="--c:${COURSES.get(id).color}"></i>` : ''}${esc(t)}</button>`).join('')}</div>` : ''}
   ${tab !== 'won' ? `<div class="chips">${[...CAUSES, ['none', '未标', 'alert']].map(([k, l, i]) => { const n = byCause(k); return n || cause === k ? `<button class="chip" data-wz="${k}" aria-pressed="${cause === k}">${ico(i)}${l}<span class="n">${n}</span></button>` : ''; }).join('')}</div>` : ''}
   ${tab !== 'won' && list.length && AI.ok ? `<button class="btn soft block" id="wb-var">${ico('repeat')}举一反三<span class="n">${Math.min(5, list.length)}</span></button>` : ''}
@@ -59,4 +60,26 @@ function exportWrong(list) {
     L.push(`> ${COURSES.get(it.course).title} · ${SECS.get(it.sec).title} · 错 ${getSt(it)?.lapses || 0} 次`, '');
   });
   Files.save(`错题本-${dayKey()}.md`, L.join('\n'), 'text/markdown');
+}
+const wbTabs = tab => `<div class="seg" id="wb-tab"><button data-t="todo" aria-pressed="${tab === 'todo'}">${ico('alert')}待巩固</button><button data-t="won" aria-pressed="${tab === 'won'}">${ico('trophy')}已攻克</button><button data-t="ask" aria-pressed="${tab === 'ask'}">${ico('chat')}问过</button></div>`;
+/* 问过的题：卡片上问 AI 和 AI 对话里的学习提问 */
+function viewAsked({ course = '' } = {}) {
+  const v = $('#view'), top = Nav.stack[Nav.stack.length - 1], all = askLive().slice().reverse();
+  const courses = [...new Set(all.map(r => r.c).filter(id => COURSES.has(id)))].map(id => COURSES.get(id));
+  const list = all.filter(r => !course || r.c === course), shown = list.slice(0, top.more ? 500 : 80);
+  v.innerHTML = appbar('', askOn() ? '' : `<span class="pill warn">${ico('eyeoff')}未开启</span>`) + `<div class="wrap"><div class="stack">
+  <header style="padding:4px 4px 0"><h1 class="phead">错题本</h1></header>
+  ${wbTabs('ask')}
+  ${courses.length > 1 ? `<div class="chips">${[['', '全部'], ...courses.map(c => [c.id, c.title])].map(([id, t]) => `<button class="chip" data-wc="${id}" aria-pressed="${course === id}">${id ? `<i class="cdot" style="--c:${COURSES.get(id).color}"></i>` : ''}${esc(t)}</button>`).join('')}</div>` : ''}
+  ${list.length ? `<div class="group" style="--sepl:52px">${shown.map(r => { const k = ASK_KIND[r.kind] || ASK_KIND.concept, sec = SECS.get(r.s);
+    return `<div class="rowi aqr"><span class="tico soft" style="--c:var(--accent)">${tileIco(k[1])}</span><button class="grow wr-t" data-ao="${r.id}"><div class="t wb-t">${esc(r.q || r.topic || '（图片）')}</div><div class="m">${esc(sec ? sec.title : '未归类')} · ${r.src === 'card' ? ico('layers') : ico('chat')} · ${dayKey(r.t).slice(5)}${r.conf ? ' · ' + esc(r.conf) : ''}</div></button>${r.prob && !r.item ? `<button class="btn soft sm" data-ap="${r.id}">${ico('plus')}练</button>` : ''}<button class="ibtn" data-am="${r.id}" aria-label="更多">${ico('more')}</button></div>`; }).join('')}${list.length > shown.length ? `<button class="rowi more" id="wb-more"><span class="grow t" style="color:var(--accent)">${list.length - shown.length}</span></button>` : ''}</div>`
+    : `<div class="empty">${tileIco('chat')}<b>还没有学习提问</b></div>`}
+  </div></div>`;
+  $('[data-back]', v).onclick = back;
+  $$('#wb-tab button', v).forEach(b => b.onclick = () => { top.params = { course, tab: b.dataset.t }; refresh(); });
+  $$('[data-wc]', v).forEach(b => b.onclick = () => { top.params = { course: b.dataset.wc, tab: 'ask' }; refresh(); });
+  $('#wb-more')?.addEventListener('click', () => { top.more = 1; refresh(); });
+  $$('[data-am]', v).forEach(b => b.onclick = () => askMenu(b.dataset.am, refresh));
+  $$('[data-ap]', v).forEach(b => b.onclick = async () => { b.disabled = true; await askToCard(askById(b.dataset.ap)); refresh(); });
+  $$('[data-ao]', v).forEach(b => b.onclick = () => { const r = askById(b.dataset.ao); if (r.item && ITEMS.has(r.item)) return go('session', { kind: 'items', ids: [r.item], lab: '问过' }); if (r.card && ITEMS.has(r.card)) return go('session', { kind: 'items', ids: [r.card], lab: '问过' }); if (r.cid && Chat.list.some(x => x.id === r.cid)) { Chat.cur = r.cid; return go('ai', {}, { tab: true }); } if (r.s) go('section', { id: r.s }); });
 }

@@ -29,9 +29,13 @@ function boostItems(n, exclude = []) {
   if (n <= 0) return [];
   const out = [], seen = new Set(exclude), today = dayKey(), done = it => attOf(it.id).some(r => dayKey(r.t) === today);
   const score = it => { const s = getSt(it); if (it.src === 'variant' && !s) return 0; if (!s) return 2; const r = attPrior(s); return r != null && r >= .6 && r <= .85 ? 1 : 3; };
-  for (const c of activeCourses()) for (const x of courseInsight(c).weak) {
-    const qs = weakItems(x).filter(it => isQ(it) && !it.unk && !seen.has(it.id) && !done(it)).sort((a, b) => score(a) - score(b));
-    for (const it of qs.slice(0, 2)) { out.push(it); seen.add(it.id); }
+  for (const c of activeCourses()) {
+    const weak = courseInsight(c).weak, ws = new Set(weak.map(x => x.it ? x.it.sec : x.sec.id));
+    const asked = askedRows(c).filter(x => x.n >= 2 && x.m.st !== 'good' && !ws.has(x.sec.id)).map(x => ({ sec: x.sec })); // 问过两次以上、还没掌握
+    for (const x of [...weak, ...asked]) {
+      const qs = weakItems(x).filter(it => isQ(it) && !it.unk && !seen.has(it.id) && !done(it)).sort((a, b) => score(a) - score(b));
+      for (const it of qs.slice(0, 2)) { out.push(it); seen.add(it.id); }
+    }
   }
   return out.slice(0, n);
 }

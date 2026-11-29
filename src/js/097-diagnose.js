@@ -106,6 +106,8 @@ function evidencePack(c) {
   L.push(`课程「${c.title}」，共 {n} 次作答。`, '', '小节（id | 标题 | 状态 | 答对/作答 | 掌握度估计 | 记忆强度）：');
   for (const x of ins.rows) { const id = 's:' + x.sec.id; put(id, x, x.sec.title); L.push(`${id} | ${x.sec.title} | {${id}.state} | {${id}.ok} | ${x.st === 'none' ? '数据不足' : `{${id}.p}`} | ${x.mem != null ? `{${id}.mem}` : '—'}`); }
   if (ins.kps.length) { L.push('', '知识点：'); for (const x of ins.kps) { const id = 'k:' + x.it.id; put(id, x, x.it.title || plain(x.it.q).slice(0, 16)); L.push(`${id} | ${R[id]}（${SECS.get(x.it.sec).title}）| {${id}.state} | {${id}.ok} | ${x.st === 'none' ? '数据不足' : `{${id}.p}`}`); } }
+  const ak = askedRows(c);
+  if (ak.length) { L.push('', '学生近 60 天问过 AI 的小节（id | 标题 | 次数 | 不懂的点）：'); for (const x of ak.slice(0, 10)) { const id = 's:' + x.sec.id; if (!(id in R)) put(id, { ...x.m }, x.sec.title); M[id + '.asks'] = String(x.n); L.push(`${id} | ${x.sec.title} | {${id}.asks} 次 | ${x.confs.slice(-3).join('；') || '—'}`); } }
   L.push('', '错因（每道错题最近一次）：');
   for (const [k, l] of CAUSES) { M['cause.' + k] = String(ins.causes[k].all); L.push(`${l}：{cause.${k}} 道`); }
   const wk = weeklyAcc(c.id, 5), cur = wk[4], prev = wk.slice(0, 4).reduce((a, w) => ({ ok: a.ok + w.ok, n: a.n + w.n }), { ok: 0, n: 0 });
@@ -128,6 +130,7 @@ const REPORT_RULES = `你是学习分析助手。下面是学生一门课的学�
 2. 每条发现必须在 refs 里列出依据的 id（s:小节、k:知识点、q:题目），只能用证据里有的 id。
 3. 状态为「数据不足」的小节或知识点，不要下掌握好坏的结论。
 4. 发现要具体：指出是哪个知识点、错在哪种想法上，而不是泛泛地说「要加强练习」。
+4.1 学生主动问 AI 的地方往往是薄弱处：问得多又答错多的，是重点；问过但已经答得好的，可以说明已经弄懂。
 5. action.type 只能是 practice（练这些题）、explain（换个讲法再学一遍）、variant（针对错题出变式题）、review（按计划复习）；action.ref 是一个 id。
 只输出 JSON：{"summary":"一句话总评","findings":[{"text":"…","refs":["s:…"],"action":{"type":"practice","ref":"s:…"}}]}`;
 /* 校验一条文字：占位符必须存在；去掉占位符和引用对象的标题后不能再有数字 */

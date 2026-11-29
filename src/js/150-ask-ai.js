@@ -64,7 +64,7 @@ function askAI(it, p) {
     ['记忆方法', '给我一个好记的口诀或记忆方法。'],
     ['出道类似题', '出一道类似的题考我，题目在前，答案和解析放在最后，以"答案："开头。']
   ].filter(Boolean);
-  const ui = aiChatSheet({ title: '问 AI', ids: ['ak-in', 'ak-go'], placeholder: '继续问…', turns, chips, sys: () => ctx, onSave: () => AskMem.save(),
+  const ui = aiChatSheet({ title: '问 AI', ids: ['ak-in', 'ak-go'], placeholder: '继续问…', turns, chips, sys: () => ctx, onSave: () => AskMem.save(), onAsk: (t, label, att) => askFromCard(it, t, label, att, wrong),
     head: `<div class="askctx"><span class="ptype ${q ? 'q' : ''}">${TYPE_LABEL[it.t]}</span><span class="grow">${esc(plain(it.title || it.q).slice(0, 40))}</span><button class="askpro" data-promote aria-label="在 AI 页继续">${ico('grow')}<span>全屏</span></button></div>`,
     actions: [
       { icon: 'edit', label: '存为笔记', run: (t, x) => { const n = S().notes ||= {}; n[it.id] = n[it.id] ? n[it.id] + '\n\n' + t.trim() : t.trim(); saveState(); if (p) rerender(p); x.btn.innerHTML = ico('check') + '已存笔记'; x.btn.disabled = true; } },
@@ -75,7 +75,7 @@ function askAI(it, p) {
 }
 /* 弹层里的 AI 对话（问 AI、帮我写共用）：消息 + 快捷问题 + 输入框（可带图片、视频、文件、链接）
    sys() 是放在最前面的背景说明；actions 显示在每条回复下面：{ icon, label, close?, run(text, { btn, turns }) } */
-function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, placeholder, ids, turns = [], actions = [], onSave }) {
+function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, placeholder, ids, turns = [], actions = [], onSave, onAsk }) {
   const body = h(`<div class="aichat">${head}<div class="chat"></div><div class="chips qk">${chips.map(([l], i) => `<button class="chip" data-q="${i}">${esc(l)}</button>`).join('')}</div></div>`);
   const box = $('.chat', body), qk = $('.qk', body);
   let ctl = null;
@@ -96,6 +96,7 @@ function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, pla
     if (!AI.ok) { if (Platform.aiConfigurable) { AI.require(); return; } copyText(sys() + '\n\n' + text, AI.need + '。已复制问题，可以粘贴到任意 AI'); return; }
     const pay = attPayload(att);
     turns.push({ role: 'user', content: text.trim() || '请看附件', label, att: attMeta(att), ctx: pay.text, blobs: att.filter(a => a.k === 'img').map(a => a.blob) }); draw();
+    try { onAsk?.(text.trim(), label, att); } catch {}
     const bubble = h(`<div class="am"><div class="md"><div class="typing"><i></i><i></i><i></i></div></div></div>`); box.append(bubble); bubble.scrollIntoView({ block: 'end', behavior: 'smooth' });
     ctl = new AbortController(); cmp.sync(); let last = 0;
     try {
