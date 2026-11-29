@@ -1056,3 +1056,17 @@ body.dtl-on{overflow:hidden}
 
 /* 横向滚动的建议：右侧渐隐，提示还能往右滑 */
 .composer3 .sgs{padding:3px 28px 4px 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
+
+/* ---- 图标动效（配合 056-iconfx.js）---- */
+svg.ic{transform-origin:50% 50%}
+/* 连续打卡中的火苗：轻轻跳动 */
+.db-k.fire.lit .ic{transform-origin:50% 90%;animation:flicker 2.8s ease-in-out infinite}
+@keyframes flicker{0%,100%{transform:none}22%{transform:scale(.95,1.09) rotate(-3deg)}46%{transform:scale(1.04,.95)}72%{transform:scale(.98,1.06) rotate(2.5deg)}}
+/* 空状态图标：缓慢漂浮 */
+.empty>.ic{animation:floaty 4.4s ease-in-out infinite}
+@keyframes floaty{50%{transform:translateY(-6px) rotate(-3deg)}}
+/* 完成徽章：旋转弹入 + 一圈波纹扩散 */
+.endc .badge.emblem{position:relative;animation:embin .66s var(--e-spring) both .1s}
+.endc .badge.emblem::after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid currentColor;opacity:0;pointer-events:none;animation:embring 1s var(--e-out) .32s}
+@keyframes embin{0%{transform:scale(.3) rotate(-30deg);opacity:0}55%{opacity:1}100%{transform:none;opacity:1}}
+@keyframes embring{0%{transform:scale(.85);opacity:.55}100%{transform:scale(1.9);opacity:0}}

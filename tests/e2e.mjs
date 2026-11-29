@@ -723,6 +723,29 @@ await run('悬浮会话栏、首页快捷键、问 AI 沉淀飞轮、交互矢�
   await ctx.close();
 });
 
+await run('图标动效', async () => {
+  const { page, ctx, errors } = await newPage();
+  const iconAnims = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.target?.dataset?.icon).map(a => a.effect.target.dataset.icon));
+  check(await page.evaluate(() => !!document.querySelector('.tabbar svg.ic[data-icon="home"]')), '图标带名称标记');
+  await page.locator('#view svg[data-icon="gear"]').first().click(); await page.waitForTimeout(50);
+  check((await iconAnims()).includes('gear'), '点按齿轮：图标做专属小动作');
+  await page.evaluate(() => go('today', {}, { tab: true })); await page.waitForTimeout(600);
+  await page.click('.tabbar [data-tab="library"]'); await page.waitForTimeout(50);
+  check((await iconAnims()).includes('book'), '切换标签：新选中的图标做动作');
+  await page.waitForTimeout(700);
+  await page.evaluate(() => go('ai', {}, { tab: true })); await page.waitForTimeout(700);
+  await page.evaluate(() => { $('.cbox .send').innerHTML = ico('stop', '', 'fill'); }); await page.waitForTimeout(50);
+  const sw = await iconAnims();
+  check(sw.includes('send') && sw.includes('stop'), '按钮换图标：旧图标转出、新图标弹入');
+  await page.waitForTimeout(600);
+  check(await page.evaluate(() => ![...document.body.children].some(e => e.tagName === 'svg')), '图标交替结束后不留快照');
+  await page.evaluate(() => { P().motion = false; go('today', {}, { tab: true }); }); await page.waitForTimeout(600);
+  await page.locator('#view svg[data-icon="gear"]').first().click(); await page.waitForTimeout(50);
+  check(!(await iconAnims()).length, '关闭界面动效后图标不再动');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await browser.close(); server.close();
-console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
+console.log(failed ?`\n${failed} 项失败` : '\n全部通过');
 process.exit(failed ? 1 : 0);

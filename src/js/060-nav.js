@@ -39,7 +39,7 @@ function render(anim, restore) {
   renderTabbar(); updatePill();
   if (anim) { v.classList.remove('enter', 'solo'); void v.offsetWidth; v.classList.add('enter'); if (!ghost && !['next', 'prev'].includes(fx)) v.classList.add('solo'); }
   scrollTo(0, restore ? top.y || 0 : 0);
-  if (anim) { navPlay(fx, ghost); Motion.count(v); if (fx === 'tab') Motion.pop($('.tabbar [aria-current] .ic'), 1.18); }
+  if (anim) { navPlay(fx, ghost); Motion.count(v); }
 }
 const refresh = () => render(false, true);
 /* 页面顶部不再有导航栏：左上角悬浮返回按钮，右上角悬浮操作按钮（参考 Claude App）；有标题时作为正文大标题 */

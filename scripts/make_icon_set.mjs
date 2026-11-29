@@ -50,7 +50,7 @@ const _NO_TILE_FILL = new Set(${JSON.stringify([...NO_TILE_FILL])});
 const ico = (n, cls = '', w = '') => {
   const d = IC[n]; if (!d) return '';
   const body = w === 'fill' ? d.f : (w === 'duo' && d.b ? d.b.replace(/\\/>/g, ' opacity=".18"/>') : '') + d.r;
-  return \`<svg class="ic \${cls}" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">\${body}</svg>\`;
+  return \`<svg class="ic \${cls}" data-icon="\${n}" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">\${body}</svg>\`;
 };
 const tileIco = (n, cls = '') => ico(n, cls, _NO_TILE_FILL.has(n) ? '' : 'fill');
 `;
