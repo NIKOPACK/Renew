@@ -6,7 +6,7 @@
   --accent-grad:linear-gradient(135deg,#3574ec 0%,#174ec0 100%);
   --chat-u:#e9e6de; --chat-u-ink:#171614;
   --good:#1f8a4c; --good-soft:rgba(31,138,76,.095); --warn:#b86e14; --warn-soft:rgba(184,110,20,.10); --bad:#c43d3d; --bad-soft:rgba(196,61,61,.09);
-  --mark:#f6e79c; --code-bg:#efede7; --scrim:rgba(23,22,20,.28); --bar:rgba(245,244,240,.92); --glass:rgba(255,255,255,.84);
+  --mark:#f6e79c; --code-bg:#efede7; --scrim:rgba(23,22,20,.28); --bar:rgba(245,244,240,.97); --glass:rgba(255,255,255,.84);
   --rim:inset 0 1px 0 rgba(255,255,255,.85);
   --e1:0 1px 2px rgba(23,22,20,.04),0 4px 12px -2px rgba(23,22,20,.032);
   --e2:0 2px 6px rgba(23,22,20,.06),0 10px 24px -4px rgba(23,22,20,.075);
@@ -24,7 +24,7 @@
   --accent-grad:linear-gradient(135deg,#78b3ff 0%,#3d7ef2 100%);
   --chat-u:#2b2c30; --chat-u-ink:#efeee9;
   --good:#3fb877; --good-soft:rgba(63,184,119,.15); --warn:#e59e3e; --warn-soft:rgba(229,158,62,.15); --bad:#ef645c; --bad-soft:rgba(239,100,92,.15);
-  --mark:#5a4a12; --code-bg:rgba(255,255,255,.07); --scrim:rgba(0,0,0,.58); --bar:rgba(20,20,20,.92); --glass:rgba(34,34,37,.84);
+  --mark:#5a4a12; --code-bg:rgba(255,255,255,.07); --scrim:rgba(0,0,0,.58); --bar:rgba(20,20,20,.97); --glass:rgba(34,34,37,.84);
   --rim:inset 0 1px 0 rgba(255,255,255,.065);
   --e1:0 1px 2px rgba(0,0,0,.28),0 4px 12px rgba(0,0,0,.18);
   --e2:0 4px 14px rgba(0,0,0,.38),0 12px 32px rgba(0,0,0,.26);
@@ -36,7 +36,7 @@
   --accent-grad:linear-gradient(135deg,#78b3ff 0%,#3d7ef2 100%);
   --chat-u:#2b2c30; --chat-u-ink:#efeee9;
   --good:#3fb877; --good-soft:rgba(63,184,119,.15); --warn:#e59e3e; --warn-soft:rgba(229,158,62,.15); --bad:#ef645c; --bad-soft:rgba(239,100,92,.15);
-  --mark:#5a4a12; --code-bg:rgba(255,255,255,.07); --scrim:rgba(0,0,0,.58); --bar:rgba(20,20,20,.92); --glass:rgba(34,34,37,.84);
+  --mark:#5a4a12; --code-bg:rgba(255,255,255,.07); --scrim:rgba(0,0,0,.58); --bar:rgba(20,20,20,.97); --glass:rgba(34,34,37,.84);
   --rim:inset 0 1px 0 rgba(255,255,255,.065);
   --e1:0 1px 2px rgba(0,0,0,.28),0 4px 12px rgba(0,0,0,.18);
   --e2:0 4px 14px rgba(0,0,0,.38),0 12px 32px rgba(0,0,0,.26);
@@ -48,7 +48,7 @@
   --accent-grad:linear-gradient(135deg,#3574ec 0%,#174ec0 100%);
   --chat-u:#e9e6de; --chat-u-ink:#171614;
   --good:#1f8a4c; --good-soft:rgba(31,138,76,.095); --warn:#b86e14; --warn-soft:rgba(184,110,20,.10); --bad:#c43d3d; --bad-soft:rgba(196,61,61,.09);
-  --mark:#f6e79c; --code-bg:#efede7; --scrim:rgba(23,22,20,.28); --bar:rgba(245,244,240,.92); --glass:rgba(255,255,255,.84);
+  --mark:#f6e79c; --code-bg:#efede7; --scrim:rgba(23,22,20,.28); --bar:rgba(245,244,240,.97); --glass:rgba(255,255,255,.84);
   --rim:inset 0 1px 0 rgba(255,255,255,.85);
   --e1:0 1px 2px rgba(23,22,20,.04),0 4px 12px -2px rgba(23,22,20,.032);
   --e2:0 2px 6px rgba(23,22,20,.06),0 10px 24px -4px rgba(23,22,20,.075);
@@ -60,7 +60,7 @@
   --accent-grad:linear-gradient(135deg,#78b3ff 0%,#3d7ef2 100%);
   --chat-u:#2b2c30; --chat-u-ink:#efeee9;
   --good:#3fb877; --good-soft:rgba(63,184,119,.15); --warn:#e59e3e; --warn-soft:rgba(229,158,62,.15); --bad:#ef645c; --bad-soft:rgba(239,100,92,.15);
-  --mark:#5a4a12; --code-bg:rgba(255,255,255,.07); --scrim:rgba(0,0,0,.58); --bar:rgba(20,20,20,.92); --glass:rgba(34,34,37,.84);
+  --mark:#5a4a12; --code-bg:rgba(255,255,255,.07); --scrim:rgba(0,0,0,.58); --bar:rgba(20,20,20,.97); --glass:rgba(34,34,37,.84);
   --rim:inset 0 1px 0 rgba(255,255,255,.065);
   --e1:0 1px 2px rgba(0,0,0,.28),0 4px 12px rgba(0,0,0,.18);
   --e2:0 4px 14px rgba(0,0,0,.38),0 12px 32px rgba(0,0,0,.26);
@@ -72,7 +72,7 @@
   --accent-grad:linear-gradient(135deg,#3d8d5e 0%,#276843 100%);
   --chat-u:#dfe4d7; --chat-u-ink:#1e241b;
   --good:#276843; --good-soft:rgba(39,104,67,.11); --warn:#9e6b18; --warn-soft:rgba(158,107,24,.12); --bad:#b5473a; --bad-soft:rgba(181,71,58,.10);
-  --mark:#ebe096; --code-bg:#e4e3d7; --scrim:rgba(20,30,15,.28); --bar:rgba(237,236,226,.92); --glass:rgba(248,247,241,.88);
+  --mark:#ebe096; --code-bg:#e4e3d7; --scrim:rgba(20,30,15,.28); --bar:rgba(237,236,226,.97); --glass:rgba(248,247,241,.88);
   --rim:inset 0 1px 0 rgba(255,255,255,.75);
   --e1:0 1px 2px rgba(29,36,25,.04),0 4px 12px -2px rgba(29,36,25,.03);
   --e2:0 2px 6px rgba(29,36,25,.06),0 10px 24px -4px rgba(29,36,25,.07);
@@ -1037,3 +1037,22 @@ body.dtl-on{overflow:hidden}
 .vz-dot.on{width:14px;border-radius:3px;background:var(--accent)}
 .vz-sn{font-weight:600;color:var(--ink);flex:none}
 .vz-st{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 悬浮按钮下方的渐隐底：滚动时正文不会从按钮之间透出来 */
+.fbar::before{content:"";position:absolute;left:0;right:0;top:calc(-8px - env(safe-area-inset-top,0px));height:calc(env(safe-area-inset-top,0px) + 70px);background:linear-gradient(to bottom,var(--bg) 0%,var(--bg) calc(env(safe-area-inset-top,0px) + 30px),color-mix(in srgb,var(--bg) 70%,transparent) calc(env(safe-area-inset-top,0px) + 50px),transparent);pointer-events:none;z-index:-1}
+
+/* 书架里的「新建课程」：虚线框，和课程封面同排 */
+.cover.new{background:transparent;box-shadow:none;border:1.5px dashed color-mix(in srgb,var(--ink-3) 55%,transparent);color:var(--ink-2)}
+.cover.new .pl{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft)}
+.cover.new .pl .ic{width:24px;height:24px}
+.tile:active .cover.new{background:var(--fill-2)}
+
+/* 学习记录：已清空时的完成标记；没有数据的图表收紧高度 */
+.dueh .okb{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--good-soft);color:var(--good)}
+.dueh .okb .ic{width:26px;height:26px;stroke-width:2.4}
+.fc.empty{height:56px}
+.trend-empty{display:flex;align-items:center;justify-content:center;gap:8px;height:56px;color:var(--ink-3);font-size:13.5px;font-weight:500}
+.trend-empty .ic{width:20px;height:20px}
+
+/* 横向滚动的建议：右侧渐隐，提示还能往右滑 */
+.composer3 .sgs{padding:3px 28px 4px 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
