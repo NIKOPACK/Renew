@@ -92,16 +92,19 @@ function rate(p, g, manual) {
   if (first && rec.ok && (checkConquer(it) || (it.of && ITEMS.get(it.of) && checkConquer(ITEMS.get(it.of))))) setTimeout(() => toast('攻克一道错题'), 400);
   if (first && rec.ok === false && AI.A && P().autoDiag && isQ(it)) setTimeout(() => diagnoseCause(p), 300);
   if (first) {
-    const t = todayStats(); if (!p.snap) { t.n++; t.c[it.course] = (t.c[it.course] || 0) + 1; } else t.r++;
-    const ok = p.auto != null ? p.auto : g >= 2; if (isQ(it) || p.auto != null) ok ? t.ok++ : t.bad++;
-    t.sec += Math.min(180, Math.round((now - lastAct) / 1000)); lastAct = now;
-    const hs = ((S().hist ||= {})[dayKey()] ||= {})[it.sec] ||= [0, 0, 0, 0]; // 当天该小节：新学、复习、答对、答错
-    hs[p.snap ? 1 : 0]++; if (isQ(it) || p.auto != null) hs[ok ? 2 : 3]++;
+    const t = todayStats(); t.sec += Math.min(180, Math.round((now - lastAct) / 1000)); lastAct = now;
+    if (rec.first) { // 同一张卡当天只计一次（答错后重新出现的不再算一次复习）
+      if (!p.snap) { t.n++; t.c[it.course] = (t.c[it.course] || 0) + 1; } else t.r++;
+      const ok = p.auto != null ? p.auto : g >= 2; if (isQ(it) || p.auto != null) ok ? t.ok++ : t.bad++;
+      const hs = ((S().hist ||= {})[dayKey()] ||= {})[it.sec] ||= [0, 0, 0, 0]; // 当天该小节：新学、复习、答对、答错
+      hs[p.snap ? 1 : 0]++; if (isQ(it) || p.auto != null) hs[ok ? 2 : 3]++;
+    }
   }
   const was = Feed.results.get(it.id); Feed.results.set(it.id, { g, ok: (p.auto != null ? p.auto : g >= 3) && !(was && was.ok === false && first), q: isQ(it) }); // 本次先没答好、后来答对的，仍列在需加强里
   p.g = g; p.phase = 'back';
-  if (g === 1 && !p.requeued && Feed.params.kind !== 'star') {
-    p.requeued = true; Feed.queue.splice(Math.min(Feed.queue.length, Feed.rendered + 3), 0, it);
+  const rq = Feed.params.rq ||= {}; // 同一道题在这次学习里最多再出现 2 次，连续答错也不会无限重复
+  if (g === 1 && !p.requeued && Feed.params.kind !== 'star' && (rq[it.id] || 0) < 2) {
+    p.requeued = true; rq[it.id] = (rq[it.id] || 0) + 1; Feed.queue.splice(Math.min(Feed.queue.length, Feed.rendered + 3), 0, it);
     if (Feed.rendered < Feed.queue.length) { $('.endc')?.remove(); if (Feed.queue.length - Feed.rendered <= 1) moreFeed(); }
   }
   saveSrs(it.course); saveState(); rerender(p, p.auto != null && first ? 'ans' : 'rate'); updateSessionBar(); if (first) dailyRated();

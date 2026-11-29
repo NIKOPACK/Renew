@@ -1047,6 +1047,30 @@ await run('学情分析：走查问题回归', async () => {
   await ctx.close();
 });
 
+await run('错题本移出与连续答错', async () => {
+  const { page, ctx, errors } = await newPage();
+  // 连续答错：同一道题最多再出现 2 次；当天只计一次复习和一次答错
+  const q = await page.evaluate(() => { const it = practiceItems(SECS.get('learn1s1')).find(x => x.t === 'choice'); setSt(it, schedule(null, 3, Date.now() - 5 * 864e5)); getSt(it).due = Date.now() - 1e3; saveSrs('learn'); return { id: it.id, wrong: it.a === 0 ? 1 : 0 }; });
+  await page.evaluate(id => go('session', { kind: 'items', ids: [id] }), q.id); await page.waitForSelector('.post .opt');
+  for (let k = 0; k < 6; k++) { const o = page.locator(`.post:not(:has(.verdict)) .opt[data-i="${q.wrong}"]`).first(); if (!(await o.count())) break; await o.scrollIntoViewIfNeeded(); await o.click(); await page.waitForTimeout(250); }
+  const rs = await page.evaluate(id => ({ shown: Feed.queue.filter(x => x.id === id).length, r: todayStats().r, bad: todayStats().bad, att: attOf(id).filter(a => dayKey(a.t) === dayKey()).length }), q.id);
+  check(rs.shown === 3 && rs.att === 3, `连续答错：同一道题共出现 ${rs.shown} 次（最多 3 次），每次作答都有记录`);
+  check(rs.r === 1 && rs.bad === 1, `今日统计按卡计一次：复习 ${rs.r}、答错 ${rs.bad}`);
+  // 错题本：每道题的菜单里直接移出、放回
+  await page.evaluate(() => go('wrongbook')); await page.waitForSelector('[data-wm]');
+  const n0 = await page.locator('[data-wi]').count();
+  await page.locator(`[data-wm="${q.id}"]`).click(); await page.waitForSelector('.sheet .menu button');
+  await page.locator('.sheet .menu button', { hasText: '移出错题本' }).click(); await page.waitForTimeout(500);
+  check(await page.locator('[data-wi]').count() === n0 - 1 && await page.evaluate(id => !wrongItems().some(x => x.id === id) && !conqueredItems().some(x => x.id === id), q.id), '错题本里直接移出：不在待巩固，也不算已攻克');
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), '错题本行加了菜单按钮后不溢出');
+  await page.evaluate(id => { const st = getSt(ITEMS.get(id)); st.won = Date.now(); saveSrs('learn'); go('wrongbook', { tab: 'won' }, { replace: true }); }, q.id); await page.waitForSelector(`[data-wm="${q.id}"]`);
+  await page.locator(`[data-wm="${q.id}"]`).click(); await page.waitForSelector('.sheet .menu button');
+  await page.locator('.sheet .menu button', { hasText: '放回待巩固' }).click(); await page.waitForTimeout(500);
+  check(await page.evaluate(id => wrongItems().some(x => x.id === id), q.id), '已攻克的题可以放回待巩固');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await browser.close(); server.close();
 console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
 process.exit(failed ? 1 : 0);
