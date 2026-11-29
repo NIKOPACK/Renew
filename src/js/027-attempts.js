@@ -101,3 +101,5 @@ function ruleCause(it, rec) {
   if (it.t === 'think' && rec.hint && it.st && rec.hint >= it.st.length) return { cause: 'method', why: '看完全部提示仍未做出' };
   return null;
 }
+/* 最近一次「没记住」：答错，或评了「忘了」 */
+const lastFail = id => { const l = attOf(id); for (let i = l.length - 1; i >= 0; i--) if (l[i].ok === false || l[i].g === 1) return l[i]; return null; };

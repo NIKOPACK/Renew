@@ -1,6 +1,6 @@
 /* ============ AI 助手（v6：ChatGPT 式对话 + Claude Code 式工具调用与确认） ============ */
 const Chat = {
-  list: (lsGet('chats') || []).map(c => ({ ...c, msgs: (c.msgs || []).map(m => ({ ...m, parts: (m.parts || []).map(p => p.st === 'pending' || p.st === 'run' ? { ...p, st: p.type === 'perm' ? 'expired' : 'err' } : p) })) })),
+  list: (lsGet('chats') || []).map(c => ({ ...c, msgs: (c.msgs || []).map(m => ({ ...m, ...(m.streaming ? { streaming: false, text: m.text || '*回复中断了，可以重新生成*' } : {}), parts: (m.parts || []).map(p => p.st === 'pending' || p.st === 'run' ? { ...p, st: p.type === 'perm' ? 'expired' : 'err' } : p) })) })),
   cur: null, busy: false, ctl: null, resolvers: new Map(),
   save() { this.list.sort((a, b) => b.t - a.t); this.list = this.list.slice(0, 40); lsSet('chats', this.list.map(c => ({ ...c, msgs: c.msgs.map(m => ({ ...m, parts: m.parts?.map(({ resolve, ...p }) => p) })) }))); },
   get() { return this.list.find(c => c.id === this.cur) || null; }
@@ -47,7 +47,7 @@ function aiTools(msg, redraw) {
     { name: 'get_weak_points', description: '获取所有课程的薄弱点（按本机作答记录算出的掌握度，含答对/作答次数和区间），以及最近答错的 10 张卡片。用于分析薄弱点。',
       execute: () => { const l = line('分析薄弱点'); const ws = shownCourses().flatMap(c => courseInsight(c).weak.map(x => ({ c, x }))).slice(0, 10); const wr = wrongItems().slice(0, 10); done(l, `${ws.length} 处`); return `薄弱点（id | 课程 | 名称 | 答对/作答 | 掌握度估计 [80%区间]）：\n${ws.map(({ c, x }) => `${x.it ? 'k:' + x.it.id : 's:' + x.sec.id} | ${c.title} | ${weakTitle(x)} | ${x.ok}/${x.raw} | ${Math.round(x.p * 100)}% [${Math.round(x.lo * 100)}%, ${Math.round(x.hi * 100)}%]`).join('\n') || '暂无（或数据不足）'}\n\n最近答错：\n${wr.map(it => { const lw = lastWrong(it.id); return `${it.id} | ${SECS.get(it.sec).title} | ${plain(it.title || it.q).slice(0, 30)}${lw?.cause ? ' | 错因 ' + CAUSE[lw.cause].l : ''}`; }).join('\n') || '暂无'}`; } },
     { name: 'get_asked_questions', description: '获取用户近 60 天问过 AI 的学习问题：按小节汇总次数、类型、不懂的点，附该小节的掌握度；以及最近 10 条提问原文。用户主动问的地方往往是薄弱处，分析学习情况时和作答记录一起看。可选 course_id。', inputSchema: { type: 'object', properties: { course_id: { type: 'string' } } },
-      execute: ({ course_id }) => { const cs = COURSES.has(String(course_id)) ? [COURSES.get(String(course_id))] : shownCourses(), l = line('查看提问记录'); const rows = cs.flatMap(c => askedRows(c).map(x => ({ c, x }))); const recent = askLive().slice(-10).reverse(); done(l, `${rows.length} 节`); return `常问的小节（小节id | 课程 | 小节 | 次数 | 类型 | 不懂的点 | 掌握度）：\n${rows.map(({ c, x }) => `${x.sec.id} | ${c.title} | ${x.sec.title} | ${x.n} | ${Object.entries(x.kinds).map(([k, n]) => (ASK_KIND[k]?.[0] || k) + n).join(' ')} | ${x.confs.slice(-3).join('；') || '—'} | ${M_LABEL[x.m.st]}${x.m.raw ? ` ${x.m.ok}/${x.m.raw}` : ''}`).join('\n') || '暂无'}\n\n最近的提问：\n${recent.map(r => `${dayKey(r.t)} | ${r.src === 'card' ? '卡片' : '对话'} | ${SECS.get(r.s)?.title || '未归类'} | ${r.q.slice(0, 60)}`).join('\n') || '暂无'}`; } },
+      execute: ({ course_id }) => { const cs = COURSES.has(String(course_id)) ? [COURSES.get(String(course_id))] : shownCourses(), l = line('查看提问记录'); const rows = cs.flatMap(c => askedRows(c).map(x => ({ c, x }))); const recent = askLive().slice().sort((a, b) => b.t - a.t).slice(0, 10); done(l, `${rows.length} 节`); return `常问的小节（小节id | 课程 | 小节 | 次数 | 类型 | 不懂的点 | 掌握度）：\n${rows.map(({ c, x }) => `${x.sec.id} | ${c.title} | ${x.sec.title} | ${x.n} | ${Object.entries(x.kinds).map(([k, n]) => (ASK_KIND[k]?.[0] || k) + n).join(' ')} | ${x.confs.slice(-3).join('；') || '—'} | ${M_LABEL[x.m.st]}${x.m.raw ? ` ${x.m.ok}/${x.m.raw}` : ''}`).join('\n') || '暂无'}\n\n最近的提问：\n${recent.map(r => `${dayKey(r.t)} | ${r.src === 'card' ? '卡片' : '对话'} | ${SECS.get(r.s)?.title || '未归类'} | ${r.q.slice(0, 60)}`).join('\n') || '暂无'}`; } },
     { name: 'get_mastery', description: '获取一门课每个小节（及已关联题目的知识点）的掌握情况：状态（已掌握/巩固中/薄弱/数据不足）、答对/作答次数、掌握度估计与 80% 区间、记忆强度。数字由本机按作答记录计算。', inputSchema: { type: 'object', properties: { course_id: { type: 'string' } }, required: ['course_id'] },
       execute: ({ course_id }) => { const c = COURSES.get(String(course_id)); const l = line(`查看学情 · ${c?.title || course_id}`); if (!c) { done(l, '', 'err'); throw new Error('没有这门课程'); } const ins = courseInsight(c), pc = v => v == null ? '—' : Math.round(v * 100) + '%', row = (id, t, x) => `${id} | ${t} | ${M_LABEL[x.st]} | ${x.ok}/${x.raw} | ${x.st === 'none' ? '—' : `${pc(x.p)} [${pc(x.lo)}, ${pc(x.hi)}]`} | 记忆 ${pc(x.mem)}`; done(l, `${ins.rows.length} 节`); return `共 ${ins.n} 次作答。\n小节（id | 标题 | 状态 | 答对/作答 | 掌握度 [区间] | 记忆）：\n${ins.rows.map(x => row(x.sec.id, x.sec.title, x)).join('\n') || '暂无'}${ins.kps.length ? `\n\n知识点：\n${ins.kps.map(x => row(x.it.id, x.it.title || '', x)).join('\n')}` : ''}`; } },
     { name: 'get_error_causes', description: '获取错题的错因分布（概念、方法、遗忘、审题、计算、粗心），每类附最多 3 道代表题和误概念描述。可选 course_id。', inputSchema: { type: 'object', properties: { course_id: { type: 'string' } } },
@@ -116,7 +116,7 @@ function historySheet() {
   };
   const s = sheet('对话', body); draw();
 }
-async function aiSend(text, att = []) {
+async function aiSend(text, att = [], opt = {}) {
   if (Chat.busy || (!text.trim() && !att.length)) return;
   if (!AI.ok) { if (Platform.aiConfigurable) { AI.require(); return; } copyText(`${AI_RULES}\n\n${overviewText()}\n\n用户：${text}`, AI.need + '。已复制问题，可以粘贴到任意 AI'); return; }
   let c = Chat.get();
@@ -127,7 +127,8 @@ async function aiSend(text, att = []) {
   const pay = attPayload(att), um = { role: 'user', text, ...(att.length ? { att: attMeta(att), ctx: pay.text.slice(0, 4000) } : {}) };
   Object.defineProperty(um, '_att', { value: att, enumerable: false }); // 原图只留在内存里，重新生成时再用
   c.msgs.push(um); um.t = Date.now();
-  if (text.trim() || att.length) askFromChat(c, um, text, att); // 后台判断是不是学习提问、归到哪一节
+  if (opt.ask) um.ask = opt.ask; // 重新生成：沿用原来的提问记录，不重复计数
+  else if (text.trim() || att.length) askFromChat(c, um, text, att); // 后台判断是不是学习提问、归到哪一节
   const msg = { role: 'assistant', parts: [], text: '', streaming: true }; c.msgs.push(msg);
   Chat.busy = true; Chat.ctl = new AbortController();
   const v = $('#view'); if (Nav.stack[Nav.stack.length - 1]?.view !== 'ai') go('ai', {}, { tab: true }); else if (isNew) render(false); else { drawMsgs(true); v._sync?.(); }

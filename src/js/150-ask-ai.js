@@ -96,13 +96,13 @@ function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, pla
     if (!AI.ok) { if (Platform.aiConfigurable) { AI.require(); return; } copyText(sys() + '\n\n' + text, AI.need + '。已复制问题，可以粘贴到任意 AI'); return; }
     const pay = attPayload(att);
     turns.push({ role: 'user', content: text.trim() || '请看附件', label, att: attMeta(att), ctx: pay.text, blobs: att.filter(a => a.k === 'img').map(a => a.blob) }); draw();
-    try { onAsk?.(text.trim(), label, att); } catch {}
     const bubble = h(`<div class="am"><div class="md"><div class="typing"><i></i><i></i><i></i></div></div></div>`); box.append(bubble); bubble.scrollIntoView({ block: 'end', behavior: 'smooth' });
     ctl = new AbortController(); cmp.sync(); let last = 0;
     try {
       const { text: out } = await AI.fn([{ role: 'user', content: sys() }, ...turns.map(t => ({ role: t.role, content: t.role === 'user' ? t.content + (t.ctx || '') : t.content }))],
         { signal: ctl.signal, cache: false, ...(pay.images.length ? { images: pay.images } : {}), onText: ({ text }) => { const n = Date.now(); if (n - last > 200) { last = n; $('.md', bubble).innerHTML = md(cleanAI(text)); } } });
       turns.push({ role: 'assistant', content: cleanAI(out) });
+      try { onAsk?.(text.trim(), label, att); } catch {} // 有了回复才算一次提问
     } catch (e) { if (e?.text) turns.push({ role: 'assistant', content: cleanAI(e.text) }); else if (e?.code !== 'cancelled') { turns.pop(); toast(AI.err(e)); } else turns.pop(); }
     ctl = null; cmp.sync(); onSave?.(); draw(); box.lastElementChild?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };

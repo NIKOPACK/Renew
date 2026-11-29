@@ -27,6 +27,7 @@ function back() { if (Nav.stack.length > 1) { Nav.stack.pop(); Nav.fx = 'pop'; r
 function openReview(kind, opt = {}) { go('session', { kind, ...opt }); }
 function render(anim, restore) {
   const top = Nav.stack[Nav.stack.length - 1], v = $('#view');
+  $$('body > [data-navfix]').forEach(e => e.remove()); // 上一次转场临时移出的悬浮栏，视图重绘后已过时
   Feed.obs?.disconnect();
   if (typeof Speech !== 'undefined') Speech.stop();
   const prevImm = document.body.classList.contains('immersive'), newImm = top.view === 'session' || top.view === 'ai';

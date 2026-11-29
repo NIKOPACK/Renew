@@ -24,6 +24,8 @@ const askLive = () => askAll().filter(r => !r.off);
 function askFromCard(it, text, label, att, wrong) {
   if (!askOn() || !it) return null;
   const kind = wrong && (!label || label === '我错在哪') ? 'wrong' : ASK_CHIP[label] || 'concept';
+  const prev = askAll().findLast(r => r.card === it.id && r.src === 'card' && Date.now() - r.t < 10 * 60e3); // 同一张卡 10 分钟内连续追问算一次，取最能说明问题的类型
+  if (prev) { if ((ASK_WEIGHT[kind] ?? 1) > (ASK_WEIGHT[prev.kind] ?? 1)) prev.kind = kind; prev.q = (prev.q + '\n' + String(text || '')).slice(0, 600); askSave(prev); return prev; }
   return askAdd({ id: newId('q'), t: Date.now(), src: 'card', q: String(text || '').slice(0, 600), img: att?.some(a => a.k === 'img') ? 1 : 0, card: it.id, c: it.course, s: it.sec, kps: it.t === 'kp' ? [it.id] : kpsOf(it), kind, topic: plain(it.title || it.q).slice(0, 20), by: 'card' });
 }
 

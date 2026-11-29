@@ -4,7 +4,7 @@ function insightCard() {
   const rows = shownCourses().map(courseInsight).filter(x => x.rows.length || askStats(x.c.id).sec.size);
   if (!rows.length) return '';
   const n = rows.reduce((s, x) => s + x.n, 0);
-  return `<div class="gh"><b>学情</b><span>${ico('pen')}${n}</span></div><div class="group icons">${rows.map(x => `<button class="rowi" data-ins="${x.c.id}">${courseMark(x.c)}<span class="grow"><div class="t">${esc(x.c.title)}</div>${mStack(x.cnt)}</span>${askStats(x.c.id).sec.size ? `<span class="pill acc">${ico('chat')}${askStats(x.c.id).sec.size}</span>` : ''}${x.weak.length ? `<span class="pill bad">${ico('alert')}${x.weak.length}</span>` : ''}${ico('chev', 'chev')}</button>`).join('')}</div>`;
+  return `<div class="gh"><b>学情</b><span>${ico('pen')}${n}</span></div><div class="group icons">${rows.map(x => `<button class="rowi" data-ins="${x.c.id}">${courseMark(x.c)}<span class="grow"><div class="t">${esc(x.c.title)}</div>${mStack(x.cnt)}</span>${(() => { const n = [...askStats(x.c.id).sec.values()].reduce((s, o) => s + o.n, 0); return n ? `<span class="pill acc" title="问过 ${n} 次">${ico('chat')}${n}</span>` : ''; })()}${x.weak.length ? `<span class="pill bad">${ico('alert')}${x.weak.length}</span>` : ''}${ico('chev', 'chev')}</button>`).join('')}</div>`;
 }
 /* 练某个薄弱点：知识点 → 先看知识点卡，再做关联的题；小节 → 先做错过的题 */
 function weakItems(x) {
@@ -16,9 +16,9 @@ function practiceWeak(x, lab = '补弱') { const ids = weakItems(x).map(it => it
 const weakTitle = x => x.it ? x.it.title || plain(x.it.q).slice(0, 18) : x.sec.title;
 function weakRow(x, i) {
   const sub = x.it ? SECS.get(x.it.sec).title : CHAPS.get(x.sec.chap)?.title || '';
-  return `<div class="rowi wrow"><button class="grow wr-t" data-wo="${i}"><div class="t">${esc(weakTitle(x))}</div><div class="m">${x.it ? ico('bulb') : ico('list')}${esc(sub)} · <span class="num">${x.ok}/${x.raw}</span>${(() => { const a = askStats(SECS.get(x.it ? x.it.sec : x.sec.id).course).sec.get(x.it ? x.it.sec : x.sec.id); return a ? ` · ${ico('chat')}<span class="num">${a.n}</span>` : ''; })()}</div></button>${mBar(x)}<button class="play sm" data-wp="${i}" aria-label="练这里">${ico('play', '', 'fill')}</button></div>`;
+  return `<div class="rowi wrow"><button class="grow wr-t" data-wo="${i}"><div class="t">${esc(weakTitle(x))}</div><div class="m">${x.it ? ico('bulb') : ico('list')}<span class="ell">${esc(sub)}</span> · <span class="num">${x.ok}/${x.raw}</span>${(() => { const a = askStats(SECS.get(x.it ? x.it.sec : x.sec.id).course).sec.get(x.it ? x.it.sec : x.sec.id); return a ? ` · ${ico('chat')}<span class="num">${a.n}</span>` : ''; })()}</div></button>${mBar(x)}<button class="play sm" data-wp="${i}" aria-label="练这里">${ico('play', '', 'fill')}</button></div>`;
 }
-const mTag = st => `<span class="mtag"><i style="background:${M_COLOR[st]}"></i>${M_LABEL[st]}</span>`;
+const mTag = st => `<span class="mtag"><i style="background:${st === 'none' ? 'var(--ink-3)' : M_COLOR[st]}"></i>${M_LABEL[st]}</span>`;
 const INS_TABS = [['map', '概览', 'insight'], ['mem', '记忆', 'hourglass'], ['prog', '进步', 'chart'], ['cause', '错因', 'alert']];
 function viewInsight({ course, tab = 'map', span = 28 } = {}) {
   const v = $('#view'), list = shownCourses().map(courseInsight).filter(x => x.rows.length || x.n || askStats(x.c.id).sec.size || forgetForecast(x.c, 0).n);
@@ -44,7 +44,7 @@ function viewInsight({ course, tab = 'map', span = 28 } = {}) {
   $$('[data-aq]', v).forEach(b => b.onclick = () => practiceWeak({ sec: SECS.get(b.dataset.aq) }, '常问'));
   $$('[data-rv]', v).forEach(b => b.onclick = () => reviewSec(SECS.get(b.dataset.rv)));
   $('#in-asks')?.addEventListener('click', () => go('wrongbook', { course: c.id, tab: 'ask' }));
-  $('#in-ai')?.addEventListener('click', () => { if (tab !== 'map') set({ tab: 'map' }); setTimeout(() => runReport(c), 50); });
+  $('#in-ai')?.addEventListener('click', () => { if (tab !== 'map') set({ tab: 'map' }); setTimeout(() => { $('#in-report')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); runReport(c); }, 50); });
   $('#in-wb')?.addEventListener('click', () => go('wrongbook', { course: c.id }));
   bindReport($('#in-report', v), c);
   $('#in-fsrs')?.addEventListener('click', () => { const pl = plan(); pl.fsrsOff = !pl.fsrsOff; refreshModels(true); refresh(); toast(pl.fsrsOff ? '已恢复默认复习参数' : '已按你的记录调整'); });
@@ -76,7 +76,7 @@ function secSheet(sec) {
   if (!sec) return; const m = secMastery(sec), a = askStats(sec.course).sec.get(sec.id), pc = v => v == null ? '—' : Math.round(v * 100) + '%';
   const body = h(`<div style="display:flex;flex-direction:column;gap:14px">
     <div class="kp3 ss3"><div><b>${m.st === 'none' ? '—' : pc(m.p)}</b><span>${mTag(m.st)}</span></div><div><b class="num">${m.raw ? m.ok + '/' + m.raw : '—'}</b><span>${ico('check')}答对</span></div><div><b>${pc(m.mem)}</b><span>${ico('hourglass')}记忆</span></div></div>
-    ${m.st !== 'none' ? `<div class="small" style="margin:0">${ico('gauge')}掌握度 80% 可能在 ${pc(m.lo)}–${pc(m.hi)} 之间</div>` : `<div class="small" style="margin:0">${ico('clock')}再做几道题才能判断</div>`}
+    ${m.st !== 'none' ? `<div class="small" style="margin:0">${ico('gauge')}有 80% 的把握，掌握度在 ${pc(m.lo)}–${pc(m.hi)} 之间（最近的作答权重更高）</div>` : `<div class="small" style="margin:0">${ico('clock')}再做几道题才能判断</div>`}
     ${a ? `<div class="small" style="margin:0">${ico('chat')}问过 AI ${a.n} 次${a.confs.length ? '：' + esc(a.confs.slice(-2).join('；')) : ''}</div>` : ''}
     <div class="acts"><button class="btn pri" id="ss-p">${ico('play', '', 'fill')}练这节</button><button class="btn" id="ss-o">${ico('list')}打开小节</button></div></div>`);
   const s = sheet(sec.title, body);
@@ -91,13 +91,13 @@ function memTab(c) {
   const xt = [[0, '今天'], ...[7, 14].filter(d => d < F.D - 3).map(d => [d, d + '天']), [F.D, F.D + '天']];
   const chart = chartLine({ label: `不复习的话，接下来 ${F.D} 天预计还记得的比例`, x0: 0, x1: F.D, y0, y1: 1,
     yTicks: [[y0, pc(y0)], [(y0 + 1) / 2, pc((y0 + 1) / 2)], [1, '100%']], xTicks: xt,
-    bands: [{ pts: F.days.map(p => [p.d, p.lo, p.hi]), color: 'var(--mm)' }], lines: [{ pts: F.days.map(p => [p.d, p.mean]), color: 'var(--mm)' }],
+    bands: F.n >= 5 ? [{ pts: F.days.map(p => [p.d, p.lo, p.hi]), color: 'var(--mm)' }] : [], lines: [{ pts: F.days.map(p => [p.d, p.mean]), color: 'var(--mm)' }],
     dots: [{ x: 0, y: F.days[0].mean, color: 'var(--mm)' }], hrefs: [{ y: F.target, label: '目标 ' + pc(F.target) }], vrefs: F.exam != null && F.exam > 0 ? [{ x: F.exam, label: '考试' }] : [],
-    snap: F.days.map(p => p.d), tip: d => { const p = at(d); return [[pc(p.mean), `${d ? d + ' 天后' : '今天'}预计记得 · 范围 ${pc(p.lo)}–${pc(p.hi)}`], [String(p.below), '张低于目标']]; } });
+    snap: F.days.map(p => p.d), tip: d => { const p = at(d); return [[pc(p.mean), `${d ? d + ' 天后' : '今天'}预计记得${F.n >= 5 ? ` · 范围 ${pc(p.lo)}–${pc(p.hi)}` : ''}`], [String(p.below), '张低于目标']]; } });
   const tiles = [[0, '今天'], [7, '7 天后'], [F.exam != null && F.exam > 7 ? F.exam : Math.min(30, F.D), F.exam != null && F.exam > 7 ? '考试那天' : '30 天后']];
   return `<div class="gh"><b>遗忘预测</b><span>不复习的话 · ${ico('layers')}<span class="num">${F.n}</span></span></div>
   <div class="kpi">${tiles.map(([d, l]) => `<div class="card"><span>${l}</span><b class="num">${at(d).below}</b><small>张低于目标</small></div>`).join('')}</div>
-  <div class="card card-in">${chart}<p class="ch-cap">${ico('hourglass')}预计还记得的比例；浅色带是 80% 的可能范围。拖动查看每一天</p></div>
+  <div class="card card-in">${chart}<p class="ch-cap">${ico('hourglass')}预计还记得的比例；${F.n >= 5 ? '浅色带是 80% 的可能范围' : '卡片少于 5 张，暂不显示可能范围'}。拖动查看每一天</p></div>
   ${F.soon.length ? `<div class="gh"><b>最先忘</b><span class="num">${F.soon.length}</span></div><div class="group">${F.soon.slice(0, 6).map(x => `<div class="rowi wrow"><button class="grow wr-t" data-is="${x.sec.id}"><div class="t">${esc(x.sec.title)}</div><div class="m">${ico('clock')}${x.day === 0 ? '已低于目标' : `<span class="num">${x.day}</span> 天后低于目标`} · ${ico('layers')}<span class="num">${x.n}</span></div></button><button class="play sm" data-rv="${x.sec.id}" aria-label="复习这节">${ico('play', '', 'fill')}</button></div>`).join('')}</div>` : ''}
   ${calibration(c.id).n >= 200 ? calibrationCard(calibration(c.id)) : ''}
   ${modelCard(refreshModels(), c.id)}`;
@@ -138,22 +138,22 @@ function memorySheet(it) {
   const dots = [...T.pts.filter(p => p.r == null && p.t >= x0 - 1e3).map(p => ({ x: X(p.t), y: 1, color: 'var(--mm)', hollow: true })), ...T.pts.filter(p => p.r != null && p.t >= x0).map(p => ({ x: X(p.t), y: p.r, color: p.ok ? 'var(--mg)' : 'var(--mw)' }))];
   const snap = [...new Set([...T.pts.filter(p => p.t >= x0).map(p => X(p.t)), X(T.now), ...Array.from({ length: Math.ceil(D) + 1 }, (_, i) => i).filter(d => d % Math.max(1, Math.round(D / 24)) === 0)])].sort((a, b) => a - b);
   const md = t => { const d = new Date(t - CUT); return `${d.getMonth() + 1}/${d.getDate()}`; };
-  const chart = chartLine({ label: '这张卡的记忆曲线', x0: 0, x1: D, y0: 0, y1: 1, yTicks: [[0, '0'], [.5, '50%'], [1, '100%']], xTicks: [[0, md(x0)], [X(T.now), '今天'], [D, md(T.to)]],
+  const chart = chartLine({ label: '这张卡的记忆曲线', x0: 0, x1: D, y0: 0, y1: 1, yTicks: [[0, '0'], [.5, '50%'], [1, '100%']], xTicks: [[0, md(x0)], [X(T.now), '今天'], [D, md(T.to)]].filter(([x], i, a) => i === 1 || Math.abs(x - a[1][0]) > D * .2),
     lines: [{ pts: past, color: 'var(--mm)' }, { pts: fut, color: 'var(--mm)', op: .4 }], dots, hrefs: [{ y: target, label: '目标 ' + pc(target) }], vrefs: [{ x: X(T.now), label: '' }],
     snap, tip: x => { const t = x0 + x * DAY, p = T.pts.find(q => Math.abs(X(q.t) - x) < 1e-6), r = rAt(t); return [[r == null ? '—' : pc(r), `${md(t)}${t > T.now ? '（预测）' : ''} 回忆概率`], ...(p ? [[p.ok ? '答对' : '答错', p.r != null ? `复习前约 ${pc(p.r)}` : '第一次学']] : [])]; } });
   const st = T.st, body = h(`<div style="display:flex;flex-direction:column;gap:12px"><div class="small" style="margin:0"><b>${esc(plain(it.title || it.q).slice(0, 40))}</b></div>${chart}
-    <div class="kp3 ss3"><div><b class="num">${st?.reps || 0}</b><span>${ico('review')}复习</span></div><div><b class="num">${st?.lapses || 0}</b><span>${ico('x')}忘记</span></div><div><b>${st?.s ? pc(retr(Math.max(0, (T.now - st.last) / DAY), st.s)) : '—'}</b><span>${ico('hourglass')}现在</span></div></div>
-    <p class="ch-cap"><i class="dotk" style="background:var(--mg)"></i> 答对　<i class="dotk" style="background:var(--mw)"></i> 答错　<i class="dotk hol"></i> 第一次学 · 每次复习后回到 100%，浅色是预测${T.partial ? ' · 只显示有作答记录以来的部分' : ''}</p>
-    ${st ? `<div class="small" style="margin:0">${ico('clock')}${fmtNext(st)}</div>` : ''}</div>`);
+    <div class="kp3 ss3"><div><b class="num">${st?.reps || 0}</b><span>${ico('review')}作答</span></div><div><b class="num">${st?.lapses || 0}</b><span>${ico('x')}忘记</span></div><div><b>${st?.s ? pc(retr(Math.max(0, (T.now - st.last) / DAY), st.s)) : '—'}</b><span>${ico('hourglass')}现在</span></div></div>
+    <p class="ch-cap">${T.pts.some(p => p.r != null && p.ok) ? '<i class="dotk" style="background:var(--mg)"></i> 答对　' : ''}${T.pts.some(p => p.r != null && !p.ok) ? '<i class="dotk" style="background:var(--mw)"></i> 答错　' : ''}${T.pts.some(p => p.r == null) ? '<i class="dotk hol"></i> 第一次学　' : ''}每次复习后回到 100%，浅色是预测${T.partial ? ' · 只显示有作答记录以来的部分' : ''}</p>
+    ${st ? `<div class="small" style="margin:0">${ico('clock')}${dueText(st)}</div>` : ''}</div>`);
   sheet('记忆曲线', body); bindCharts(body);
 }
 /* 按你的记录拟合的模型：都用留出数据检验，更准才启用 */
 function modelCard(fit, cid) {
   const f = fit.fsrs || {}, p = fit.pfa?.[cid], pc = (a, b) => Math.round((1 - b / a) * 100);
-  const fs = !f.n || f.n < (f.need || 0) ? `<span class="m">${ico('clock')}<span class="num">${f.n || 0}/${f.need || MODEL_MIN.fsrs}</span></span>`
+  const fs = !f.n || f.n < (f.need || 0) ? `<span class="m">${ico('clock')}还需 <span class="num">${Math.max(0, (f.need || MODEL_MIN.fsrs) - (f.n || 0))}</span> 次</span>`
     : plan().fsrsW ? `<span class="pill good">${ico('check')}误差 −${pc(f.ll0, f.ll1)}%</span>` : plan().fsrsOff && f.ok ? `<span class="pill">默认</span>` : `<span class="pill">默认更准</span>`;
-  const ps = !p || p.n < (p.need || 0) ? `<span class="m">${ico('clock')}<span class="num">${p?.n || 0}/${MODEL_MIN.pfa}</span></span>` : p.ok ? `<span class="pill good">${ico('check')}误差 −${pc(p.ll0, p.ll1)}%</span>` : `<span class="pill">掌握度更准</span>`;
-  return `<div class="gh"><b>个性化</b><button class="link" id="in-refit">${ico('sync')}</button></div><div class="group"><div class="rowi"><span class="grow"><div class="t">复习间隔</div><div class="m">FSRS · 按你的复习记录</div></span>${fs}${f.ok ? `<button class="toggle" role="switch" id="in-fsrs" aria-checked="${!plan().fsrsOff}" aria-label="按你的记录调整复习间隔"></button>` : ''}</div><div class="rowi"><span class="grow"><div class="t">答对预测</div><div class="m">PFA · 用来给薄弱点排序</div></span>${ps}</div></div>`;
+  const ps = !p || p.n < (p.need || 0) ? `<span class="m">${ico('clock')}还需 <span class="num">${Math.max(0, MODEL_MIN.pfa - (p?.n || 0))}</span> 次</span>` : p.ok ? `<span class="pill good">${ico('check')}误差 −${pc(p.ll0, p.ll1)}%</span>` : `<span class="pill">掌握度更准</span>`;
+  return `<div class="gh"><b>个性化</b><button class="link" id="in-refit" aria-label="重新计算">${ico('sync')}</button></div><div class="group"><div class="rowi"><span class="grow"><div class="t">复习间隔</div><div class="m">按你的复习记录调整，检验更准才启用</div></span>${fs}${f.ok ? `<button class="toggle" role="switch" id="in-fsrs" aria-checked="${!plan().fsrsOff}" aria-label="按你的记录调整复习间隔"></button>` : ''}</div><div class="rowi"><span class="grow"><div class="t">答对预测</div><div class="m">预测下一题答对的可能，用来给薄弱点排序</div></span>${ps}</div></div>`;
 }
 /* 预测准确度：FSRS 预测的回忆概率 vs 实际记得的比例 */
 function calibrationCard(cal) {
@@ -164,5 +164,7 @@ function calibrationCard(cal) {
 function askBlock(c) {
   const rows = askedRows(c); if (!rows.length) return '';
   const rank = { weak: 0, none: 1, mid: 2, good: 3 }; rows.sort((a, b) => rank[a.m.st] - rank[b.m.st] || b.w - a.w);
-  return `<div class="gh"><b>常问</b><button class="link" id="in-asks">${ico('chat')}<span class="num">${rows.reduce((s, x) => s + x.n, 0)}</span>${ico('chev', 'chev')}</button></div><div class="group">${rows.slice(0, 8).map(x => `<div class="rowi wrow"><span class="grow wr-t"><div class="t">${esc(x.sec.title)}</div><div class="m">${ico('chat')}<span class="num">${x.n}</span>${Object.keys(x.kinds).slice(0, 3).map(k => ico(ASK_KIND[k]?.[1] || 'bulb')).join('')}${x.confs.length ? ` · ${esc(x.confs.at(-1))}` : ''}</div></span>${mTag(x.m.st)}<button class="play sm" data-aq="${x.sec.id}" aria-label="练这里">${ico('play', '', 'fill')}</button></div>`).join('')}</div>`;
+  return `<div class="gh"><b>常问</b><span>近 60 天</span><button class="link" id="in-asks">全部${ico('chev', 'chev')}</button></div><div class="group">${rows.slice(0, 8).map(x => `<div class="rowi wrow"><span class="grow wr-t"><div class="t">${esc(x.sec.title)}</div><div class="m">${ico('chat')}<span class="num">${x.n}</span>${Object.keys(x.kinds).slice(0, 3).map(k => ico(ASK_KIND[k]?.[1] || 'bulb')).join('')}${x.confs.length ? ` · ${esc(x.confs.at(-1))}` : ''}</div></span>${mTag(x.m.st)}<button class="play sm" data-aq="${x.sec.id}" aria-label="练这里">${ico('play', '', 'fill')}</button></div>`).join('')}</div>`;
 }
+/* 距离到期还有多久（按到期时间，不按间隔） */
+const dueText = st => !st?.due ? '' : st.due <= Date.now() ? '已到期，可以复习' : fmtIvl(st.due - Date.now()) + '后复习';

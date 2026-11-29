@@ -1,11 +1,12 @@
 /* ============ 录题：拍照 / PDF / 文字 → 逐题识别 → 确认 → 入库 ============ */
 /* 精准做法：识别两次独立比对，不一致的字段标出来；原图裁剪放在旁边对照；没有答案的题盲解 3 次；你确认后才入库。 */
-const Cap = { qs: [], course: '', scope: 'all', imgs: [], urls: [], stage: '', total: '', defSec: '', err: '' };
+const Cap = { qs: [], course: '', scope: 'all', imgs: [], urls: [], stage: '', total: '', defSec: '', err: '', batch: 0, ctl: null, args: null, saved: false };
+/* 「我的题目」课程在入库时才创建；识别时用一个空的占位课程 */
+const capC = cid => cid === '_new' ? COURSES.get(cid) || { id: '_new', title: '我的题目', chapters: [] } : COURSES.get(cid);
 const CAP_TYPES = { choice: '单选', multi: '多选', tf: '判断', qa: '其他' };
 function capSecs(cid) { const c = COURSES.get(cid); return c ? courseSecs(c) : []; }
 function captureSheet({ course, files } = {}) {
   const cs = shownCourses(), st = { src: files?.length ? 'img' : 'img', scope: 'all', course: COURSES.has(course) ? course : activeCourses()[0]?.id || cs[0]?.id || '_new', files: files || [], text: '' };
-  const lim = AI.pick(true).lim?.images;
   const body = h(`<div style="display:flex;flex-direction:column;gap:14px">
     <div class="seg" id="cp-src"><button data-s="img" aria-pressed="true">${ico('camera')}照片</button><button data-s="pdf" aria-pressed="false">${ico('file')}PDF</button><button data-s="text" aria-pressed="false">${ico('list')}文字</button></div>
     <div id="cp-in"></div>
@@ -16,7 +17,8 @@ function captureSheet({ course, files } = {}) {
   const draw = () => {
     const el = $('#cp-in', body);
     if (st.src === 'text') { el.innerHTML = `<textarea class="inp" id="cp-t" placeholder="粘贴题目" style="min-height:160px">${esc(st.text)}</textarea>`; $('#cp-t', el).oninput = e => st.text = e.target.value; return; }
-    if (!lim) { el.innerHTML = `<p class="small" style="margin:0">${AI.ok ? '当前模型不能看图片，请在设置里换成支持图片的模型，或改用文字。' : esc(AI.need)}</p>`; return; }
+    const lim = AI.pick(true).lim?.images;
+    if (!lim) { el.innerHTML = `<p class="small" style="margin:0">${AI.A ? '当前模型不能看图片，请换成支持图片的模型，或改用文字。' : esc(AI.need)}</p><button class="btn soft sm" id="cp-set" style="margin-top:8px">${ico('gear')}设置模型</button>`; $('#cp-set', el).onclick = async () => { const cs = await aiConfigSheet(AI.fn ? 'an' : 'chat'); if (cs) { const prev = cs.onclose; cs.onclose = () => { prev?.(); setTimeout(draw, 120); }; } }; return; }
     el.innerHTML = `<input type="file" class="inp" id="cp-f" ${st.src === 'img' ? `accept="${lim.mediaTypes.join(',')}" multiple` : 'accept=".pdf,application/pdf"'}><div class="thumbs" id="cp-th"></div>`;
     const th = () => { $('#cp-th', el).innerHTML = st.src === 'img' ? st.files.map(f => `<img alt="" src="${URL.createObjectURL(f)}">`).join('') : st.files[0] ? `<span class="small">${esc(st.files[0].name)}</span>` : ''; };
     $('#cp-f', el).onchange = e => { st.files = [...e.target.files]; th(); }; th();
@@ -25,7 +27,7 @@ function captureSheet({ course, files } = {}) {
   $$('#cp-scope button', body).forEach(b => b.onclick = () => { st.scope = b.dataset.v; $$('#cp-scope button', body).forEach(x => x.setAttribute('aria-pressed', x === b)); });
   $('#cp-c', body).onchange = e => st.course = e.target.value;
   $('#cp-go', body).onclick = async () => {
-    if (!AI.require()) return;
+    if (!AI.requireA()) return;
     let imgs = [];
     if (st.src === 'img') imgs = st.files.slice(0, 12);
     else if (st.src === 'pdf') {
@@ -34,7 +36,8 @@ function captureSheet({ course, files } = {}) {
       try { await ensurePdfJs(); const pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer(), isEvalSupported: false }).promise; for (let i = 1; i <= Math.min(8, pdf.numPages); i++) imgs.push(await renderPdfPage(pdf, i)); }
       catch { $('#cp-go', body).innerHTML = `${ico('scan')}识别`; return toast('PDF 读取失败'); }
     }
-    if (st.src !== 'text' && !imgs.length) return toast('先选择照片');
+    if (st.src !== 'text' && !AI.pick(true).lim?.images) return toast('当前模型不能看图片，请改用文字或换模型');
+    if (st.src !== 'text' && !imgs.length) return toast(st.src === 'pdf' ? '先选择 PDF' : '先选择照片');
     if (st.src === 'text' && !st.text.trim()) return toast('先粘贴题目');
     s.close(); startCapture({ course: st.course, scope: st.scope, imgs, text: st.src === 'text' ? st.text : '' });
   };
@@ -85,8 +88,8 @@ async function cropQ(img, box) {
   } catch { return img; }
 }
 /* 识别核心（不含界面，评测脚本也调用它）：同一提示独立识别两次，对齐后比对字段，不一致的标出来 */
-async function capRecognize(c, imgs, text, scope = 'all') {
-  const p = recogPrompt(c, imgs.length, text), opt = { cache: false, ...(imgs.length ? { images: imgs } : {}) }, F = AI.pick(imgs.length > 0).fn;
+async function capRecognize(c, imgs, text, scope = 'all', signal) {
+  const p = recogPrompt(c, imgs.length, text), opt = { cache: false, signal, ...(imgs.length ? { images: imgs } : {}) }, F = AI.pick(imgs.length > 0).fn;
   const [r1, r2] = await Promise.allSettled([F.json(p, opt), F.json(p, opt)]);
   if (r1.status !== 'fulfilled' && r2.status !== 'fulfilled') throw r1.reason;
   const A = (r1.status === 'fulfilled' ? r1.value : r2.value)?.questions || [], B = r1.status === 'fulfilled' && r2.status === 'fulfilled' ? r2.value?.questions || [] : null;
@@ -102,28 +105,31 @@ async function capRecognize(c, imgs, text, scope = 'all') {
   return out;
 }
 async function startCapture({ course, scope, imgs, text }) {
-  Cap.urls.forEach(u => URL.revokeObjectURL(u));
-  Object.assign(Cap, { qs: [], course, scope, imgs, urls: [], stage: 'recog', total: '', defSec: '', err: '' });
-  go('capture');
-  const c = capCourse(course); Cap.course = c.id;
+  Cap.urls.forEach(u => URL.revokeObjectURL(u)); Cap.ctl?.abort();
+  const batch = ++Cap.batch, ctl = new AbortController(), live = () => Cap.batch === batch; // 离开页面或重新开始后，旧批次的结果一律丢弃
+  Object.assign(Cap, { qs: [], course, scope, imgs, urls: [], stage: 'recog', total: '', defSec: '', err: '', ctl, args: { course, scope, imgs, text }, saved: false });
+  if (capOnPage()) refresh(); else go('capture');
+  const c = capC(course); Cap.course = c.id;
   try {
-    for (const q of await capRecognize(c, imgs, text, scope)) { if (q.blob) { q.url = URL.createObjectURL(q.blob); Cap.urls.push(q.url); } Cap.qs.push(q); }
+    const qs = await capRecognize(c, imgs, text, scope, ctl.signal); if (!live()) return;
+    for (const q of qs) { if (q.blob) { q.url = URL.createObjectURL(q.blob); Cap.urls.push(q.url); } Cap.qs.push(q); }
     const cnt = {}; Cap.qs.forEach(q => q.sec && (cnt[q.sec] = (cnt[q.sec] || 0) + 1));
     Cap.defSec = Object.entries(cnt).sort((x, y) => y[1] - x[1])[0]?.[0] || (S().cur[c.id] && capSecs(c.id).some(s => s.id === S().cur[c.id]) ? S().cur[c.id] : (nextSection(c) || capSecs(c.id)[0])?.id || '');
     Cap.qs.forEach(q => { if (!q.sec) q.sec = Cap.defSec; });
     Cap.stage = Cap.qs.length ? 'solve' : 'done'; if (!Cap.qs.length) Cap.err = '没有识别出题目';
-  } catch (e) { Cap.stage = 'done'; Cap.err = AI.err(e); }
+  } catch (e) { if (!live()) return; Cap.stage = 'done'; Cap.err = AI.err(e); }
   capRedraw();
-  for (const q of Cap.qs) {
-    if (Cap.stage !== 'solve') break; if (q.key) continue;
+  for (const q of Cap.qs.slice()) {
+    if (!live() || Cap.stage !== 'solve') break; if (q.key) continue;
     q.solving = true; capRedraw(q);
     try {
-      const r = await solveBlind({ t: q.type, q: q.stem, o: q.type === 'choice' || q.type === 'multi' ? q.options : undefined }, 3);
+      const r = await solveBlind({ t: q.type, q: q.stem, o: q.type === 'choice' || q.type === 'multi' ? q.options : undefined }, 3, ctl.signal); if (!live()) return;
       if (r.key && r.agree >= 2) { q.key = r.key; q.answer = String(r.raw ?? ''); q.ansSrc = 'ai' + r.agree; q.x = r.x; if (q.ok == null && q.mine) q.ok = keyEq(ansKey(q.type, q.mine), q.key); }
       else q.ansSrc = 'unsure';
-    } catch { q.ansSrc = 'unsure'; }
+    } catch { if (!live()) return; q.ansSrc = 'unsure'; }
     q.solving = false; capRedraw(q);
   }
+  if (!live()) return;
   if (Cap.stage === 'solve') Cap.stage = 'done'; capRedraw();
 }
 const capOnPage = () => Nav.stack[Nav.stack.length - 1]?.view === 'capture';
@@ -176,20 +182,22 @@ function capFoot() {
   $('#cap-save')?.addEventListener('click', capCommit);
 }
 function viewCapture() {
-  const v = $('#view'), c = COURSES.get(Cap.course);
+  const v = $('#view'), c = capC(Cap.course);
   v.innerHTML = appbar('') + `<div class="wrap"><div class="stack cap-wrap">
     <header style="padding:4px 4px 0"><div class="eyebrow" style="color:${c?.color || 'var(--accent)'}">${esc(c?.title || '')}</div><h1 class="phead">录题</h1></header>
     ${Cap.stage === 'recog' ? `<div class="card"><div class="prog"><span class="spin"></span>${ico('scan')}识别中 · ${ico('eye')}2×</div></div>` : ''}
-    ${Cap.err ? `<div class="card empty-s">${ico('alert')}${esc(Cap.err)}</div>` : ''}
+    ${Cap.err ? `<div class="card empty-s">${ico('alert')}${esc(Cap.err)}${Cap.args ? `<button class="btn soft sm" id="cap-retry" style="margin-left:8px">${ico('sync')}重试</button>` : ''}</div>` : ''}
     ${Cap.qs.map(capCard).join('')}
     <div class="cap-foot" id="cap-foot"></div>
   </div></div>`;
-  $('[data-back]', v).onclick = async () => { if (Cap.qs.some(q => !q.del) && !Cap.saved && !await confirmBox('放弃录入', '识别结果还没有入库。', '放弃', true)) return; Cap.stage = 'done'; back(); };
+  $('[data-back]', v).onclick = async () => { if (Cap.qs.some(q => !q.del) && !Cap.saved && !await confirmBox('放弃录入', '识别结果还没有入库。', '放弃', true)) return; Cap.batch++; Cap.ctl?.abort(); Cap.stage = 'done'; back(); };
+  $('#cap-retry', v)?.addEventListener('click', () => startCapture(Cap.args));
   $$('[data-cq]', v).forEach(bindCapCard); capFoot();
 }
 /* 入库：题目进入小节练习（标记为录入，保存原图），同时写一条纸上作答记录，并进入复习和错题本 */
 async function capCommit() {
   const live = Cap.qs.filter(q => !q.del && q.stem.trim()); if (!live.length) return;
+  if (Cap.course === '_new') { const c = capCourse('_new'); Cap.course = c.id; Cap.defSec = courseSecs(c)[0].id; }
   const btn = $('#cap-save'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>'; }
   const bySec = new Map(), now = Date.now(), recs = [];
   for (const q of live) {

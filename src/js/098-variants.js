@@ -55,14 +55,16 @@ ${itemToDSL(it)}${lw?.ans !== undefined ? `\n学生的作答：${ansShow(it, lw.
 }
 function variantSheet(ids) {
   const its = [...new Set(ids)].map(id => ITEMS.get(id)).filter(Boolean); if (!its.length) return toast('没有错题');
-  if (!AI.require()) return;
+  if (!AI.requireA()) return;
   const body = h(`<div style="display:flex;flex-direction:column;gap:12px"><div class="menu" id="vs-list">${its.map(it => `<button data-v="${it.id}" disabled><span class="tico soft" style="--c:var(--warn)">${tileIco('repeat')}</span><span class="grow">${esc(plain(it.title || it.q).slice(0, 30))}<small>${ico('clock')}</small></span></button>`).join('')}</div><div class="acts"><button class="btn pri" id="vs-go">${ico('repeat')}出题并验证</button><button class="btn" id="vs-stop" hidden>${ico('stop', '', 'fill')}停止</button><button class="btn pri" id="vs-play" hidden>${ico('play', '', 'fill')}现在练</button></div></div>`);
   const s = sheet('举一反三', body); let ctl = null, stopped = false; const kept = [];
   s.onclose = () => { stopped = true; ctl?.abort(); };
   $('#vs-stop', body).onclick = () => { stopped = true; ctl?.abort(); };
   $('#vs-play', body).onclick = () => { s.close(); go('session', { kind: 'items', ids: kept, lab: '举一反三' }); };
+  let running = false;
   $('#vs-go', body).onclick = async () => {
-    $('#vs-go', body).hidden = true; $('#vs-stop', body).hidden = false;
+    if (running) return; running = true; stopped = false;
+    $('#vs-go', body).hidden = true; $('#vs-stop', body).hidden = false; $('#vs-play', body).hidden = true;
     for (const it of its) {
       if (stopped) break; const row = $(`[data-v="${it.id}"] small`, body); row.innerHTML = '<span class="spin" style="width:14px;height:14px;border-width:2px"></span> 出题';
       ctl = new AbortController();
@@ -72,13 +74,14 @@ function variantSheet(ids) {
         let ok = 0, bad = 0; const good = [];
         for (const c of cands) {
           if (stopped) break; row.innerHTML = `<span class="spin" style="width:14px;height:14px;border-width:2px"></span> ${ico('check')}${ok} ${ico('x')}${bad}`;
-          const r = await solveBlind(c, 3, ctl.signal);
+          const r = await solveBlind(c, 3, ctl.signal); if (stopped) break; // 中途停止的不计为不一致
           if (r.agree >= 2 && keyEq(r.key, itemKey(c))) { ok++; good.push({ ...c, pr: 1, src: 'variant', of: it.id, ...(it.kps?.length ? { kps: it.kps, kpsBy: 'auto' } : {}), ...(c.x ? {} : r.x ? { x: r.x } : {}) }); } else bad++;
         }
         if (good.length) { saveItems(it.sec, good); kept.push(...good.map(g => ITEMS.get(g.id)?.id || g.id)); }
         row.innerHTML = `${ico('check')}<b class="num">${ok}</b>${bad ? ` · ${ico('x')}<span class="num">${bad}</span> 答案不一致已丢弃` : ''}`;
       } catch (e) { row.textContent = AI.err(e); if (['cancelled', 'not_granted', 'no_key', 'auth'].includes(e?.code)) break; }
     }
-    $('#vs-stop', body).hidden = true; if (kept.length) { $('#vs-play', body).hidden = false; logEvent(`变式题 ${kept.length} 道`); saveState(); } else toast('没有通过验证的变式题');
+    running = false; $('#vs-stop', body).hidden = true;
+    if (kept.length) { $('#vs-play', body).hidden = false; logEvent(`变式题 ${kept.length} 道`); saveState(); } else if (stopped) { $('#vs-go', body).hidden = false; $$('[data-v] small', body).forEach(x => { if (/spin/.test(x.innerHTML)) x.textContent = '已停止'; }); } else { $('#vs-go', body).hidden = false; toast('没有通过验证的变式题'); }
   };
 }

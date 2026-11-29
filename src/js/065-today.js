@@ -39,5 +39,5 @@ function planSheet() {
     $$('[data-bval]', body).forEach(i => i.onchange = () => { plan().boost = Math.max(0, Math.min(30, parseInt(i.value) || 0)); saveState(); draw(); });
   };
   draw();
-  const s = sheet('学习计划', body); s.onclose = () => refresh();
+  const b0 = plan().boost ?? 3, s = sheet('学习计划', body); s.onclose = () => { if ((plan().boost ?? 3) < b0 && Daily.pr) { Daily.pr = null; Feed.params = null; } refresh(); };
 }

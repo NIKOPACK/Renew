@@ -2,16 +2,15 @@
 /* 待巩固：答错过且还没攻克；已攻克：原题和变式题在不同的两天答对（没有变式题时原题在两天答对），或手动移出 */
 function conqueredItems() {
   const out = [];
-  for (const it of ITEMS.values()) { if (!visible(it) || S().hiddenCourses[it.course]) continue; const s = getSt(it); if (s && s.lapses && s.cl) out.push(it); }
+  for (const it of ITEMS.values()) { if (!isQ(it) || !visible(it) || S().hiddenCourses[it.course]) continue; const s = getSt(it); if (s && s.lapses && s.cl && s.won) out.push(it); } // 手动移出的不算攻克
   return out.sort((a, b) => (getSt(b).won || getSt(b).last) - (getSt(a).won || getSt(a).last));
 }
 const variantsOf = id => [...ITEMS.values()].filter(x => x.of === id && visible(x));
 /* 答对后检查是否攻克：只看最近一次答错之后的作答 */
 function checkConquer(it) {
   const st = getSt(it); if (!st?.lapses || st.cl) return false;
-  const after = l => { let i = l.length - 1; while (i >= 0 && l[i].ok !== false) i--; return l.slice(i + 1).filter(r => r.ok); };
-  const orig = attOf(it.id), lw = lastWrong(it.id); if (!lw) return false;
-  const oDays = new Set(after(orig).map(r => dayKey(r.t)));
+  const orig = attOf(it.id), lw = lastFail(it.id); if (!lw) return false; // 最近一次答错，或答对了却选了「忘了」
+  const oDays = new Set(orig.filter(r => r.t > lw.t && r.ok).map(r => dayKey(r.t)));
   const vDays = new Set(variantsOf(it.id).flatMap(v => attOf(v.id).filter(r => r.ok && r.t > lw.t)).map(r => dayKey(r.t)));
   const ok = vDays.size ? oDays.size >= 1 && new Set([...oDays, ...vDays]).size >= 2 : oDays.size >= 2;
   if (ok) { st.cl = 1; st.won = Date.now(); saveSrs(it.course); }
@@ -27,7 +26,7 @@ function viewWrongbook({ course = '', cause = '', tab = 'todo' } = {}) {
   const shown = list.slice(0, top.more ? 400 : 60);
   v.innerHTML = appbar('', `<button class="ibtn" id="wb-cap" aria-label="录题">${ico('scan')}</button><button class="ibtn" id="wb-exp" aria-label="导出">${ico('printer')}</button>`) + `<div class="wrap"><div class="stack">
   <header style="padding:4px 4px 0"><h1 class="phead">错题本</h1></header>
-  <div class="dueh"><div class="grow"><div class="big" data-count>${tab === 'won' ? conqueredItems().length : wrongItems().length}</div><div class="lab">${tab === 'won' ? `${ico('trophy')}已攻克` : `${ico('alert')}待巩固`}</div></div>${tab !== 'won' && list.length ? `<button class="play" id="wb-go" aria-label="刷错题" style="width:56px;height:56px">${ico('play', '', 'fill')}</button>` : ''}</div>
+  <div class="dueh"><div class="grow"><div class="big" data-count>${list.length}</div><div class="lab">${tab === 'won' ? `${ico('trophy')}已攻克` : `${ico('alert')}待巩固`}</div></div>${tab !== 'won' && list.length ? `<button class="play" id="wb-go" aria-label="刷错题" style="width:56px;height:56px">${ico('play', '', 'fill')}</button>` : ''}</div>
   ${wbTabs(tab)}
   ${courses.length > 1 ? `<div class="chips">${[['', '全部'], ...courses.map(c => [c.id, c.title])].map(([id, t]) => `<button class="chip" data-wc="${id}" aria-pressed="${course === id}">${id ? `<i class="cdot" style="--c:${COURSES.get(id).color}"></i>` : ''}${esc(t)}</button>`).join('')}</div>` : ''}
   ${tab !== 'won' ? `<div class="chips">${[...CAUSES, ['none', '未标', 'alert']].map(([k, l, i]) => { const n = byCause(k); return n || cause === k ? `<button class="chip" data-wz="${k}" aria-pressed="${cause === k}">${ico(i)}${l}<span class="n">${n}</span></button>` : ''; }).join('')}</div>` : ''}

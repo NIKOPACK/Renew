@@ -190,12 +190,12 @@ const ansLabel = (it, a) => it.t === 'tf' ? (a ? '对' : '错') : [].concat(a ??
 function causeRow(p) {
   const r = p.att; if (!r || r.ok !== false) return '';
   const cls = k => r.cause !== k ? '' : r.by === 'rule' ? 'sug' : r.by === 'ai' ? 'sug ai' : 'on';
-  return `<div class="causes" role="group" aria-label="错因">${CAUSES.map(([k, l, i]) => `<button class="cz-c ${cls(k)}" data-act="cause" data-c="${k}" aria-pressed="${r.cause === k && r.by === 'me'}">${ico(i)}<span>${l}</span></button>`).join('')}${AI.ok ? `<button class="cz-ai ${p.diag ? 'busy' : ''}" data-act="cause-ai" aria-label="AI 判断错因" ${p.diag ? 'disabled' : ''}>${p.diag ? '<span class="spin"></span>' : ico('spark')}</button>` : ''}</div>${r.why ? `<div class="cz-why">${r.by === 'ai' ? ico('spark') : r.by === 'rule' ? ico('gauge') : ''}<span>${esc(r.why)}</span></div>` : ''}`;
+  return `<div class="causes" role="group" aria-label="错因">${CAUSES.map(([k, l, i]) => `<button class="cz-c ${cls(k)}" data-act="cause" data-c="${k}" aria-pressed="${r.cause === k && r.by === 'me'}">${ico(i)}<span>${l}</span></button>`).join('')}${AI.A ? `<button class="cz-ai ${p.diag ? 'busy' : ''}" data-act="cause-ai" aria-label="AI 判断错因" ${p.diag ? 'disabled' : ''}>${p.diag ? '<span class="spin"></span>' : ico('spark')}</button>` : ''}</div>${r.why ? `<div class="cz-why">${r.by === 'ai' ? ico('spark') : r.by === 'rule' ? ico('gauge') : ''}<span>${esc(r.why)}</span></div>` : ''}`;
 }
 function rateBar(p, n) {
   const base = p.g != null ? p.snap : getSt(p.it), now = Date.now(), st = p.g != null ? getSt(p.it) : null;
   const opts = n === 3 ? [[1, '没懂'], [3, '记住了'], [4, '太简单']] : [[1, '忘了'], [2, '模糊'], [3, '记得'], [4, '简单']];
-  return `${st ? `<div class="rated">${fmtNext(st)}</div>` : ''}<div class="rates ${n === 3 ? 'r3' : ''} ${p.g != null ? 'done' : ''}">${opts.map(([g, l]) => { const s = schedule(base, g, now); return `<button class="rate ${p.g === g ? 'on' : ''}" data-act="rate" data-g="${g}"><b>${l}</b><small>${s.ivl ? fmtDays(s.ivl) : fmtIvl(s.due - now)}</small></button>`; }).join('')}</div>`;
+  return `${st ? `<div class="rated">${fmtNext(st)}</div>` : ''}<div class="rates ${n === 3 ? 'r3' : ''} ${p.g != null ? 'done' : ''}">${opts.map(([g, l]) => { const s = schedule(base, g, now); return `<button class="rate ${p.g === g ? 'on' : ''}" data-act="rate" data-g="${g}" ${p.auto === false && g > 1 ? 'disabled title="答错的题按「忘了」安排复习"' : ''}><b>${l}</b><small>${s.ivl ? fmtDays(s.ivl) : fmtIvl(s.due - now)}</small></button>`; }).join('')}</div>`;
 }
 function endCard(pr) {
   if (pr.kind === 'daily') return dailyEndCard();
@@ -215,7 +215,7 @@ function summaryCard(pr) {
   if (p.kpd === p.kp && p.qd === p.q && Feed.results.size) setTimeout(() => Motion.confetti(), 350);
   $('.endc', el).innerHTML = `${heroBadge('flag')}<h3>${esc(sec.title)}</h3>
   <div class="kp3"><div><b data-count>${p.kpd}/${p.kp}</b><span>知识点</span></div><div><b>${qs.length ? right + '/' + qs.length : '—'}</b><span>本次答对</span></div><div><b>${wrong.length}</b><span>需加强</span></div></div>
-  ${wrong.length ? `<div class="group menu">${wrong.slice(0, 6).map(x => `<button data-only="${x.it.id}"><span class="tico soft" style="--c:${x.q ? 'var(--warn)' : 'var(--accent)'}">${tileIco(x.q ? 'pen' : 'bulb')}</span><span class="grow">${esc(plain(x.it.title || x.it.q).slice(0, 36))}<small>${TYPE_LABEL[x.it.t]} · 已加入错题本${(() => { const z = lastWrong(x.it.id)?.cause; return z && CAUSE[z] ? ` · ${ico(CAUSE[z].i)}${CAUSE[z].l}` : ''; })()}</small></span></button>`).join('')}</div>${AI.ok && wrong.some(x => x.q) ? `<button class="btn soft block" data-var>${ico('repeat')}举一反三</button>` : ''}` : ''}
+  ${wrong.length ? `<div class="group menu">${wrong.slice(0, 6).map(x => `<button data-only="${x.it.id}"><span class="tico soft" style="--c:${x.q ? 'var(--warn)' : 'var(--accent)'}">${tileIco(x.q ? 'pen' : 'bulb')}</span><span class="grow">${esc(plain(x.it.title || x.it.q).slice(0, 36))}<small>${TYPE_LABEL[x.it.t]} · ${wrongItems().includes(x.it) ? '已加入错题本' : '需加强'}${(() => { const z = lastWrong(x.it.id)?.cause; return z && CAUSE[z] ? ` · ${ico(CAUSE[z].i)}${CAUSE[z].l}` : ''; })()}</small></span></button>`).join('')}</div>${AI.ok && wrong.some(x => x.q) ? `<button class="btn soft block" data-var>${ico('repeat')}举一反三</button>` : ''}` : ''}
   <button class="btn soft block" data-reflect>${ico('edit')}写笔记</button>
   <div class="acts">${nxt ? `<button class="btn pri" data-next="${nxt.id}">下一节：${esc(nxt.title)}</button>` : ''}<button class="btn" data-home>回到今日</button><button class="btn ghost" data-course-go="${c.id}">课程目录</button></div>`;
   el.addEventListener('click', e => {
@@ -401,7 +401,7 @@ function viewSettings() {
   $$('#s-theme button').forEach(b => b.onclick = () => { p.theme = b.dataset.v; applyPrefs(); savePrefs(); refresh(); });
   $$('#s-feed button').forEach(b => b.onclick = () => { p.feed = b.dataset.v; applyPrefs(); savePrefs(); refresh(); });
   $('#s-auto').onclick = () => { p.autoNext = p.autoNext === false; savePrefs(); refresh(); };
-  $('#s-diag').onclick = () => { p.autoDiag = !p.autoDiag; savePrefs(); refresh(); };
+  $('#s-diag').onclick = () => { if (!p.autoDiag && !AI.A) return AI.require(); p.autoDiag = !p.autoDiag; savePrefs(); refresh(); };
   $('#s-ask').onclick = () => { p.askLog = p.askLog === false; savePrefs(); refresh(); };
   $('#s-motion').onclick = () => { p.motion = p.motion === false; savePrefs(); applyPrefs(); refresh(); };
   $('#s-hap').onclick = () => { p.haptic = p.haptic === false; savePrefs(); refresh(); Motion.haptic('ok'); };

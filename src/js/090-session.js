@@ -90,7 +90,7 @@ function rate(p, g, manual) {
   setSt(it, schedule(p.snap, g, now));
   const rec = attRecord(p, g, now);
   if (first && rec.ok && (checkConquer(it) || (it.of && ITEMS.get(it.of) && checkConquer(ITEMS.get(it.of))))) setTimeout(() => toast('攻克一道错题'), 400);
-  if (first && rec.ok === false && AI.ok && P().autoDiag && isQ(it)) setTimeout(() => diagnoseCause(p), 300);
+  if (first && rec.ok === false && AI.A && P().autoDiag && isQ(it)) setTimeout(() => diagnoseCause(p), 300);
   if (first) {
     const t = todayStats(); if (!p.snap) { t.n++; t.c[it.course] = (t.c[it.course] || 0) + 1; } else t.r++;
     const ok = p.auto != null ? p.auto : g >= 2; if (isQ(it) || p.auto != null) ok ? t.ok++ : t.bad++;
@@ -98,14 +98,14 @@ function rate(p, g, manual) {
     const hs = ((S().hist ||= {})[dayKey()] ||= {})[it.sec] ||= [0, 0, 0, 0]; // 当天该小节：新学、复习、答对、答错
     hs[p.snap ? 1 : 0]++; if (isQ(it) || p.auto != null) hs[ok ? 2 : 3]++;
   }
-  Feed.results.set(it.id, { g, ok: p.auto != null ? p.auto : g >= 3, q: isQ(it) });
+  const was = Feed.results.get(it.id); Feed.results.set(it.id, { g, ok: (p.auto != null ? p.auto : g >= 3) && !(was && was.ok === false && first), q: isQ(it) }); // 本次先没答好、后来答对的，仍列在需加强里
   p.g = g; p.phase = 'back';
   if (g === 1 && !p.requeued && Feed.params.kind !== 'star') {
     p.requeued = true; Feed.queue.splice(Math.min(Feed.queue.length, Feed.rendered + 3), 0, it);
     if (Feed.rendered < Feed.queue.length) { $('.endc')?.remove(); if (Feed.queue.length - Feed.rendered <= 1) moreFeed(); }
   }
   saveSrs(it.course); saveState(); rerender(p, p.auto != null && first ? 'ans' : 'rate'); updateSessionBar(); if (first) dailyRated();
-  if (manual && P().autoNext !== false) advance(p);
+  if (manual && P().autoNext !== false && !(g === 1 && isQ(it))) advance(p); // 题目没记住：先停在本卡标错因
 }
 function onFeedClick(e) {
   const t = e.target.closest('[data-act],[data-step-go],[data-home]'); if (!t) return;
@@ -122,7 +122,7 @@ function onFeedClick(e) {
   if (act === 'step') { p.step++; rerender(p, 'step'); return; }
   if (act === 'cz') { p.rev.add(+t.dataset.i); Motion.haptic(); rerender(p, 'cz', +t.dataset.i); return; }
   if (act === 'rate') return rate(p, +t.dataset.g, true);
-  if (act === 'cause') { const r = p.att; if (!r) return; const c = t.dataset.c; setCause(r, r.cause === c && r.by !== 'rule' ? null : c, 'me'); Motion.haptic(); rerender(p); return; }
+  if (act === 'cause') { const r = p.att; if (!r) return; const c = t.dataset.c, off = r.cause === c && r.by === 'me'; setCause(r, off ? null : c, 'me'); Motion.haptic(); rerender(p); if (!off && P().autoNext !== false) advance(p); return; }
   if (act === 'cause-ai') return diagnoseCause(p);
   if (act === 'orig') { Files.get(it.img).then(b => b ? imgSheet(URL.createObjectURL(b)) : toast('原图不在这台设备上')); return; }
   if (act === 'ask') return askAI(it, p);

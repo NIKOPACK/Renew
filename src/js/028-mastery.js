@@ -184,5 +184,5 @@ function memoryTrace(it) {
     pts.push({ t: r.t, r: r.r ?? null, ok: r.ok ?? (r.g > 1), g: r.g });
   }
   if (st?.s && st.last) segs.push({ t0: st.last, t1: now + 30 * DAY, s: st.s, future: now });
-  return { segs, pts, st, from: segs.length ? Math.min(...segs.map(s => s.t0)) : now, to: now + 30 * DAY, now, partial: !!at.length && at[0].r != null };
+  return { segs, pts, st, from: segs.length ? Math.min(...segs.map(s => s.t0)) : now, to: now + 30 * DAY, now, partial: !at.length || at[0].r != null };
 }

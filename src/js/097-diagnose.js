@@ -63,7 +63,7 @@ async function decideCause(it, r, mine, signal) {
   return { res: a && a.conf >= .5 ? a : null, asked };
 }
 async function diagnoseCause(p) {
-  if (!AI.require()) return; const it = p.it, r = p.att; if (!r || p.diag) return;
+  if (!AI.requireA()) return; const it = p.it, r = p.att; if (!r || p.diag) return;
   p.diag = true; rerender(p);
   try {
     const { res: a } = await decideCause(it, r, p.mine);
@@ -165,22 +165,26 @@ async function makeReport(c) {
   for (let i = 0; i < 2 && !(rep?.findings.length); i++) { const raw = await AI.A.json(`${REPORT_RULES}\n\n证据：\n${E.text}`, { cache: false }); rep = validateReport(raw, E); tries.push({ raw: [].concat(raw?.findings || []).length, kept: rep.findings.length }); }
   return { E, rep, tries };
 }
+let reportBusy = false;
 async function runReport(c) {
-  if (!AI.require()) return;
+  if (reportBusy || !AI.requireA()) return;
   const box = $('#in-report'); if (!box) return;
+  reportBusy = true; try { await runReport1(c, box); } finally { reportBusy = false; }
+}
+async function runReport1(c, box) {
   box.innerHTML = `<div class="card"><div class="prog"><span class="spin"></span>${ico('bulb')}关联知识点…</div></div>`;
   try {
     for (const s of courseSecs(c)) if (evidence().sec.has(s.id) && secQs(s).some(q => !q.kps?.length && q.kpsBy !== 'me')) await tagSection(s);
     box.innerHTML = `<div class="card"><div class="prog"><span class="spin"></span>${ico('spark')}分析中…</div></div>`;
     const { E, rep } = await makeReport(c);
-    if (!rep.findings.length) { box.innerHTML = `<div class="card empty-s">${ico('alert')}这次没有得到可靠的结论，稍后再试</div>`; return; }
+    if (!rep.findings.length) { if (S().reports?.[c.id]) { box.innerHTML = reportBlock(c); bindReport(box, c); toast('这次没有得到可靠的结论，保留上次的分析'); } else box.innerHTML = `<div class="card empty-s">${ico('alert')}这次没有得到可靠的结论，稍后再试</div>`; return; }
     (S().reports ||= {})[c.id] = { at: Date.now(), n: E.ins.n, M: E.M, R: E.R, ...rep }; saveState(); logEvent('学情分析 ' + c.title);
-  } catch (e) { box.innerHTML = `<div class="card empty-s">${ico('alert')}${esc(AI.err(e))}</div>`; return; }
+  } catch (e) { if (S().reports?.[c.id]) { box.innerHTML = reportBlock(c); bindReport(box, c); toast(AI.err(e)); } else box.innerHTML = `<div class="card empty-s">${ico('alert')}${esc(AI.err(e))}</div>`; return; }
   if (Nav.stack[Nav.stack.length - 1]?.view === 'insight') refresh();
 }
 function reportBlock(c) {
   const r = S().reports?.[c.id];
-  if (!r) return `<button class="card rp-new" data-rp-run>${ico('spark', '', 'duo')}<span>${AI.ok ? '生成分析' : 'AI 分析'}</span></button>`;
+  if (!r) return `<button class="card rp-new" data-rp-run>${ico('spark', '', 'duo')}<span>${AI.A ? '生成分析' : 'AI 分析'}</span></button>`;
   const stale = courseInsight(c).n - r.n;
   const act = { practice: ['play', '练这些'], explain: ['bulb', '换个讲法'], variant: ['repeat', '举一反三'], review: ['review', '复习'] };
   return `<div class="card rp">${r.summary ? `<p class="rp-s">${fillText(r.summary, r.M)}</p>` : ''}${r.findings.map((f, i) => `<div class="rp-f"><div class="md">${fillText(f.text, r.M)}</div><div class="rp-refs">${f.refs.map(id => `<span class="pill">${ico(id[0] === 'q' ? 'pen' : id[0] === 'k' ? 'bulb' : 'list')}${esc((r.R[id] || '').slice(0, 14))}</span>`).join('')}<button class="btn soft sm" data-rp="${i}">${ico(act[f.action.type][0])}${act[f.action.type][1]}</button></div></div>`).join('')}<div class="rp-foot">${ico('clock')}${new Date(r.at).toLocaleDateString()} · ${ico('pen')}<span class="num">${r.n}</span>${stale > 0 ? ` · <span class="pill acc">+${stale}</span>` : ''}<button class="link" data-rp-run>${ico('sync')}更新</button></div></div>`;

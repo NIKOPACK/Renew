@@ -16,7 +16,7 @@ function chartLine(o) {
   const xt = (o.xTicks || []).map(([x, t], i, a) => `<text class="ch-t" x="${f(sx(x))}" y="${CH - 7}" text-anchor="${i === 0 ? 'start' : i === a.length - 1 ? 'end' : 'middle'}">${esc(t)}</text>`).join('');
   const bands = (o.bands || []).map(b => `<path d="${'M' + b.pts.map(p => f(sx(p[0])) + ' ' + f(sy(p[2]))).join('L') + 'L' + b.pts.slice().reverse().map(p => f(sx(p[0])) + ' ' + f(sy(p[1]))).join('L')}Z" fill="${b.color}" opacity=".12"/>`).join('');
   const href = (o.hrefs || []).map(r => `<line class="ch-r" x1="${CP.l}" x2="${CW - CP.r}" y1="${f(sy(r.y))}" y2="${f(sy(r.y))}"/><text class="ch-t ch-rl" x="${CW - CP.r}" y="${f(sy(r.y)) - 4}" text-anchor="end">${esc(r.label)}</text>`).join('');
-  const vref = (o.vrefs || []).map(r => `<line class="ch-r" x1="${f(sx(r.x))}" x2="${f(sx(r.x))}" y1="${CP.t}" y2="${CP.t + ih}"/><text class="ch-t ch-rl" x="${f(sx(r.x)) - 4}" y="${CP.t + 9}" text-anchor="end">${esc(r.label)}</text>`).join('');
+  const vref = (o.vrefs || []).map(r => `<line class="ch-r" x1="${f(sx(r.x))}" x2="${f(sx(r.x))}" y1="${CP.t}" y2="${CP.t + ih}"/><text class="ch-t ch-rl" x="${f(sx(r.x)) - 4}" y="${CP.t + ih - 5}" text-anchor="end">${esc(r.label)}</text>`).join('');
   const lines = (o.lines || []).map(l => `<path d="${path(l.pts)}" fill="none" stroke="${l.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" opacity="${l.op ?? 1}"/>`).join('');
   const dots = (o.dots || []).map(d => `<circle cx="${f(sx(d.x))}" cy="${f(sy(d.y))}" r="4.5" fill="${d.hollow ? 'var(--surface)' : d.color}" stroke="${d.hollow ? d.color : 'var(--surface)'}" stroke-width="2"/>`).join('');
   Charts.reg.set(id, { o, sx, sy, ih });

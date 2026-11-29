@@ -64,7 +64,7 @@ function navPlay(type, g) {
   }
   if (!g) return;
   const fixed = [...v.children].filter(e => getComputedStyle(e).position === 'fixed');
-  fixed.forEach(e => document.body.append(e));
+  fixed.forEach(e => { e.dataset.navfix = 1; document.body.append(e); });
   const dx = Motion.dragX; Motion.dragX = 0;
   const fromX = dx ? `translateX(${dx}px)` : 'translateX(0)';
   let gk, vk, dur = 440, gTop = false, ease = E;
@@ -84,7 +84,7 @@ function navPlay(type, g) {
     if (Motion.ghost === g) { g.remove(); Motion.ghost = null; } else g.remove();
     if (seq !== Motion.seq) { fixed.forEach(e => e.remove()); return; }
     v.classList.remove('nav-anim'); v.style.zIndex = '';
-    fixed.forEach(e => { if (!e.id || !$('#view #' + CSS.escape(e.id))) v.append(e); else e.remove(); });
+    fixed.forEach(e => { delete e.dataset.navfix; if (!e.isConnected) return; const same = e.id ? $('#view #' + CSS.escape(e.id)) : [...v.children].find(x => x.className === e.className); if (!same) v.append(e); else e.remove(); });
   };
   va.onfinish = va.oncancel = done;
 }
