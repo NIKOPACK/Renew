@@ -4,7 +4,8 @@
    一道题关联了知识点（it.kps）时计入对应知识点，否则只计入所在小节。小节总是汇总本节所有题目。 */
 const MASTERY = { half: 30, minN: 3, weakHi: .6, goodLo: .75, goodMem: .85, z: .1 };
 const M_LABEL = { good: '已掌握', mid: '巩固中', weak: '薄弱', none: '数据不足' };
-const M_COLOR = { good: 'var(--good)', mid: 'var(--accent)', weak: 'var(--bad)', none: 'var(--fill)' };
+/* 掌握状态的颜色：单独的一组主题变量（--mg / --mm / --mw），三色两两之间对红绿色盲也可区分（已用配色校验脚本检查浅色、深色、护眼三套） */
+const M_COLOR = { good: 'var(--mg)', mid: 'var(--mm)', weak: 'var(--mw)', none: 'var(--fill)' };
 
 /* --- Beta 分布分位数（正则化不完全 Beta 函数 + 二分） --- */
 function lnGamma(x) {
@@ -130,4 +131,58 @@ function kpDot(it) {
   if (evidence().kp.has(it.id)) { const m = kpMastery(it); return 'm-' + m.st; }
   if (!getSt(it)) return '';
   const r = memOf([it]); return r != null && r < .7 ? 'm-fade' : 'h';
+}
+
+/* ============ 可视化用的数据（都由本机数据算出） ============ */
+/* 某个时刻的小节证据：只用那之前的作答，衰减也以那个时刻为准，用来画「4 周前 vs 现在」 */
+function evidenceAt(at) {
+  const sec = new Map(), get = k => sec.get(k) || (sec.set(k, newEv()), sec.get(k));
+  for (const r of attAll()) {
+    if (r.t >= at) break; if (r.ok === undefined || !r.first) continue;
+    const it = r.id ? ITEMS.get(r.id) : null; if (r.id && (!it || !visible(it))) continue;
+    const sid = it ? it.sec : r.s; if (!SECS.has(sid)) continue;
+    const w = Math.pow(.5, Math.max(0, at - r.t) / DAY / MASTERY.half) * (r.self ? .5 : 1) * (r.k || 1);
+    addEv(get(sid), r.ok, w, r.t, r.k || 1);
+  }
+  return sec;
+}
+/* 进步对比：每节「那时」与「现在」的掌握度；两头都数据不足的不列 */
+function progressRows(c, days = 28) {
+  const then = evidenceAt(Date.now() - days * DAY), now = evidence().sec;
+  return courseSecs(c).map(s => ({ sec: s, a: judge(then.get(s.id), null), b: judge(now.get(s.id), null) }))
+    .filter(x => x.a.st !== 'none' || x.b.st !== 'none')
+    .map(x => ({ ...x, d: x.a.st !== 'none' && x.b.st !== 'none' ? x.b.p - x.a.p : null }))
+    .sort((x, y) => (y.d ?? -2) - (x.d ?? -2));
+}
+/* 遗忘预测：不复习的话，接下来每天预计还记得多少（每张卡按 FSRS 回忆概率），
+   范围带是「模型准确时」实际记得比例的 80% 区间（各卡独立的二项方差）；below 为低于目标保持率的卡片数 */
+function forgetForecast(c, days = 30) {
+  const target = plan().retention || .9, now = Date.now(), cards = [];
+  for (const s of courseSecs(c)) { if (S().sec[s.id] === 'skip') continue; for (const it of secItems(s)) { const st = getSt(it); if (st?.s && st.last) cards.push({ it, st, sec: s.id }); } }
+  const tg = coursePlan(c.id).target, toExam = tg ? daysBetween(dayKey(), tg) : null;
+  const D = toExam && toExam > days && toExam <= 90 ? toExam : days, out = [];
+  for (let d = 0; d <= D; d++) {
+    const t = now + d * DAY; let sum = 0, v = 0, below = 0;
+    for (const x of cards) { const r = retr(Math.max(0, (t - x.st.last) / DAY), x.st.s); sum += r; v += r * (1 - r); if (r < target) below++; }
+    const n = cards.length || 1, m = sum / n, sd = Math.sqrt(v) / n;
+    out.push({ d, mean: m, lo: Math.max(0, m - 1.2816 * sd), hi: Math.min(1, m + 1.2816 * sd), below });
+  }
+  const secs = new Map(); // 每节平均回忆概率第一次低于目标的那天
+  for (const x of cards) { const o = secs.get(x.sec) || { n: 0, st: [] }; o.n++; o.st.push(x.st); secs.set(x.sec, o); }
+  const soon = [...secs].map(([sid, o]) => { let day = null; for (let d = 0; d <= D && day == null; d++) { const t = now + d * DAY, m = o.st.reduce((a, st) => a + retr(Math.max(0, (t - st.last) / DAY), st.s), 0) / o.n; if (m < target) day = d; } return { sec: SECS.get(sid), n: o.n, day }; })
+    .filter(x => x.day != null).sort((a, b) => a.day - b.day);
+  return { n: cards.length, target, days: out, D, exam: toExam != null && toExam >= 0 && toExam <= D ? toExam : null, soon };
+}
+/* 记忆曲线：每次复习把回忆概率拉回 1，之后按稳定度 s 下降。
+   第 k 次复习前记下了预测的回忆概率 r 和距上次的天数 Δ，可以精确反推这段的稳定度：s = FF·Δ / (r^(1/DEC) − 1)。
+   最后一段用当前的记忆状态，往后再推 30 天。第一条记录之前的部分无法还原，不画。 */
+function memoryTrace(it) {
+  const at = attOf(it.id).filter(r => r.g), st = getSt(it), segs = [], pts = [], now = Date.now();
+  for (let k = 0; k < at.length; k++) {
+    const r = at[k], prev = at[k - 1];
+    if (prev && r.r != null && r.r > 0 && r.r < 1) { const dt = (r.t - prev.t) / DAY; if (dt > 1e-3) segs.push({ t0: prev.t, t1: r.t, s: FF * dt / (Math.pow(r.r, 1 / DEC) - 1) }); }
+    pts.push({ t: r.t, r: r.r ?? null, ok: r.ok ?? (r.g > 1), g: r.g });
+  }
+  if (st?.s && st.last) segs.push({ t0: st.last, t1: now + 30 * DAY, s: st.s, future: now });
+  return { segs, pts, st, from: segs.length ? Math.min(...segs.map(s => s.t0)) : now, to: now + 30 * DAY, now, partial: !!at.length && at[0].r != null };
 }
