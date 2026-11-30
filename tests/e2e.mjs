@@ -771,7 +771,7 @@ await run('学情分析：作答记录、错因、掌握度、错题本、录题
   await page.click('#rv-ins'); await page.waitForSelector('.kmap'); await page.waitForTimeout(300);
   if (process.env.DBG) console.log(await page.evaluate(() => JSON.stringify({ w: document.querySelectorAll('.wrow').length, cz: document.querySelectorAll('.cz-grid button:not([disabled])').length, cc: causeCounts('learn').concept, txt: document.querySelector('#view').innerText.slice(0, 400) })));
   const wrows = await page.locator('[data-fx]').count();
-  check(wrows >= 1 && await page.locator('#in-tab button').count() === 3, '学情页：三个分页，概览里有「要补的」');
+  check(wrows >= 1 && await page.locator('#in-tab button').count() === 3, '学情页：三个分页，概览里有「待加强」');
   await page.click('#in-tab [data-t="map"]'); await page.waitForSelector('#in-report');
   await shot(page, 'insight');
   // 4) AI 报告：自动关联知识点（非法 id 被丢弃）；带裸数字或不存在占位符的结论被删去；数字由代码填入
@@ -901,13 +901,13 @@ await run('学情分析：自动记录问 AI 的题', async () => {
   check(cls.length === 4 && chat.length === 3, `对话里的学习提问后台归类并记录，非学习提问不记（${chat.length}/4）`);
   check(chat[0].s === 'learn1s1' && chat[0].conf === '为什么先快后慢' && chat[1].s === '' && chat[2].prob, '归到已有小节并记下不懂的点；模型给的小节不存在时记为未归类；题目原文一并保存');
   check(await page.locator('.askrec').count() === 3, '对话里学习提问下方显示归到的小节');
-  await page.locator('.askrec').nth(1).click(); await page.waitForSelector('.sheet .menu button'); await page.locator('.sheet .menu button', { hasText: '不算' }).click(); await page.waitForTimeout(200);
+  await page.locator('.askrec').nth(1).click(); await page.waitForSelector('.sheet .menu button'); await page.locator('.sheet .menu button', { hasText: '不计入' }).click(); await page.waitForTimeout(200);
   check(await page.evaluate(() => askAll().filter(r => r.src === 'chat')[1].off === 1) && await page.locator('.askrec.off').count() === 1, '可以把一条提问标记为不算');
   // 3) 学情：常问列表、报告证据、补弱选题、助手工具
   const st = await page.evaluate(() => { const r = askedRows(COURSES.get('learn')); return { n: r[0]?.n, sid: r[0]?.sec.id }; });
   check(st.sid === 'learn1s1' && st.n === 3, `常问统计：同一小节卡片和对话里的提问合并（${st.n} 次）`);
   await page.evaluate(() => go('insight', { course: 'learn' })); await page.waitForSelector('[data-fx]');
-  check(/问过 3 次/.test(await page.locator('[data-fo]').first().textContent()), '问过 AI 两次以上、还没掌握的小节列在「要补的」里');
+  check(/提问 3 次/.test(await page.locator('[data-fo]').first().textContent()), '问过 AI 两次以上、还没掌握的小节列在「待加强」里');
   await page.waitForTimeout(700); await page.locator('[data-fx]').first().scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'insight-asks');
   check(await page.evaluate(() => /问过 AI 的小节/.test(evidencePack(COURSES.get('learn')).text) && evidencePack(COURSES.get('learn')).M['s:learn1s1.asks'] === '3'), 'AI 报告的证据里有提问次数（由本机统计）');
   const bq = await page.evaluate(() => { for (const it of secItems(SECS.get('learn1s1'))) { const st = schedule(null, 3); st.due = Date.now() + 5 * 864e5; setSt(it, st); } plan().boost = 3; Daily.pr = null; dailyQueue(); return [...Daily.pr.boost].map(id => ITEMS.get(id).sec); });
@@ -945,7 +945,7 @@ await run('学情可视化：知识地图、遗忘预测、进步对比、记忆
   check(km.tiles === km.secs && /km-(good|mid)/.test(km.s1) && /km-weak/.test(km.s2) && km.ask && km.legend >= 3, `知识地图：每节一块（${km.tiles}），按掌握状态着色，问过的节有标记，图例只列出现的状态并带数量`);
   await shot(page, 'viz-map');
   await page.click('[data-km="learn1s2"]'); await page.waitForSelector('#ss-p');
-  check(/问过 AI 1 次/.test(await page.locator('.sheet').last().textContent()), '点色块看详情：掌握度、区间、记忆、提问');
+  check(/向 AI 提问 1 次/.test(await page.locator('.sheet').last().textContent()), '点色块看详情：掌握度、区间、记忆、提问');
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   check(await page.evaluate(() => $$('.km-t').every(b => /：/.test(b.getAttribute('aria-label')))), '知识地图每个色块都有朗读文字（不依赖颜色）');
   // 2) 记忆：遗忘预测
@@ -954,7 +954,7 @@ await run('学情可视化：知识地图、遗忘预测、进步对比、记忆
   check(fc.n > 0 && fc.mono && fc.below && fc.band && fc.head === fc.d7, `遗忘预测：不复习时预计记得的比例逐日下降，低于目标的卡片数逐日增加，范围带包住预测（${fc.n} 张）`);
   const box = await page.locator('.ch svg').first().boundingBox();
   await page.mouse.move(box.x + box.width * .6, box.y + box.height / 2); await page.waitForTimeout(150);
-  const tip = await page.evaluate(() => { const t = $('.ch-tip'); return !t.hidden && /天后预计记得/.test(t.textContent) && $('.ch-x').getAttribute('visibility') === 'visible'; });
+  const tip = await page.evaluate(() => { const t = $('.ch-tip'); return !t.hidden && /天后预计保持率/.test(t.textContent) && $('.ch-x').getAttribute('visibility') === 'visible'; });
   check(tip, '拖动图表：竖线吸附到某一天，提示框显示当天的数值');
   check(await page.locator('[data-rv]').count() >= 1, '列出最先忘的小节，可以直接复习');
   await shot(page, 'viz-mem');

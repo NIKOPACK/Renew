@@ -71,14 +71,14 @@ const askById = id => askAll().find(r => r.id === id);
 function askChip(m, i) {
   const r = m.ask?.rid && askById(m.ask.rid); if (!r) return '';
   const sec = SECS.get(r.s), k = ASK_KIND[r.kind] || ASK_KIND.concept;
-  return `<button class="askrec ${r.off ? 'off' : ''}" data-askrec="${r.id}">${ico(k[1])}${r.off ? '不算' : esc(sec ? sec.title : '未归类')}</button>`;
+  return `<button class="askrec ${r.off ? 'off' : ''}" data-askrec="${r.id}">${ico(k[1])}${r.off ? '不计入' : esc(sec ? sec.title : '未归类')}</button>`;
 }
 function askMenu(id, after) {
   const r = askById(id); if (!r) return;
   menuSheet(r.topic || '提问', [
     { icon: 'list', label: '改到其他小节', run: () => askPickSec(r, after) },
     r.prob && !r.item && { icon: 'plus', label: '加入练习', run: () => askToCard(r).then(after) },
-    { icon: r.off ? 'check' : 'eyeoff', label: r.off ? '计入学情' : '不算学习提问', run: () => { r.off = r.off ? undefined : 1; askSave(r); after?.(); } }
+    { icon: r.off ? 'check' : 'eyeoff', label: r.off ? '计入学情' : '不计入学情', run: () => { r.off = r.off ? undefined : 1; askSave(r); after?.(); } }
   ]);
 }
 function askPickSec(r, after) {

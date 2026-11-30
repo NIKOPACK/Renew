@@ -30,10 +30,10 @@ function viewWrongbook({ course = '', cause = '', tab = 'todo' } = {}) {
   ${(() => { const cc = courses.length > 1 ? [['', '全部'], ...courses.map(c => [c.id, c.title])].map(([id, t]) => `<button class="chip" data-wc="${id}" aria-pressed="${course === id}">${id ? `<i class="cdot" style="--c:${COURSES.get(id).color}"></i>` : ''}${esc(t)}</button>`) : [];
     const zz = tab !== 'won' ? [...CAUSES, ['none', '未标', 'alert']].map(([k, l, i]) => { const n = byCause(k); return n || cause === k ? `<button class="chip" data-wz="${k}" aria-pressed="${cause === k}">${ico(i)}${l}<span class="n">${n}</span></button>` : ''; }).filter(Boolean) : [];
     return cc.length + zz.length > 1 ? `<div class="chips">${cc.join('')}${cc.length && zz.length ? '<i class="chip-sep"></i>' : ''}${zz.join('')}</div>` : ''; })()}
-  ${tab !== 'won' && list.length ? `<button class="btn pri block" id="wb-go">${ico('play', '', 'fill')}刷这 <span class="num">${list.length}</span> 道</button>` : ''}
+  ${tab !== 'won' && list.length ? `<button class="btn pri block" id="wb-go">${ico('play', '', 'fill')}练习 <span class="num">${list.length}</span> 道</button>` : ''}
   ${list.length ? `<div class="group" style="--sepl:52px">${shown.map(it => { const s = getSt(it), lw = lastWrong(it.id), z = lw?.cause && CAUSE[lw.cause], vs = variantsOf(it.id).length;
     return `<div class="rowi aqr wbr"><span class="tico soft" style="--c:${z ? (lw.by === 'rule' ? 'var(--ink-3)' : 'var(--warn)') : 'var(--bad)'}">${tileIco(z ? z.i : tab === 'won' ? 'trophy' : 'alert')}</span><button class="grow wr-t" data-wi="${it.id}"><div class="t wb-t">${esc(plain(it.title || it.q).slice(0, 40))}</div><div class="m">${esc(SECS.get(it.sec).title)} · ${ico('x')}<span class="num">${s.lapses}</span>${vs ? ` · ${ico('repeat')}<span class="num">${vs}</span>` : ''}${it.src === 'import' ? ` · ${ico('scan')}` : ''}${lw ? ` · ${dayKey(lw.t).slice(5)}` : ''}</div></button><button class="ibtn" data-wm="${it.id}" aria-label="更多">${ico('more')}</button></div>`; }).join('')}${list.length > shown.length ? `<button class="rowi more" id="wb-more"><span class="grow t" style="color:var(--accent)">${list.length - shown.length}</span></button>` : ''}</div>`
-    : `<div class="empty">${tileIco(tab === 'won' ? 'trophy' : 'check')}<b>${tab === 'won' ? '还没有攻克的题' : '没有错题'}</b></div>`}
+    : `<div class="empty">${tileIco(tab === 'won' ? 'trophy' : 'check')}<b>${tab === 'won' ? '暂无已攻克的题' : '没有错题'}</b></div>`}
   </div></div>`;
   const set = o => { top.params = { course, cause, tab, ...o }; refresh(); };
   $('[data-back]', v).onclick = back;
@@ -45,7 +45,7 @@ function viewWrongbook({ course = '', cause = '', tab = 'todo' } = {}) {
   $$('[data-wm]', v).forEach(b => b.onclick = () => wrongMenu(ITEMS.get(b.dataset.wm), tab));
   $('#wb-more')?.addEventListener('click', () => { top.more = 1; refresh(); });
   $('#wb-cap').onclick = () => captureSheet({ course: course || courses[0]?.id });
-  $('#wb-more2').onclick = () => { const items = [tab !== 'won' && list.length && AI.A && { icon: 'repeat', label: `举一反三（前 ${Math.min(5, list.length)} 道）`, run: () => variantSheet(list.slice(0, 5).map(it => it.id)) }, list.length && { icon: 'printer', label: '导出', run: () => exportWrong(list) }].filter(Boolean); if (!items.length) return toast('没有错题'); menuSheet('错题本', items); };
+  $('#wb-more2').onclick = () => { const items = [tab !== 'won' && list.length && AI.A && { icon: 'repeat', label: `变式练习（前 ${Math.min(5, list.length)} 道）`, run: () => variantSheet(list.slice(0, 5).map(it => it.id)) }, list.length && { icon: 'printer', label: '导出', run: () => exportWrong(list) }].filter(Boolean); if (!items.length) return toast('没有错题'); menuSheet('错题本', items); };
 }
 /* 错题整理成 Markdown：题目、我的作答、答案、错因、解答 */
 function exportWrong(list) {
@@ -60,7 +60,7 @@ function exportWrong(list) {
   });
   Files.save(`错题本-${dayKey()}.md`, L.join('\n'), 'text/markdown');
 }
-const wbTabs = tab => `<div class="seg" id="wb-tab"><button data-t="todo" aria-pressed="${tab === 'todo'}">${ico('alert')}待巩固</button><button data-t="won" aria-pressed="${tab === 'won'}">${ico('trophy')}已攻克</button><button data-t="ask" aria-pressed="${tab === 'ask'}">${ico('chat')}问过</button></div>`;
+const wbTabs = tab => `<div class="seg" id="wb-tab"><button data-t="todo" aria-pressed="${tab === 'todo'}">${ico('alert')}待巩固</button><button data-t="won" aria-pressed="${tab === 'won'}">${ico('trophy')}已攻克</button><button data-t="ask" aria-pressed="${tab === 'ask'}">${ico('chat')}提问</button></div>`;
 /* 问过的题：卡片上问 AI 和 AI 对话里的学习提问 */
 function viewAsked({ course = '' } = {}) {
   const v = $('#view'), top = Nav.stack[Nav.stack.length - 1], all = askLive().filter(r => !S().hiddenCourses[r.c]).sort((a, b) => b.t - a.t);
@@ -72,7 +72,7 @@ function viewAsked({ course = '' } = {}) {
   ${courses.length > 1 ? `<div class="chips">${[['', '全部'], ...courses.map(c => [c.id, c.title])].map(([id, t]) => `<button class="chip" data-wc="${id}" aria-pressed="${course === id}">${id ? `<i class="cdot" style="--c:${COURSES.get(id).color}"></i>` : ''}${esc(t)}</button>`).join('')}</div>` : ''}
   ${list.length ? `<div class="group" style="--sepl:52px">${shown.map(r => { const k = ASK_KIND[r.kind] || ASK_KIND.concept, sec = SECS.get(r.s);
     return `<div class="rowi aqr"><span class="tico soft" style="--c:var(--accent)">${tileIco(k[1])}</span><button class="grow wr-t" data-ao="${r.id}"><div class="t wb-t">${esc(r.q || r.topic || '（图片）')}</div><div class="m">${esc(sec ? sec.title : '未归类')} · ${r.src === 'card' ? ico('layers') : ico('chat')} · ${dayKey(r.t).slice(5)}${r.conf ? ' · ' + esc(r.conf) : ''}</div></button>${r.prob && !r.item ? `<button class="btn soft sm" data-ap="${r.id}">${ico('plus')}练习</button>` : ''}<button class="ibtn" data-am="${r.id}" aria-label="更多">${ico('more')}</button></div>`; }).join('')}${list.length > shown.length ? `<button class="rowi more" id="wb-more"><span class="grow t" style="color:var(--accent)">${list.length - shown.length}</span></button>` : ''}</div>`
-    : `<div class="empty">${tileIco('chat')}<b>还没有学习提问</b></div>`}
+    : `<div class="empty">${tileIco('chat')}<b>暂无提问记录</b></div>`}
   </div></div>`;
   $('[data-back]', v).onclick = back;
   $$('#wb-tab button', v).forEach(b => b.onclick = () => { top.params = { course, tab: b.dataset.t }; refresh(); });
@@ -80,17 +80,17 @@ function viewAsked({ course = '' } = {}) {
   $('#wb-more')?.addEventListener('click', () => { top.more = 1; refresh(); });
   $$('[data-am]', v).forEach(b => b.onclick = () => askMenu(b.dataset.am, refresh));
   $$('[data-ap]', v).forEach(b => b.onclick = async () => { b.disabled = true; await askToCard(askById(b.dataset.ap)); refresh(); });
-  $$('[data-ao]', v).forEach(b => b.onclick = () => { const r = askById(b.dataset.ao); if (r.item && ITEMS.has(r.item)) return go('session', { kind: 'items', ids: [r.item], lab: '问过' }); if (r.card && ITEMS.has(r.card)) return go('session', { kind: 'items', ids: [r.card], lab: '问过' }); if (r.cid && Chat.list.some(x => x.id === r.cid)) { Chat.cur = r.cid; return go('ai', {}, { tab: true }); } if (r.s) go('section', { id: r.s }); });
+  $$('[data-ao]', v).forEach(b => b.onclick = () => { const r = askById(b.dataset.ao); if (r.item && ITEMS.has(r.item)) return go('session', { kind: 'items', ids: [r.item], lab: '提问' }); if (r.card && ITEMS.has(r.card)) return go('session', { kind: 'items', ids: [r.card], lab: '提问' }); if (r.cid && Chat.list.some(x => x.id === r.cid)) { Chat.cur = r.cid; return go('ai', {}, { tab: true }); } if (r.s) go('section', { id: r.s }); });
 }
 /* 错题本里每道题的菜单：不用先进刷题就能移出、放回、出变式题、看记忆曲线 */
 function wrongMenu(it, tab) {
   if (!it) return; const st = getSt(it);
   menuSheet(plain(it.title || it.q).slice(0, 24), [
-    { icon: 'play', label: '刷这道', run: () => go('session', { kind: 'items', ids: [it.id], lab: tab === 'won' ? '已攻克' : '错题巩固' }) },
-    tab !== 'won' && AI.A && { icon: 'repeat', label: '举一反三', run: () => variantSheet([it.id]) },
+    { icon: 'play', label: '练习本题', run: () => go('session', { kind: 'items', ids: [it.id], lab: tab === 'won' ? '已攻克' : '错题巩固' }) },
+    tab !== 'won' && AI.A && { icon: 'repeat', label: '变式练习', run: () => variantSheet([it.id]) },
     st && { icon: 'chart', label: '记忆曲线', run: () => memorySheet(it) },
     { icon: 'list', label: '打开所在小节', run: () => go('section', { id: it.sec }) },
     tab === 'won' ? { icon: 'alert', label: '放回待巩固', run: () => { st.cl = 0; st.won = 0; saveSrs(it.course); toast('已放回待巩固'); refresh(); } }
-      : { icon: 'check', label: '移出错题本', run: () => { st.cl = 1; saveSrs(it.course); toast('已移出错题本，再答错会回来'); refresh(); } }
+      : { icon: 'check', label: '移出错题本', run: () => { st.cl = 1; saveSrs(it.course); toast('已移出错题本，再次答错时会重新加入'); refresh(); } }
   ]);
 }

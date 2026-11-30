@@ -49,15 +49,15 @@ function fixList(c, cur) {
   return out.map(x => ({ ...x, asks: ak.get(fixSec(x).id)?.n || 0 }));
 }
 function fixRow(x, i) {
-  const sec = fixSec(x), why = x.asked ? `${ico('chat')}问过 <span class="num">${x.asks}</span> 次` : `${ico('x')}<span class="num">${x.raw - x.ok}/${x.raw}</span> 答错${x.asks ? ` · ${ico('chat')}<span class="num">${x.asks}</span>` : ''}`;
+  const sec = fixSec(x), why = x.asked ? `${ico('chat')}提问 <span class="num">${x.asks}</span> 次` : `${ico('x')}<span class="num">${x.raw - x.ok}/${x.raw}</span> 答错${x.asks ? ` · ${ico('chat')}<span class="num">${x.asks}</span>` : ''}`;
   return `<div class="rowi wrow"><button class="grow wr-t" data-fo="${i}"><div class="t">${esc(weakTitle(x))}</div><div class="m">${x.it ? `<span class="ell">${esc(sec.title)}</span> · ` : ''}${why}</div></button><button class="play sm" data-fx="${i}" aria-label="练这里">${ico('play', '', 'fill')}</button></div>`;
 }
 /* ---- 概览：知识地图 → 要补的 → AI 分析 ---- */
 function mapTab(c, cur, fix, all) {
   const shown = all ? fix : fix.slice(0, 4);
   return `${knowledgeMap(c, cur)}
-  <div class="gh"><b>要补的</b>${fix.length > 4 ? `<button class="link" id="in-all">${all ? '收起' : `全部 <span class="num">${fix.length}</span>`}</button>` : ''}</div>
-  ${fix.length ? `<div class="group">${shown.map(fixRow).join('')}</div>` : `<div class="card empty-s">${ico('check')}${cur.cnt.none === cur.rows.length ? '再做一些题就能看出来' : '暂时没有'}</div>`}
+  <div class="gh"><b>待加强</b>${fix.length > 4 ? `<button class="link" id="in-all">${all ? '收起' : `全部 <span class="num">${fix.length}</span>`}</button>` : ''}</div>
+  ${fix.length ? `<div class="group">${shown.map(fixRow).join('')}</div>` : `<div class="card empty-s">${ico('check')}${cur.cnt.none === cur.rows.length ? '数据不足' : '暂无'}</div>`}
   <div class="gh"><b>AI 分析</b></div><div id="in-report">${reportBlock(c)}</div>`;
 }
 /* 知识地图：按章分组，每节一个色块。颜色表示掌握状态（另有 ✓ / ! 图标），数据不足为斜线纹理，未学为空框；右上角是问过 AI 的次数 */
@@ -66,17 +66,17 @@ function knowledgeMap(c, cur) {
   return `<div class="card kmap">${c.chapters.map(ch => `<div class="km-ch"><div class="km-h"><b>${esc(chapShort(ch))}</b><span>${esc(ch.title.replace(/^第\s*\d+\s*章\s*/, ''))}</span></div><div class="km-g">${ch.sections.map(s => {
     const x = byId.get(s.id), st = S().sec[s.id] === 'skip' ? 'skip' : x ? x.st : 'new', a = ak.get(s.id), no = (s.title.match(/^\s*(\d+(?:\.\d+)*)/) || [])[1] || '', name = s.title.replace(/^\s*\d+(?:\.\d+)*\s*/, '');
     const lab = { new: '未学', skip: '暂不学' }[st] || M_LABEL[st];
-    return `<button class="km-t km-${st}" data-km="${s.id}" aria-label="${esc(s.title)}：${lab}${x && x.st !== 'none' ? '，掌握度约 ' + Math.round(x.p * 100) + '%' : ''}${a ? '，问过 ' + a.n + ' 次' : ''}">${st === 'good' ? ico('check', 'km-i') : st === 'weak' ? ico('alert', 'km-i') : ''}${a ? `<span class="km-a">${ico('chat')}${a.n}</span>` : ''}${no ? `<b>${esc(no)}</b>` : ''}<span>${esc(name || s.title)}</span></button>`;
-  }).join('')}</div></div>`).join('')}<div class="km-leg">${['good', 'mid', 'weak', 'none'].filter(k => cur.cnt[k]).map(k => `<span><i class="km-sw km-${k}"></i>${M_LABEL[k]} <b class="num">${cur.cnt[k]}</b></span>`).join('')}<span><i class="km-sw km-new"></i>未学</span>${ak.size ? `<span>${ico('chat')}问过</span>` : ''}</div></div>`;
+    return `<button class="km-t km-${st}" data-km="${s.id}" aria-label="${esc(s.title)}：${lab}${x && x.st !== 'none' ? '，掌握度约 ' + Math.round(x.p * 100) + '%' : ''}${a ? '，提问 ' + a.n + ' 次' : ''}">${a ? `<span class="km-a">${ico('chat')}${a.n}</span>` : ''}<b>${st === 'good' ? ico('check', 'km-i') : st === 'weak' ? ico('alert', 'km-i') : ''}${esc(no)}</b><span>${esc(name || s.title)}</span></button>`;
+  }).join('')}</div></div>`).join('')}<div class="km-leg">${['good', 'mid', 'weak', 'none'].filter(k => cur.cnt[k]).map(k => `<span><i class="km-sw km-${k}"></i>${M_LABEL[k]} <b class="num">${cur.cnt[k]}</b></span>`).join('')}<span><i class="km-sw km-new"></i>未学</span>${ak.size ? `<span>${ico('chat')}有提问</span>` : ''}</div></div>`;
 }
 /* 点地图上的一节：掌握度、记忆、提问，以及可以直接做的事 */
 function secSheet(sec) {
   if (!sec) return; const m = secMastery(sec), a = askStats(sec.course).sec.get(sec.id), pc = v => v == null ? '—' : Math.round(v * 100) + '%';
   const body = h(`<div style="display:flex;flex-direction:column;gap:14px">
     <div class="kp3 ss3"><div><b>${m.st === 'none' ? '—' : pc(m.p)}</b><span>${mTag(m.st)}</span></div><div><b class="num">${m.raw ? m.ok + '/' + m.raw : '—'}</b><span>${ico('check')}答对</span></div><div><b>${pc(m.mem)}</b><span>${ico('hourglass')}记忆</span></div></div>
-    ${m.st === 'none' ? `<div class="small" style="margin:0">${ico('clock')}再做几道题才能判断</div>` : ''}
-    ${a ? `<div class="small" style="margin:0">${ico('chat')}问过 AI ${a.n} 次${a.confs.length ? '：' + esc(a.confs.slice(-2).join('；')) : ''}</div>` : ''}
-    <div class="acts"><button class="btn pri" id="ss-p">${ico('play', '', 'fill')}练这节</button><button class="btn" id="ss-o">${ico('list')}打开小节</button></div></div>`);
+    ${m.st === 'none' ? `<div class="small" style="margin:0">${ico('clock')}数据不足，暂无法判断</div>` : ''}
+    ${a ? `<div class="small" style="margin:0">${ico('chat')}向 AI 提问 ${a.n} 次${a.confs.length ? '：' + esc(a.confs.slice(-2).join('；')) : ''}</div>` : ''}
+    <div class="acts"><button class="btn pri" id="ss-p">${ico('play', '', 'fill')}练习本节</button><button class="btn" id="ss-o">${ico('list')}打开小节</button></div></div>`);
   const s = sheet(sec.title, body);
   $('#ss-p', body).onclick = () => { s.close(); practiceWeak({ sec }); };
   $('#ss-o', body).onclick = () => { s.close(); go('section', { id: sec.id }); };
@@ -87,14 +87,14 @@ function memTab(c) {
   if (!F.n) return `<div class="card empty-s">${ico('clock')}还没有学过的卡片</div>`;
   const at = d => F.days[Math.min(Math.max(0, d), F.D)], minLo = Math.min(...F.days.map(p => p.lo)), y0 = Math.max(0, Math.min(F.target - .1, Math.floor(minLo * 10) / 10));
   const d7 = F.exam != null && F.exam > 0 && F.exam < 7 ? F.exam : 7, xt = [[0, '今天'], ...[7, 14].filter(d => d < F.D - 3).map(d => [d, d + '天']), [F.D, F.D + '天']];
-  const chart = chartLine({ label: `不复习的话，接下来 ${F.D} 天预计还记得的比例`, x0: 0, x1: F.D, y0, y1: 1,
+  const chart = chartLine({ label: `未复习情况下，未来 ${F.D} 天的预计记忆保持率`, x0: 0, x1: F.D, y0, y1: 1,
     yTicks: [[y0, pc(y0)], [1, '100%']], xTicks: xt,
     bands: F.n >= 5 ? [{ pts: F.days.map(p => [p.d, p.lo, p.hi]), color: 'var(--mm)' }] : [], lines: [{ pts: F.days.map(p => [p.d, p.mean]), color: 'var(--mm)' }],
     dots: [{ x: 0, y: F.days[0].mean, color: 'var(--mm)' }], hrefs: [{ y: F.target, label: '目标 ' + pc(F.target) }], vrefs: F.exam != null && F.exam > 0 ? [{ x: F.exam, label: '考试' }] : [],
-    snap: F.days.map(p => p.d), tip: d => { const p = at(d); return [[pc(p.mean), `${d ? d + ' 天后' : '今天'}预计记得`], [String(p.below), '张低于目标']]; } });
-  return `<div class="card mem-head"><b class="num">${at(d7).below}</b><span>${F.exam != null && d7 === F.exam ? '考试那天' : '7 天后'}有这么多张卡会记不太清<small>不复习的话 · 共 ${F.n} 张</small></span></div>
+    snap: F.days.map(p => p.d), tip: d => { const p = at(d); return [[pc(p.mean), `${d ? d + ' 天后' : '今天'}预计保持率`], [String(p.below), '张低于目标']]; } });
+  return `<div class="card mem-head"><b class="num">${at(d7).below}</b><span>${F.exam != null && d7 === F.exam ? '考试当天' : '7 天后'}低于目标记忆率的卡片<small>按未复习估算 · 共 ${F.n} 张</small></span></div>
   <div class="card card-in">${chart}</div>
-  ${F.soon.length ? `<div class="gh"><b>最先忘</b></div><div class="group">${F.soon.slice(0, 3).map(x => `<div class="rowi wrow"><button class="grow wr-t" data-is="${x.sec.id}"><div class="t">${esc(x.sec.title)}</div><div class="m">${ico('clock')}${x.day === 0 ? '已经记不太清' : `<span class="num">${x.day}</span> 天后`}</div></button><button class="play sm" data-rv="${x.sec.id}" aria-label="复习这节">${ico('play', '', 'fill')}</button></div>`).join('')}</div>` : ''}`;
+  ${F.soon.length ? `<div class="gh"><b>即将遗忘</b></div><div class="group">${F.soon.slice(0, 3).map(x => `<div class="rowi wrow"><button class="grow wr-t" data-is="${x.sec.id}"><div class="t">${esc(x.sec.title)}</div><div class="m">${ico('clock')}${x.day === 0 ? '已低于目标' : `<span class="num">${x.day}</span> 天后低于目标`}</div></button><button class="play sm" data-rv="${x.sec.id}" aria-label="复习这节">${ico('play', '', 'fill')}</button></div>`).join('')}</div>` : ''}`;
 }
 /* 复习一节：按当前回忆概率从低到高 */
 function reviewSec(sec) {
@@ -105,7 +105,7 @@ function reviewSec(sec) {
 function progTab(c) {
   const rows = progressRows(c, 28).filter(r => r.d != null).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 8), wk = weeklyAcc(c.id);
   return `<div class="gh"><b>掌握度变化</b><span>4 周前 → 现在</span></div>
-  ${rows.length ? `<div class="card card-in">${dumbbellRows(rows.map(r => ({ label: r.sec.title, a: r.a.p, b: r.b.p, st: r.b.st, attr: `data-is="${r.sec.id}"` })), { aLabel: '4 周前', bLabel: '现在', color: r => M_COLOR[r.st] || 'var(--mm)' })}</div>` : `<div class="card empty-s">${ico('clock')}学满几周后就能看到变化</div>`}
+  ${rows.length ? `<div class="card card-in">${dumbbellRows(rows.map(r => ({ label: r.sec.title, a: r.a.p, b: r.b.p, st: r.b.st, attr: `data-is="${r.sec.id}"` })), { aLabel: '4 周前', bLabel: '现在', color: r => M_COLOR[r.st] || 'var(--mm)' })}</div>` : `<div class="card empty-s">${ico('clock')}数据不足（需积累 4 周的作答）</div>`}
   ${wk.some(w => w.n) ? `<div class="gh"><b>每周正确率</b></div><div class="card card-in"><div class="wk">${wk.map((w, i) => `<div class="c ${w.n ? '' : 'z'}" title="${dayKey(w.from)}：${w.ok}/${w.n}"><b>${w.n ? Math.round(w.ok / w.n * 100) : ''}</b><i style="height:${w.n ? w.ok / w.n * 64 : 0}px"></i><span>${i === wk.length - 1 ? '本周' : (wk.length - 1 - i) + '周前'}</span></div>`).join('')}</div></div>` : ''}`;
 }
 /* ---- 卡片的记忆曲线（卡片菜单里打开） ---- */
@@ -124,10 +124,10 @@ function memorySheet(it) {
   const md = t => { const d = new Date(t - CUT); return `${d.getMonth() + 1}/${d.getDate()}`; };
   const chart = chartLine({ label: '这张卡的记忆曲线', x0: 0, x1: D, y0: 0, y1: 1, yTicks: [[0, '0'], [.5, '50%'], [1, '100%']], xTicks: [[0, md(x0)], [X(T.now), '今天'], [D, md(T.to)]].filter(([x], i, a) => i === 1 || Math.abs(x - a[1][0]) > D * .2),
     lines: [{ pts: past, color: 'var(--mm)' }, { pts: fut, color: 'var(--mm)', op: .4 }], dots, hrefs: [{ y: target, label: '目标 ' + pc(target) }], vrefs: [{ x: X(T.now), label: '' }],
-    snap, tip: x => { const t = x0 + x * DAY, p = T.pts.find(q => Math.abs(X(q.t) - x) < 1e-6), r = rAt(t); return [[r == null ? '—' : pc(r), `${md(t)}${t > T.now ? '（预测）' : ''} 回忆概率`], ...(p ? [[p.ok ? '答对' : '答错', p.r != null ? `复习前约 ${pc(p.r)}` : '第一次学']] : [])]; } });
+    snap, tip: x => { const t = x0 + x * DAY, p = T.pts.find(q => Math.abs(X(q.t) - x) < 1e-6), r = rAt(t); return [[r == null ? '—' : pc(r), `${md(t)}${t > T.now ? '（预测）' : ''} 回忆概率`], ...(p ? [[p.ok ? '答对' : '答错', p.r != null ? `复习前约 ${pc(p.r)}` : '首次学习']] : [])]; } });
   const st = T.st, body = h(`<div style="display:flex;flex-direction:column;gap:12px"><div class="small" style="margin:0"><b>${esc(plain(it.title || it.q).slice(0, 40))}</b></div>${chart}
     <div class="kp3 ss3"><div><b class="num">${st?.reps || 0}</b><span>${ico('review')}作答</span></div><div><b class="num">${st?.lapses || 0}</b><span>${ico('x')}忘记</span></div><div><b>${st?.s ? pc(retr(Math.max(0, (T.now - st.last) / DAY), st.s)) : '—'}</b><span>${ico('hourglass')}现在</span></div></div>
-    <p class="ch-cap">${T.pts.some(p => p.r != null && p.ok) ? '<i class="dotk" style="background:var(--mg)"></i> 答对　' : ''}${T.pts.some(p => p.r != null && !p.ok) ? '<i class="dotk" style="background:var(--mw)"></i> 答错　' : ''}${T.pts.some(p => p.r == null) ? '<i class="dotk hol"></i> 第一次学　' : ''}每次复习后回到 100%，浅色是预测${T.partial ? ' · 只显示有作答记录以来的部分' : ''}</p>
+    <p class="ch-cap">${T.pts.some(p => p.r != null && p.ok) ? '<i class="dotk" style="background:var(--mg)"></i> 答对　' : ''}${T.pts.some(p => p.r != null && !p.ok) ? '<i class="dotk" style="background:var(--mw)"></i> 答错　' : ''}${T.pts.some(p => p.r == null) ? '<i class="dotk hol"></i> 首次学习　' : ''}每次复习后回到 100%，浅色是预测${T.partial ? ' · 只显示有作答记录以来的部分' : ''}</p>
     ${st ? `<div class="small" style="margin:0">${ico('clock')}${dueText(st)}</div>` : ''}</div>`);
   sheet('记忆曲线', body); bindCharts(body);
 }
@@ -151,7 +151,7 @@ function insightSettingsSheet() {
   const body = h(`<div style="display:flex;flex-direction:column;gap:14px"></div>`), p = P();
   const draw = () => {
     const fit = fitNow(), cs = shownCourses().filter(c => calibration(c.id).n >= 200);
-    body.innerHTML = `<div class="group"><div class="rowi"><span class="grow"><div class="t">记录我问 AI 的题</div></span><button class="toggle" role="switch" id="s-ask" aria-checked="${p.askLog !== false}" aria-label="记录我问 AI 的题"></button></div><div class="rowi"><span class="grow"><div class="t">答错时 AI 判断错因</div></span><button class="toggle" role="switch" id="s-diag" aria-checked="${!!p.autoDiag}" aria-label="答错时 AI 判断错因"></button></div></div>
+    body.innerHTML = `<div class="group"><div class="rowi"><span class="grow"><div class="t">记录向 AI 的提问</div></span><button class="toggle" role="switch" id="s-ask" aria-checked="${p.askLog !== false}" aria-label="记录向 AI 的提问"></button></div><div class="rowi"><span class="grow"><div class="t">答错后由 AI 分析错因</div></span><button class="toggle" role="switch" id="s-diag" aria-checked="${!!p.autoDiag}" aria-label="答错后由 AI 分析错因"></button></div></div>
     ${modelCard(fit, shownCourses()[0]?.id)}
     ${cs.map(c => calibrationCard(calibration(c.id)).replace('<b>预测准确度</b>', `<b>预测准确度 · ${esc(c.title)}</b>`)).join('')}`;
     $('#s-ask', body).onclick = () => { p.askLog = p.askLog === false; savePrefs(); draw(); };

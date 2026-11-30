@@ -146,5 +146,5 @@ function todayWrongLine() {
   const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
   const secs = [...new Set(ids.map(id => ITEMS.get(id).sec))].map(id => SECS.get(id)).map(s => ({ s, m: secMastery(s) })).sort((a, b) => (a.m.p ?? 1) - (b.m.p ?? 1));
   const w = secs[0];
-  return `<div class="tw">${ico('x')}<b class="num">${ids.length}</b>${top ? `<span>${ico(CAUSE[top[0]].i)}${CAUSE[top[0]].l}<b class="num">${top[1]}</b></span>` : ''}${w ? `<button class="tw-s" data-tw-ins="${w.s.course}"><span class="mtag"><i style="background:${M_COLOR[w.m.st]}"></i>${esc(w.s.title)}</span>${ico('chev', 'chev')}</button>` : ''}${AI.ok ? `<button class="btn soft sm" data-tw-var>${ico('repeat')}举一反三</button>` : ''}</div>`;
+  return `<div class="tw">${ico('x')}<b class="num">${ids.length}</b>${top ? `<span>${ico(CAUSE[top[0]].i)}${CAUSE[top[0]].l}<b class="num">${top[1]}</b></span>` : ''}${w ? `<button class="tw-s" data-tw-ins="${w.s.course}"><span class="mtag"><i style="background:${M_COLOR[w.m.st]}"></i>${esc(w.s.title)}</span>${ico('chev', 'chev')}</button>` : ''}${AI.ok ? `<button class="btn soft sm" data-tw-var>${ico('repeat')}变式练习</button>` : ''}</div>`;
 }

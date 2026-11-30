@@ -89,7 +89,7 @@ function rate(p, g, manual) {
   if (first) p.snap = clone(getSt(it));
   setSt(it, schedule(p.snap, g, now));
   const rec = attRecord(p, g, now);
-  if (first && rec.ok && (checkConquer(it) || (it.of && ITEMS.get(it.of) && checkConquer(ITEMS.get(it.of))))) setTimeout(() => toast('攻克一道错题'), 400);
+  if (first && rec.ok && (checkConquer(it) || (it.of && ITEMS.get(it.of) && checkConquer(ITEMS.get(it.of))))) setTimeout(() => toast('已攻克一道错题'), 400);
   if (first && rec.ok === false && AI.A && P().autoDiag && isQ(it)) setTimeout(() => diagnoseCause(p), 300);
   if (first) {
     const t = todayStats(); t.sec += Math.min(180, Math.round((now - lastAct) / 1000)); lastAct = now;

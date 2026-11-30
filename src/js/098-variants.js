@@ -58,10 +58,10 @@ function variantSheet(ids) {
   const its = [...new Set(ids)].map(id => ITEMS.get(id)).filter(Boolean); if (!its.length) return toast('没有错题');
   if (!AI.requireA()) return;
   const body = h(`<div style="display:flex;flex-direction:column;gap:12px"><div class="menu" id="vs-list">${its.map(it => `<button data-v="${it.id}" disabled><span class="tico soft" style="--c:var(--warn)">${tileIco('repeat')}</span><span class="grow">${esc(plain(it.title || it.q).slice(0, 30))}<small>${ico('clock')}</small></span></button>`).join('')}</div><div class="acts"><button class="btn pri" id="vs-go">${ico('repeat')}出题并验证</button><button class="btn" id="vs-stop" hidden>${ico('stop', '', 'fill')}停止</button><button class="btn pri" id="vs-play" hidden>${ico('play', '', 'fill')}现在练</button></div></div>`);
-  const s = sheet('举一反三', body); let ctl = null, stopped = false; const kept = [];
+  const s = sheet('变式练习', body); let ctl = null, stopped = false; const kept = [];
   s.onclose = () => { stopped = true; ctl?.abort(); };
   $('#vs-stop', body).onclick = () => { stopped = true; ctl?.abort(); };
-  $('#vs-play', body).onclick = () => { s.close(); go('session', { kind: 'items', ids: kept, lab: '举一反三' }); };
+  $('#vs-play', body).onclick = () => { s.close(); go('session', { kind: 'items', ids: kept, lab: '变式练习' }); };
   let running = false;
   $('#vs-go', body).onclick = async () => {
     if (running) return; running = true; stopped = false;
