@@ -87,7 +87,7 @@ function viewSection({ id }) {
     <div style="padding:10px 16px 16px;display:flex;flex-direction:column;gap:6px"><button class="btn pri block" id="start">${ico('play', '', 'fill')}${st === 'todo' ? '开始学习' : st === 'done' ? '重新学习' : learnDone ? '继续练习' : '继续学习'}</button>
     <div class="row" style="justify-content:center;gap:4px">${p.p ? `<button class="btn ghost sm" id="prac">${ico('pen')}练习</button>` : ''}<button class="btn ghost sm" id="snotes">${ico('doc')}笔记</button><button class="btn ghost sm" id="sgen">${ico('wand')}补充</button></div></div></div>`}
   ${kps.length ? `<div class="gh"><b>知识点</b><span>${p.kpd}/${p.kp}</span></div><div class="group" style="--sepl:36px">${kps.map(it => `<div><button class="rowi" data-kp="${it.id}"><span class="dotst ${kpDot(it)}"></span><span class="grow"><div class="t">${esc(it.title || '知识点')}${it.imp >= 2 ? '<span class="badge-hot" title="高频"></span>' : ''}</div><div class="kprev">${esc(plain(it.q).slice(0, 80))}</div></span>${ico('chev', 'chev')}</button></div>`).join('')}</div>` : ''}
-  ${qs.length ? `<div class="gh"><b>练习</b><span>${p.qd}/${p.q}</span></div><div class="group" style="--sepl:36px">${qs.map(it => { const s = getSt(it), lw = s?.lapses && !s.cl ? lastWrong(it.id) : null; return `<button class="rowi" data-q="${it.id}"><span class="dotst ${!s ? '' : s.lr === 1 ? 'n' : 'y'}"></span><span class="grow"><div class="m" style="margin:0 0 2px;color:var(--warn);font-weight:600">${TYPE_LABEL[it.t]}${lw?.cause && CAUSE[lw.cause] ? `<span class="qcause" title="${CAUSE[lw.cause].l}">${ico(CAUSE[lw.cause].i)}${CAUSE[lw.cause].l}</span>` : ''}${it.src === 'import' ? `<span class="qcause src">${ico('scan')}录入</span>` : it.src === 'variant' ? `<span class="qcause src">${ico('repeat')}变式</span>` : ''}</div><div class="t" style="font-size:15px">${esc(plain(it.title || it.q).slice(0, 70))}</div></span>${ico('chev', 'chev')}</button>`; }).join('')}</div>` : ''}
+  ${qs.length ? `<div class="gh"><b>练习</b><span>${p.qd}/${p.q}</span></div><div class="group" style="--sepl:36px">${qs.map(it => { const s = getSt(it), lw = s?.lapses && !s.cl ? lastWrong(it.id) : null; return `<button class="rowi" data-q="${it.id}"><span class="dotst ${!s ? '' : s.lr === 1 ? 'n' : 'y'}"></span><span class="grow"><div class="m" style="margin:0 0 2px;color:var(--warn);font-weight:600">${TYPE_LABEL[it.t]}${lw?.cause && CAUSE[lw.cause] ? `<span class="qcause" title="${CAUSE[lw.cause].l}">${ico(CAUSE[lw.cause].i)}${CAUSE[lw.cause].l}</span>` : ''}${it.src === 'variant' ? `<span class="qcause src">${ico('repeat')}变式</span>` : ''}</div><div class="t" style="font-size:15px">${esc(plain(it.title || it.q).slice(0, 70))}</div></span>${ico('chev', 'chev')}</button>`; }).join('')}</div>` : ''}
   </div></div>`;
   $('[data-back]', v).onclick = back;
   $('#start')?.addEventListener('click', () => startSection(id));
@@ -240,13 +240,13 @@ function viewReview() {
   const byCourse = {}; due.slice(0, left).forEach(it => byCourse[it.course] = (byCourse[it.course] || 0) + 1);
   const days = []; for (let i = 29; i >= 0; i--) { const k = addDays(today, -i), s = S().stats[k]; days.push({ k, n: s?.n || 0, r: s?.r || 0, sec: s?.sec || 0 }); }
   const mx = Math.max(1, ...days.map(d => d.n + d.r)), tot = days.reduce((a, d) => a + d.n + d.r, 0), act = days.filter(d => d.n + d.r).length, mins = Math.round(days.reduce((a, d) => a + d.sec, 0) / 60);
-  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><h1>学习记录</h1></div><button class="round" id="rv-cap" aria-label="录题">${ico('scan')}</button></header><div class="stack">
+  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><h1>学习记录</h1></div></header><div class="stack">
   <div class="dueh"><div class="grow"><div class="big" data-count>${dueN}</div><div class="lab">${dueN ? `${ico('clock')}约 ${Math.max(1, Math.round(dueN * .4))} 分钟` : due.length ? '额度已用完' : `${ico('check')}已清空`}</div></div>${dueN ? `<button class="play" id="rv-go" aria-label="开始复习" style="width:56px;height:56px">${ico('play', '', 'fill')}</button>` : ''}</div>
   <div class="group icons">
     <button class="rowi" data-rk="wrong"><span class="tico" style="--c:var(--bad)">${tileIco('alert')}</span><span class="grow"><div class="t">错题本</div></span><span class="r num">${wrong.length}</span>${ico('chev', 'chev')}</button>
     <button class="rowi" data-rk="star"><span class="tico" style="--c:var(--warn)">${tileIco('star')}</span><span class="grow"><div class="t">收藏</div></span><span class="r num">${star.length}</span>${ico('chev', 'chev')}</button>
+    ${insightRow()}
   </div>
-  ${insightCard()}
   ${Object.keys(byCourse).length > 1 ? `<div class="gh"><b>按课程</b></div><div class="group icons">${Object.entries(byCourse).map(([cid, n]) => { const c = COURSES.get(cid); return `<button class="rowi" data-rc="${cid}">${courseMark(c)}<span class="grow"><div class="t">${esc(c.title)}</div></span><span class="r num">${n}</span>${ico('chev', 'chev')}</button>`; }).join('')}</div>` : ''}
   ${historyGroup()}
   <div class="gh"><b>未来 7 天</b><span>已学 ${learned} · 牢固 ${mastered}</span></div>
@@ -259,8 +259,7 @@ function viewReview() {
   $('#rv-go')?.addEventListener('click', () => openReview('review'));
   $('#hist-more')?.addEventListener('click', e => { e.currentTarget.parentElement.classList.add('all'); e.currentTarget.remove(); });
   $$('[data-rk]', v).forEach(b => b.onclick = () => b.dataset.rk === 'wrong' ? go('wrongbook') : openReview(b.dataset.rk));
-  $$('[data-ins]', v).forEach(b => b.onclick = () => go('insight', { course: b.dataset.ins }));
-  $('#rv-cap').onclick = () => captureSheet({});
+  $('#rv-ins', v)?.addEventListener('click', () => go('insight'));
   $$('[data-rc]', v).forEach(b => b.onclick = () => openReview('review', { course: b.dataset.rc }));
 }
 
@@ -279,7 +278,7 @@ function viewCourseMats({ id }) {
   const js = jobs().filter(j => j.course === id), linked = new Set(js.map(j => j.mat));
   const list = [...MATS.values()].filter(m => m.course === id || linked.has(m.id)).sort((a, b) => b.createdAt - a.createdAt);
   const loose = [...MATS.values()].filter(m => !m.course || !COURSES.has(m.course));
-  v.innerHTML = appbar('', `<button class="ibtn" id="cm-cap" aria-label="录题">${ico('scan')}</button>` + (loose.length ? `<button class="ibtn" id="cm-add" aria-label="从未归类资料添加">${ico('plus')}</button>` : '')) + `<div class="wrap"><div class="stack">
+  v.innerHTML = appbar('', (loose.length ? `<button class="ibtn" id="cm-add" aria-label="从未归类资料添加">${ico('plus')}</button>` : '')) + `<div class="wrap"><div class="stack">
   <header style="padding:4px 4px 0"><div class="eyebrow" style="color:${c.color}">${esc(c.title)}</div><h1 class="phead">资料</h1></header>
   ${importBox(id)}
   ${js.length ? `<div class="gh"><b>整理任务</b></div><div class="group">${js.map(jobCard).join('')}</div>` : ''}
@@ -288,7 +287,6 @@ function viewCourseMats({ id }) {
   </div></div>`;
   $('[data-back]', v).onclick = back;
   bindImportBox(v, id);
-  $('#cm-cap').onclick = () => captureSheet({ course: id });
   $$('[data-mat]', v).forEach(b => b.onclick = () => go('material', { id: b.dataset.mat }));
   bindJobButtons(v);
   $('#cm-add')?.addEventListener('click', () => menuSheet('从未归类资料添加', loose.map(m => ({ icon: matIcon(m), label: m.name, sub: matMeta(m), run: () => { m.course = id; saveMat(m); refresh(); toast('已归到「' + c.title + '」'); } }))));
@@ -377,7 +375,7 @@ function viewSettings() {
   <div class="card card-in" style="display:flex;flex-direction:column;gap:14px">${typoControls()}<button class="btn ghost sm" id="t-reset" style="align-self:center">恢复默认</button></div>
   ${Platform.aiConfigurable ? aiSettingsGroup() : ''}${Platform.notify ? reminderGroup() : ''}
   <div class="gh"><b>外观</b></div>
-  <div class="group">${segRow('s-theme', '主题', [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色'], ['eye', '护眼']], p.theme)}${segRow('s-feed', '学习时的滚动', [['flow', '连续滚动'], ['snap', '一屏一张']], p.feed === 'snap' ? 'snap' : 'flow')}<div class="rowi"><span class="grow"><div class="t">评分后翻到下一张</div></span><button class="toggle" role="switch" id="s-auto" aria-checked="${p.autoNext !== false}" aria-label="评分后翻到下一张"></button></div><div class="rowi"><span class="grow"><div class="t">记录我问 AI 的题</div></span><button class="toggle" role="switch" id="s-ask" aria-checked="${p.askLog !== false}" aria-label="记录我问 AI 的题"></button></div><div class="rowi"><span class="grow"><div class="t">答错时 AI 判断错因</div></span><button class="toggle" role="switch" id="s-diag" aria-checked="${!!p.autoDiag}" aria-label="答错时 AI 判断错因"></button></div><div class="rowi"><span class="grow"><div class="t">界面动效</div></span><button class="toggle" role="switch" id="s-motion" aria-checked="${p.motion !== false}" aria-label="界面动效"></button></div><div class="rowi"><span class="grow"><div class="t">触感反馈</div></span><button class="toggle" role="switch" id="s-hap" aria-checked="${p.haptic !== false}" aria-label="触感反馈"></button></div></div>
+  <div class="group">${segRow('s-theme', '主题', [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色'], ['eye', '护眼']], p.theme)}${segRow('s-feed', '学习时的滚动', [['flow', '连续滚动'], ['snap', '一屏一张']], p.feed === 'snap' ? 'snap' : 'flow')}<div class="rowi"><span class="grow"><div class="t">评分后翻到下一张</div></span><button class="toggle" role="switch" id="s-auto" aria-checked="${p.autoNext !== false}" aria-label="评分后翻到下一张"></button></div><button class="rowi" id="s-ins"><span class="grow"><div class="t">学情分析</div></span>${ico('chev', 'chev')}</button><div class="rowi"><span class="grow"><div class="t">界面动效</div></span><button class="toggle" role="switch" id="s-motion" aria-checked="${p.motion !== false}" aria-label="界面动效"></button></div><div class="rowi"><span class="grow"><div class="t">触感反馈</div></span><button class="toggle" role="switch" id="s-hap" aria-checked="${p.haptic !== false}" aria-label="触感反馈"></button></div></div>
   <div class="gh"><b>复习</b></div>
   <div class="group">${segRow('s-ret', '目标记忆保持率', [[.85, '85%'], [.9, '90%'], [.93, '93%'], [.95, '95%']], pl.retention)}
     <div class="rowi"><span class="grow"><div class="t">每天复习上限</div></span><div class="stepper"><button data-mr="-50">−</button><input id="s-mr" inputmode="numeric" value="${pl.maxReview}"><button data-mr="50">＋</button></div></div>
@@ -401,8 +399,7 @@ function viewSettings() {
   $$('#s-theme button').forEach(b => b.onclick = () => { p.theme = b.dataset.v; applyPrefs(); savePrefs(); refresh(); });
   $$('#s-feed button').forEach(b => b.onclick = () => { p.feed = b.dataset.v; applyPrefs(); savePrefs(); refresh(); });
   $('#s-auto').onclick = () => { p.autoNext = p.autoNext === false; savePrefs(); refresh(); };
-  $('#s-diag').onclick = () => { if (!p.autoDiag && !AI.A) return AI.require(); p.autoDiag = !p.autoDiag; savePrefs(); refresh(); };
-  $('#s-ask').onclick = () => { p.askLog = p.askLog === false; savePrefs(); refresh(); };
+  $('#s-ins').onclick = insightSettingsSheet;
   $('#s-motion').onclick = () => { p.motion = p.motion === false; savePrefs(); applyPrefs(); refresh(); };
   $('#s-hap').onclick = () => { p.haptic = p.haptic === false; savePrefs(); refresh(); Motion.haptic('ok'); };
   $$('#s-ret button').forEach(b => b.onclick = () => { pl.retention = +b.dataset.v; saveState(); refresh(); });

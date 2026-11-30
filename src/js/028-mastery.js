@@ -116,16 +116,6 @@ function calibration(cid) {
   }
   return { n: xs.length, ll: xs.length ? ll / xs.length : null, base: xs.length ? base / xs.length : null, bins: bins.map(b => ({ ...b, pred: b.n ? b.pred / b.n : null, act: b.n ? b.act / b.n : null })) };
 }
-/* 掌握度短条：均值 + 区间细线 */
-function mBar(m, w = 64) {
-  const pc = v => (v == null ? 0 : Math.round(v * 100)) + '%';
-  return `<span class="mbar" style="--w:${w}px" title="${M_LABEL[m.st]}${m.p != null && m.st !== 'none' ? ' · ' + pc(m.p) : ''}"><i class="mb-f" style="width:${m.st === 'none' ? 0 : pc(m.p)};background:${M_COLOR[m.st]}"></i>${m.lo != null ? `<i class="mb-ci" style="left:${pc(m.lo)};width:${pc(m.hi - m.lo)}"></i>` : ''}</span>`;
-}
-/* 四段堆叠条 */
-function mStack(cnt) {
-  const tot = cnt.good + cnt.mid + cnt.weak + cnt.none; if (!tot) return '<span class="mstack z"></span>';
-  return `<span class="mstack">${['good', 'mid', 'weak', 'none'].map(k => cnt[k] ? `<i style="flex:${cnt[k]};background:${M_COLOR[k]}" title="${M_LABEL[k]} ${cnt[k]}"></i>` : '').join('')}</span>`;
-}
 /* 小节页知识点圆点：有题目证据时按掌握度着色，否则按记忆（学过为蓝） */
 function kpDot(it) {
   if (evidence().kp.has(it.id)) { const m = kpMastery(it); return 'm-' + m.st; }

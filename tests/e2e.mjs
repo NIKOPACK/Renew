@@ -767,11 +767,11 @@ await run('学情分析：作答记录、错因、掌握度、错题本、录题
   check(m.st === 'weak' && m.hi < .6 && m.lo < m.p && m.p < m.hi, `连续答错的小节判为薄弱（掌握度 ${Math.round(m.p * 100)}%，区间上界 ${Math.round(m.hi * 100)}%）`);
   check(await page.evaluate(() => secMastery(SECS.get('learn2s1')).st === 'none'), '没有作答的小节显示数据不足');
   await page.evaluate(() => go('review', {}, { tab: true })); await page.waitForTimeout(500);
-  check(await page.locator('[data-ins="learn"] .mstack i').count() > 0 && await page.locator('[data-ins="learn"] .pill.bad').count() === 1, '记录页学情卡：堆叠条和薄弱数');
-  await page.click('[data-ins="learn"]'); await page.waitForSelector('.ins-hero'); await page.waitForTimeout(300);
+  check(await page.locator('#rv-ins .pill.bad').count() === 1, '记录页「学情」一行显示薄弱数');
+  await page.click('#rv-ins'); await page.waitForSelector('.kmap'); await page.waitForTimeout(300);
   if (process.env.DBG) console.log(await page.evaluate(() => JSON.stringify({ w: document.querySelectorAll('.wrow').length, cz: document.querySelectorAll('.cz-grid button:not([disabled])').length, cc: causeCounts('learn').concept, txt: document.querySelector('#view').innerText.slice(0, 400) })));
-  const wrows = await page.locator('.wrow').count(); await page.click('#in-tab [data-t="cause"]'); await page.waitForSelector('.cz-grid');
-  check(wrows >= 1 && await page.locator('.cz-grid button:not([disabled])').count() >= 1, '学情页：薄弱列表与错因分布');
+  const wrows = await page.locator('[data-fx]').count();
+  check(wrows >= 1 && await page.locator('#in-tab button').count() === 3, '学情页：三个分页，概览里有「要补的」');
   await page.click('#in-tab [data-t="map"]'); await page.waitForSelector('#in-report');
   await shot(page, 'insight');
   // 4) AI 报告：自动关联知识点（非法 id 被丢弃）；带裸数字或不存在占位符的结论被删去；数字由代码填入
@@ -782,7 +782,7 @@ await run('学情分析：作答记录、错因、掌握度、错题本、录题
   check(await page.locator('.rp-f b.num').count() >= 1 && /\d+\/\d+/.test(await page.locator('.rp-f').first().textContent()), '报告里的数字由本机数据填入');
   await shot(page, 'insight-report');
   // 5) 错题本页：按错因筛选；变式题盲解验证；攻克
-  await page.evaluate(() => go('wrongbook')); await page.waitForSelector('.dueh');
+  await page.evaluate(() => go('wrongbook')); await page.waitForSelector('#wb-go');
   const wb = await page.locator('[data-wi]').count(); check(wb >= 2, `错题本页列出待巩固的题（${wb}）`);
   await page.locator('[data-wz="concept"]').click(); await page.waitForTimeout(300);
   check(await page.locator('[data-wi]').count() === 1, '按错因筛选');
@@ -863,9 +863,9 @@ await run('学情分析：分析模型、FSRS 参数个性化、PFA', async () =
     const f = fitPfa('learn'); return { few: few.ok === false, n: f.n, ll0: f.ll0, ll1: f.ll1, ok: f.ok };
   });
   check(pf.few && pf.n >= 500 && pf.ll0 > 0 && pf.ll1 > 0, `PFA：数据不足不启用；500 次作答时 PFA ${pf.ll1?.toFixed(3)} vs 掌握度基线 ${pf.ll0?.toFixed(3)}（${pf.ok ? '启用' : '不启用'}）`);
-  await page.evaluate(() => go('insight', { course: 'learn', tab: 'mem' })); await page.waitForSelector('#in-refit');
+  await page.evaluate(() => insightSettingsSheet()); await page.waitForSelector('#in-refit');
   await page.waitForTimeout(800); await page.locator('#in-refit').scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'insight-models'); // 数据变多后，页面显示后会在后台重新计算并刷新
-  check(await page.locator('#in-fsrs').count() === 1, '学情页显示个性化状态和开关');
+  check(await page.locator('#in-fsrs').count() === 1, '设置「学情分析」里显示个性化状态和开关'); await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
@@ -906,9 +906,9 @@ await run('学情分析：自动记录问 AI 的题', async () => {
   // 3) 学情：常问列表、报告证据、补弱选题、助手工具
   const st = await page.evaluate(() => { const r = askedRows(COURSES.get('learn')); return { n: r[0]?.n, sid: r[0]?.sec.id }; });
   check(st.sid === 'learn1s1' && st.n === 3, `常问统计：同一小节卡片和对话里的提问合并（${st.n} 次）`);
-  await page.evaluate(() => go('insight', { course: 'learn' })); await page.waitForSelector('#in-asks');
-  check(await page.locator('[data-aq="learn1s1"]').count() === 1, '学情页显示「常问」');
-  await page.waitForTimeout(700); await page.locator('#in-asks').scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'insight-asks');
+  await page.evaluate(() => go('insight', { course: 'learn' })); await page.waitForSelector('[data-fx]');
+  check(/问过 3 次/.test(await page.locator('[data-fo]').first().textContent()), '问过 AI 两次以上、还没掌握的小节列在「要补的」里');
+  await page.waitForTimeout(700); await page.locator('[data-fx]').first().scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'insight-asks');
   check(await page.evaluate(() => /问过 AI 的小节/.test(evidencePack(COURSES.get('learn')).text) && evidencePack(COURSES.get('learn')).M['s:learn1s1.asks'] === '3'), 'AI 报告的证据里有提问次数（由本机统计）');
   const bq = await page.evaluate(() => { for (const it of secItems(SECS.get('learn1s1'))) { const st = schedule(null, 3); st.due = Date.now() + 5 * 864e5; setSt(it, st); } plan().boost = 3; Daily.pr = null; dailyQueue(); return [...Daily.pr.boost].map(id => ITEMS.get(id).sec); });
   check(bq.length > 0 && bq.every(s => s === 'learn1s1'), '问过两次以上、还没掌握的小节进入补弱选题');
@@ -942,16 +942,16 @@ await run('学情可视化：知识地图、遗忘预测、进步对比、记忆
   await page.evaluate(() => go('insight', { course: 'learn' })); await page.waitForSelector('.kmap'); await page.waitForTimeout(500);
   // 1) 概览：知识地图
   const km = await page.evaluate(() => ({ tiles: $$('.km-t').length, secs: courseSecs(COURSES.get('learn')).length, s1: $('[data-km="learn1s1"]').className, s2: $('[data-km="learn1s2"]').className, ask: !!$('[data-km="learn1s2"] .km-a'), legend: $$('.km-leg span').length }));
-  check(km.tiles === km.secs && /km-(good|mid)/.test(km.s1) && /km-weak/.test(km.s2) && km.ask && km.legend === 6, `知识地图：每节一块（${km.tiles}），按掌握状态着色，问过的节有标记，图例齐全`);
+  check(km.tiles === km.secs && /km-(good|mid)/.test(km.s1) && /km-weak/.test(km.s2) && km.ask && km.legend >= 3, `知识地图：每节一块（${km.tiles}），按掌握状态着色，问过的节有标记，图例只列出现的状态并带数量`);
   await shot(page, 'viz-map');
   await page.click('[data-km="learn1s2"]'); await page.waitForSelector('#ss-p');
   check(/问过 AI 1 次/.test(await page.locator('.sheet').last().textContent()), '点色块看详情：掌握度、区间、记忆、提问');
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
-  await page.click('.km-list summary'); check(await page.locator('.km-list [data-is]').count() >= 2, '地图下方有可展开的文字列表（不依赖颜色）');
+  check(await page.evaluate(() => $$('.km-t').every(b => /：/.test(b.getAttribute('aria-label')))), '知识地图每个色块都有朗读文字（不依赖颜色）');
   // 2) 记忆：遗忘预测
   await page.click('#in-tab [data-t="mem"]'); await page.waitForSelector('.ch svg');
-  const fc = await page.evaluate(() => { const F = forgetForecast(COURSES.get('learn')); return { n: F.n, mono: F.days.every((p, i) => !i || p.mean <= F.days[i - 1].mean + 1e-12), below: F.days.every((p, i) => !i || p.below >= F.days[i - 1].below), band: F.days.every(p => p.lo <= p.mean && p.mean <= p.hi), kpi: $$('.kpi .card b').map(b => +b.textContent) }; });
-  check(fc.n > 0 && fc.mono && fc.below && fc.band && fc.kpi.length === 3 && fc.kpi[0] <= fc.kpi[1] && fc.kpi[1] <= fc.kpi[2], `遗忘预测：不复习时预计记得的比例逐日下降，低于目标的卡片数逐日增加，范围带包住预测（${fc.n} 张）`);
+  const fc = await page.evaluate(() => { const F = forgetForecast(COURSES.get('learn')); return { n: F.n, mono: F.days.every((p, i) => !i || p.mean <= F.days[i - 1].mean + 1e-12), below: F.days.every((p, i) => !i || p.below >= F.days[i - 1].below), band: F.days.every(p => p.lo <= p.mean && p.mean <= p.hi), head: +$('.mem-head b').textContent, d7: F.days[7].below }; });
+  check(fc.n > 0 && fc.mono && fc.below && fc.band && fc.head === fc.d7, `遗忘预测：不复习时预计记得的比例逐日下降，低于目标的卡片数逐日增加，范围带包住预测（${fc.n} 张）`);
   const box = await page.locator('.ch svg').first().boundingBox();
   await page.mouse.move(box.x + box.width * .6, box.y + box.height / 2); await page.waitForTimeout(150);
   const tip = await page.evaluate(() => { const t = $('.ch-tip'); return !t.hidden && /天后预计记得/.test(t.textContent) && $('.ch-x').getAttribute('visibility') === 'visible'; });
@@ -963,8 +963,8 @@ await run('学情可视化：知识地图、遗忘预测、进步对比、记忆
   const pg = await page.evaluate(() => { const r = progressRows(COURSES.get('learn'), 28); const a = r.find(x => x.sec.id === 'learn1s1'), b = r.find(x => x.sec.id === 'learn1s2'); return { up: a?.d > 0, down: b?.d < 0, rows: $$('.dbr').length, lnUp: !!$('.dbr-ln.up'), lnDown: !!$('.dbr-ln.down') }; });
   check(pg.up && pg.down && pg.rows >= 2 && pg.lnUp && pg.lnDown, '进步对比：先错后对的节显示进步，先对后错的显示退步，两端点之间连线标出方向');
   await shot(page, 'viz-prog');
-  await page.click('[data-span="7"]'); await page.waitForTimeout(200); check(await page.locator('[data-span="7"][aria-pressed="true"]').count() === 1, '可以切换比较的时间跨度');
-  await page.click('#in-tab [data-t="cause"]'); await page.waitForSelector('#in-wb'); check(true, '错因分页');
+  check(await page.evaluate(() => $$('.dbr').every(b => /→/.test(b.textContent))), '每一行都写出之前和现在的数值');
+  check(await page.evaluate(() => !$('#in-tab [data-t="cause"]')), '错因看错题本的筛选，不再单独一页');
   // 4) 记忆曲线：每段的稳定度由复习前的回忆概率精确反推，与当时的记忆状态一致
   const mt = await page.evaluate(sv => { const T = memoryTrace(ITEMS.get(sv.id)); const past = T.segs.filter(g => !g.future).map(g => g.s); return { ok: past.length === sv.s.length - 1 && past.every((s, i) => Math.abs(s - sv.s[i]) / sv.s[i] < 1e-6), cur: Math.abs(T.segs.at(-1).s - sv.s.at(-1)) < 1e-9 }; }, seeded);
   check(mt.ok && mt.cur, '记忆曲线：由作答记录反推出的每段稳定度与当时的记忆状态完全一致');
