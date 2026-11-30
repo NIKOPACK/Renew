@@ -4,7 +4,7 @@ function insightCard() {
   const rows = shownCourses().map(courseInsight).filter(x => x.rows.length || askStats(x.c.id).sec.size);
   if (!rows.length) return '';
   const n = rows.reduce((s, x) => s + x.n, 0);
-  return `<div class="gh"><b>学情</b><span>${ico('pen')}${n}</span></div><div class="group icons">${rows.map(x => `<button class="rowi" data-ins="${x.c.id}">${courseMark(x.c)}<span class="grow"><div class="t">${esc(x.c.title)}</div>${mStack(x.cnt)}</span>${(() => { const n = [...askStats(x.c.id).sec.values()].reduce((s, o) => s + o.n, 0); return n ? `<span class="pill acc" title="问过 ${n} 次">${ico('chat')}${n}</span>` : ''; })()}${x.weak.length ? `<span class="pill bad">${ico('alert')}${x.weak.length}</span>` : ''}${ico('chev', 'chev')}</button>`).join('')}</div>`;
+  return `<div class="gh"><b>学情</b><span>${ico('pen')}<span class="num">${n}</span> 次作答</span></div><div class="group icons">${rows.map(x => `<button class="rowi" data-ins="${x.c.id}">${courseMark(x.c)}<span class="grow"><div class="t">${esc(x.c.title)}</div>${mStack(x.cnt)}</span>${(() => { const n = [...askStats(x.c.id).sec.values()].reduce((s, o) => s + o.n, 0); return n ? `<span class="pill acc" title="问过 ${n} 次">${ico('chat')}${n}</span>` : ''; })()}${x.weak.length ? `<span class="pill bad">${ico('alert')}${x.weak.length}</span>` : ''}${ico('chev', 'chev')}</button>`).join('')}</div>`;
 }
 /* 练某个薄弱点：知识点 → 先看知识点卡，再做关联的题；小节 → 先做错过的题 */
 function weakItems(x) {
@@ -112,8 +112,9 @@ function progTab(c, span) {
   const rows = progressRows(c, span), wk = weeklyAcc(c.id), up = rows.filter(r => r.d != null && r.d >= .03).length, down = rows.filter(r => r.d != null && r.d <= -.03).length;
   const spanL = { 7: '1 周前', 28: '4 周前', 84: '12 周前' }[span] || span + ' 天前';
   return `<div class="chips">${[[7, '1 周'], [28, '4 周'], [84, '12 周']].map(([d, l]) => `<button class="chip" data-span="${d}" aria-pressed="${span === d}">${l}</button>`).join('')}</div>
-  ${rows.length ? `<div class="kpi kpi2"><div class="card"><span>${ico('chart')}进步</span><b class="num">${up}</b><small>节</small></div><div class="card"><span>${ico('alert')}退步</span><b class="num">${down}</b><small>节</small></div></div>
-  <div class="gh"><b>掌握度变化</b><span>${spanL} → 现在</span></div><div class="card card-in">${dumbbellRows(rows.map(r => ({ label: r.sec.title, a: r.a.st === 'none' ? null : r.a.p, b: r.b.st === 'none' ? null : r.b.p, st: r.b.st, attr: `data-is="${r.sec.id}"` })), { aLabel: spanL, bLabel: '现在', color: r => M_COLOR[r.st] || 'var(--mm)' })}</div>` : `<div class="card empty-s">${ico('clock')}数据还不够</div>`}
+  ${rows.length && !rows.some(r => r.d != null) ? `<p class="ch-cap">${ico('clock')}${spanL}还没有作答，暂时只能看到现在的掌握度</p>` : ''}
+  ${rows.some(r => r.d != null) ? `<div class="kpi kpi2"><div class="card"><span>${ico('chart')}进步</span><b class="num">${up}</b><small>节</small></div><div class="card"><span>${ico('alert')}退步</span><b class="num">${down}</b><small>节</small></div></div>` : ''}
+  ${rows.length ? `<div class="gh"><b>掌握度变化</b><span>${spanL} → 现在</span></div><div class="card card-in">${dumbbellRows(rows.map(r => ({ label: r.sec.title, a: r.a.st === 'none' ? null : r.a.p, b: r.b.st === 'none' ? null : r.b.p, st: r.b.st, attr: `data-is="${r.sec.id}"` })), { aLabel: spanL, bLabel: '现在', color: r => M_COLOR[r.st] || 'var(--mm)' })}</div>` : `<div class="card empty-s">${ico('clock')}数据还不够</div>`}
   ${wk.some(w => w.n) ? `<div class="gh"><b>正确率</b><span>近 8 周</span></div><div class="card card-in"><div class="wk">${wk.map((w, i) => `<div class="c ${w.n ? '' : 'z'}" title="${dayKey(w.from)}：${w.ok}/${w.n}"><b>${w.n ? Math.round(w.ok / w.n * 100) : ''}</b><i style="height:${w.n ? w.ok / w.n * 64 : 0}px"></i><span>${i === wk.length - 1 ? '本周' : (wk.length - 1 - i) + '周前'}</span></div>`).join('')}</div></div>` : ''}`;
 }
 /* ---- 错因 ---- */
