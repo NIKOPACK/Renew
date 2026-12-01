@@ -130,13 +130,20 @@ await run('学习主流程', async () => {
     const y = pr.y + pr.height / 2, td = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
     const drag = async dist => { await td('touchStart', W * .88); for (let i = 1; i <= 12; i++) { await td('touchMove', W * .88 - dist * i / 12); await page.waitForTimeout(16); } };
     await drag(W * .35);
-    const mid = await page.evaluate(() => ({ cd: !!Detail.c?.cd, clip: getComputedStyle($('.dtl')).clipPath, ghost: $('.dtl-card-ghost')?.style.transform || '', hidden: [...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.visibility === 'hidden'), blur: getComputedStyle($('.dtl-scrim')).backdropFilter, shadow: !!$('.dtl-frame') }));
-    check(mid.cd && /^inset\(.*round/.test(mid.clip) && /translate3d\(-.*scale\(0\.9/.test(mid.ghost) && mid.hidden && mid.shadow, '左滑时原卡片跟手左移并后退变小，详解以浮起的卡片形态从右侧跟进');
-    check(/blur/.test(mid.blur), '背景模糊压暗');
+    const mid = await page.evaluate(() => {
+      const post = Detail.c.cd.post, pr = post.getBoundingClientRect(), fr = $('.dtl-frame').getBoundingClientRect(), b = Detail.c.cb, tb = $('.tabbar').getBoundingClientRect();
+      return { cd: !!Detail.c?.cd, clip: getComputedStyle($('.dtl')).clipPath, moved: /translate3d\(-/.test(post.style.transform), top: Math.abs(fr.top - Math.max(pr.top, b.top)), w: Math.abs(fr.width - pr.width), gap: fr.left - pr.right, under: fr.bottom <= tb.top + .5, blur: getComputedStyle($('.dtl-scrim')).backdropFilter };
+    });
+    check(mid.cd && /^inset\(.*round/.test(mid.clip) && mid.moved, '左滑时原卡片跟手左移，详解以卡片形态从右侧跟进');
+    check(mid.top < .5 && mid.w < .5 && Math.abs(mid.gap - 16) < 1, `两张卡片顶边、宽度对齐，间距固定（顶边差 ${mid.top.toFixed(1)}px，间距 ${mid.gap.toFixed(1)}px）`);
+    check(mid.under, '拖动中的详解卡片不盖住底部标签栏');
+    check(!/blur/.test(mid.blur), '压暗层不做背景模糊（下层在动时模糊很耗性能）');
     await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(700);
     check(await page.locator('.dtl, .dtl-scrim').count() === 0, '停住后松手（未过半）两张卡片弹回');
     check(await page.evaluate(() => ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.transform || e.style.opacity || e.style.visibility) && !document.querySelector('.dtl-card-ghost,.dtl-frame') && [...$('#view').children, $('.tabbar')].every(e => !e.style.transform)), '弹回后卡片和页面复位');
-    await drag(W * .75); await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(700);
+    await drag(W * .75); await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(90);
+    check(await page.evaluate(() => /^inset\(/.test($('.dtl').style.clipPath) && !!Detail.c.cd), '松手后详解卡片逐帧展开（不会一下跳成整页）');
+    await page.waitForTimeout(700);
     check(await page.evaluate(() => !!$('.dtl') && getComputedStyle($('.dtl')).clipPath === 'none' && Detail.c.x === 0 && !Detail.c.cd), '拖过一半松手：展开成整页');
     await page.keyboard.press('Escape'); await page.waitForTimeout(700);
     check(await page.evaluate(() => !$('.dtl') && ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.visibility || e.style.transform)), '返回后缩回卡片，没有残留');
@@ -1141,6 +1148,14 @@ await run('卡片展开成详解页', async () => {
   check(await page.evaluate(() => getComputedStyle($('.dtl')).clipPath === 'none' && !document.querySelector('.dtl-ghost') && Detail.c.x === 0), '展开结束后是完整的详解页');
   await page.click('.dtl [data-d="back"]'); await page.waitForTimeout(40);
   check(await page.evaluate(() => /^inset\(/.test(getComputedStyle($('.dtl')).clipPath)), '点返回：缩回卡片');
+  // 缩回过程中任意时刻，卡片里都要有内容（详解内容淡出和卡片快照淡入有重叠，不出现空白卡片）
+  const blank = await page.evaluate(() => {
+    const as = document.getAnimations().filter(a => a.effect?.target?.closest?.('.dtl')), D = Math.max(...as.map(a => a.effect.getTiming().duration)); let min = 9;
+    as.forEach(a => a.pause());
+    for (let k = 0; k <= 1.0001; k += .05) { as.forEach(a => a.currentTime = D * k); min = Math.min(min, +getComputedStyle($('.dtl .dtl-ghost')).opacity + +getComputedStyle($('.dtl .dtl-sc')).opacity); }
+    as.forEach(a => a.play()); return min;
+  });
+  check(blank > .6, `缩回过程中卡片始终有内容（两层透明度之和最低 ${blank.toFixed(2)}）`);
   await page.waitForTimeout(600);
   check(await page.evaluate(() => !document.querySelector('.dtl,.dtl-scrim,.dtl-ghost') && ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.visibility) && [...$('#view').children, $('.tabbar')].every(e => !e.style.transform)), '收回后卡片恢复显示，没有残留');
   await row.click(); await page.waitForTimeout(100); await page.keyboard.press('Escape'); await page.waitForTimeout(700);

@@ -1279,7 +1279,6 @@ svg.ic{transform-origin:50% 50%}
 .dtl-ghost{z-index:3;overflow:hidden;will-change:transform,opacity}
 .dtl{will-change:transform,clip-path}
 
-/* 详解过渡：背景模糊压暗，详解卡片的浮起阴影，原卡片快照 */
-.dtl-scrim{-webkit-backdrop-filter:blur(14px) saturate(1.15);backdrop-filter:blur(14px) saturate(1.15)}
-.dtl-frame{position:fixed;left:0;top:0;z-index:49;pointer-events:none;box-shadow:0 18px 50px rgba(0,0,0,.18),0 4px 14px rgba(0,0,0,.08);will-change:transform,width,height;opacity:0}
-.dtl-card-ghost{transform-origin:50% 50%;will-change:transform,opacity;box-shadow:0 8px 28px rgba(0,0,0,.10)!important}
+/* 左滑详解卡片的外框阴影（clip-path 会裁掉详解页自身的阴影，所以单独画；只做平移）。
+   压暗层不加 backdrop-filter：下层页面在动，模糊每帧都要重算，手机上会掉帧 */
+.dtl-frame{position:fixed;z-index:49;pointer-events:none;will-change:transform,opacity}

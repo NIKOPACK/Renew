@@ -3,6 +3,18 @@
    关闭：向右滑（页面跟手滑出）、左上角返回、Esc、安卓返回键。 */
 const Detail = {
   cur: null,
+  /* 详解正文（含公式和作图）渲染较慢：按原文缓存，卡片滑到屏幕中间时趁空闲提前渲染，左滑起手时就不会卡一下 */
+  mdc: new Map(),
+  md(src) {
+    const m = Detail.mdc; let v = m.get(src);
+    if (v === undefined) { v = md(src); if (window.katex || !src.includes('$')) { m.set(src, v); if (m.size > 40) m.delete(m.keys().next().value); } }
+    return v;
+  },
+  warm(post) {
+    const row = $('[data-act="detail"]', post), p = row && Feed.posts.get(post.dataset.pk), src = p?.it[row.dataset.k];
+    if (!src || Detail.mdc.has(src)) return;
+    (window.requestIdleCallback || (f => setTimeout(f, 200)))(() => Detail.md(src), { timeout: 1500 });
+  },
   html(p, k) {
     const it = p.it, sec = SECS.get(it.sec), c = COURSES.get(it.course);
     const spk = typeof Speech !== 'undefined' && Speech.ok ? `<button class="ibtn" data-d="speak" aria-label="朗读">${ico('speaker')}</button>` : '';
@@ -11,7 +23,7 @@ const Detail = {
       <div class="dtl-sc" tabindex="-1"><div class="dtl-in">
         <div class="dtl-k"><i class="cdot" style="--c:${c.color}"></i><span>${esc(sec.title)}</span></div>
         <h2 class="pt">${esc(it.title || plain(it.q).slice(0, 40) || TYPE_LABEL[it.t])}</h2>
-        <div class="md dtl-md">${md(it[k])}</div>
+        <div class="md dtl-md">${Detail.md(it[k])}</div>
       </div></div>
     </div>`;
   },
@@ -23,12 +35,13 @@ const Detail = {
     const w = h(Detail.html(p, k)), sc = h('<div class="dtl-scrim" aria-hidden="true"></div>');
     document.body.append(sc, w); document.body.classList.add('dtl-on');
     // 下层：页面的每个直接子元素（悬浮按钮是 fixed，只能逐个移动，不能移动它们的容器）和标签栏
+    // 下层只在真正开始移动时才提升成合成层（卡片式跟手时下层不动，省掉起手那一帧的分层开销）
     const L = [...$('#view').children, $('.tabbar'), $('#jobpill')].filter(Boolean);
-    L.forEach(e => e.style.willChange = 'transform');
-    const c = { x: innerWidth, raf: 0, w, sc };
+    const c = { x: innerWidth, raf: 0, w, sc, lt: false };
     c.set = x => {
       c.x = x; const W = innerWidth, pr = Math.max(0, Math.min(1, 1 - x / W)), o = `translate3d(${(-W * .28 * pr).toFixed(1)}px,0,0)`;
-      w.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`; sc.style.opacity = pr.toFixed(3); L.forEach(e => e.style.transform = o);
+      w.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`; sc.style.opacity = pr.toFixed(3);
+      if (pr > 0 || c.lt) { if (!c.lt) { c.lt = true; L.forEach(e => e.style.willChange = 'transform'); } L.forEach(e => e.style.transform = o); }
     };
     c.stop = () => cancelAnimationFrame(c.raf);
     c.to = (to, v0 = 0, done) => { c.stop(); if (!Motion.ok()) { c.set(to); return done?.(); } c.raf = Detail.spring(c.x, to, v0, c.set, done, id => c.raf = id); };
@@ -52,12 +65,13 @@ const Detail = {
     Detail.cur = close; Detail.el = w; Detail.c = c;
     return c;
   },
-  /* 临界阻尼弹簧：x(t) = to + (A + B·t)·e^(−ωt)，带初速度，约 0.35 秒到位，不越过终点 */
-  spring(from, to, v0, frame, done, setId) {
+  /* 临界阻尼弹簧：x(t) = to + (A + B·t)·e^(−ωt)，带初速度，约 0.35 秒到位，不越过终点。
+     eps 是「到位」的精度：位移以像素计时用 1；进度（0→1）要用 0.002 左右，否则第一帧就会被当成已到位，直接跳到终点 */
+  spring(from, to, v0, frame, done, setId, eps = 1) {
     const om = .024, A = from - to, B = v0 + om * A, t0 = performance.now();
     const step = now => {
       const t = now - t0, e = Math.exp(-om * t), x = (A + B * t) * e, v = (B - om * (A + B * t)) * e;
-      if ((Math.abs(x) < 1 && Math.abs(v) < .05) || t > 1400) { frame(to); done?.(); return; }
+      if ((Math.abs(x) < eps && Math.abs(v) < eps * .05) || t > 1400) { frame(to); done?.(); return; }
       frame(to + x); setId(requestAnimationFrame(step));
     };
     return requestAnimationFrame(step);
@@ -82,11 +96,19 @@ const Detail = {
     if (!Detail.grow(c)) c.to(0, -innerWidth * .006);
     $('.dtl-sc', Detail.el).focus?.({ preventScroll: true });
   },
-  /* 卡片在屏幕上的可见部分（用于展开的起点和收回的终点） */
+  /* 卡片在屏幕上的可见部分（用于展开的起点和收回的终点）。
+     只取悬浮按钮以下、底部标签栏以上的那一段：过渡开始和结束的一瞬间，详解卡片不会突然盖住按钮和标签栏 */
   cardBox(c) {
     let el = c.card?.isConnected ? c.card : c.pk ? $(`#feed [data-pk="${CSS.escape(c.pk)}"]`) : null; if (!el) return null;
-    const r = el.getBoundingClientRect(), H = innerHeight; if (!r.width || r.bottom < 40 || r.top > H - 40) return null;
-    c.card = el; return { el, r, top: Math.max(0, r.top), bot: Math.min(H, r.bottom), R: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 20 };
+    const r = el.getBoundingClientRect(), [lo, hi] = Detail.band(), top = Math.max(lo, r.top), bot = Math.min(hi, r.bottom);
+    if (!r.width || bot - top < 80) return null;
+    c.card = el; return { el, r, top, bot, R: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 20 };
+  },
+  band() {
+    const H = innerHeight; let lo = 0, hi = H;
+    const fb = $('#view .fbar .wrap'); if (fb) { const r = fb.getBoundingClientRect(); if (r.height && r.bottom < H / 3) lo = r.bottom + 6; }
+    const tb = $('.tabbar'); if (tb && !document.body.classList.contains('immersive')) { const r = tb.getBoundingClientRect(); if (r.top > H / 2) hi = r.top; }
+    return [lo, hi];
   },
   /* 卡片外框 → 全屏的共享过渡；from=true 为展开，false 为收回 */
   morph(c, w, sc, b, open, done) {
@@ -106,12 +128,12 @@ const Detail = {
     const anims = [
       w.animate(kf({ clipPath: box, backgroundColor: cardBg }, { clipPath: full, backgroundColor: pageBg }), o),
       g.animate(kf({ transform: gIn }, { transform: gOut }), o),
-      // 交叉淡化只重叠一小段，避免两层文字叠在一起
-      g.animate(open ? [{ opacity: 1 }, { opacity: 0, offset: .3 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 0, offset: .55 }, { opacity: 1, offset: .85 }, { opacity: 1 }], lin),
+      // 交叉淡化：两层的淡入淡出互相重叠一段，任何时刻卡片里都有内容（不重叠会出现一段空白卡片，看起来像闪了一下）
+      g.animate(open ? [{ opacity: 1 }, { opacity: 0, offset: .4 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 0, offset: .1 }, { opacity: 1, offset: .5 }, { opacity: 1 }], lin),
       sc.animate(kf({ opacity: 0 }, { opacity: 1 }), o),
       ...inner.flatMap(e => [
         e.animate(kf({ transform: `translateY(${dy}px)` }, { transform: 'none' }), o),
-        e.animate(open ? [{ opacity: 0 }, { opacity: 0, offset: .26 }, { opacity: 1, offset: .75 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0, offset: .32 }, { opacity: 0 }], lin)
+        e.animate(open ? [{ opacity: 0 }, { opacity: 0, offset: .1 }, { opacity: 1, offset: .5 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0, offset: .45 }, { opacity: 0 }], lin)
       ])
     ];
     // 结束（或中途被打断）时清理：去掉快照、恢复卡片、撤掉动画
@@ -119,66 +141,64 @@ const Detail = {
     anims[0].onfinish = () => { if (!c.endMorph) return; c.endMorph(); done?.(); };
     return true;
   },
-  /* ---- 左滑卡片：拖动时两张卡片并排（原卡片后退变小、详解卡片浮起变大），背景模糊压暗；松手后详解卡片用弹簧展开成整页 ----
-     原卡片换成浮在模糊层之上的快照，两张卡片都保持清晰；详解卡片的阴影由单独的外框元素绘制（clip-path 会裁掉自身阴影）。 */
+  /* ---- 左滑卡片：两张卡片像翻页一样并排跟手（同一高度、同一圆角，严格对齐）；松手过半时详解卡片用弹簧展开成整页 ----
+     拖动中每一帧只改 transform 和透明度（都在合成层完成，不重排不重绘）：
+     详解页的裁切框、缩放和阴影外框在起手时一次算好，之后只整体平移；原卡片本身跟手平移，被压暗层盖住，像退到后面。
+     拖动时详解卡片和压暗层放在悬浮按钮、底部标签栏下面，和原卡片处在同一层次，不会盖住它们。 */
   cardStart(c, b, post) {
-    const w = c.w, sc = c.sc, bar = $('.dtl-bar', w), body = $('.dtl-sc', w);
+    const w = c.w, sc = c.sc, bar = $('.dtl-bar', w), body = $('.dtl-sc', w), W = innerWidth, H = innerHeight, { r, top, bot, R } = b;
     c.stop(); c.card = post; c.pk = post.dataset.pk; c.cb = b;
-    w.style.transform = 'none'; bar.style.opacity = '0'; body.style.transformOrigin = '0 0';
-    const bg = getComputedStyle(post).backgroundColor, pageBg = getComputedStyle(document.body).backgroundColor; w.style.backgroundColor = bg;
-    const g = post.cloneNode(true); g.removeAttribute('data-pk'); g.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
-    g.className += ' dtl-card-ghost'; g.setAttribute('aria-hidden', 'true');
-    g.style.cssText = `position:fixed;left:${b.r.left}px;top:${b.r.top}px;width:${b.r.width}px;height:${b.r.height}px;margin:0;z-index:49;pointer-events:none`;
+    const cs = getComputedStyle(post), bg = cs.backgroundColor, pageBg = getComputedStyle(document.body).backgroundColor;
+    // 详解内容按卡片宽度等比缩小；标题行对齐原卡片的标题行（卡片上半截滚出屏幕时，对齐可见部分的顶边）
+    const s = r.width / W, k0 = $('.dtl-k', w).getBoundingClientRect().top, hd = $('.ph', post) || post;
+    const ty = Math.max(r.top, top) + hd.getBoundingClientRect().top - r.top - s * k0, span = r.width + 16;
+    Object.assign(w.style, { zIndex: 29, backgroundColor: bg, clipPath: `inset(${top}px ${W - r.right}px ${H - bot}px ${r.left}px round ${R}px)` });
+    Object.assign(body.style, { transformOrigin: '0 0', transform: `translate(${r.left}px,${ty}px) scale(${s})` });
+    bar.style.opacity = '0'; sc.style.zIndex = 28;
     const fr = h('<div class="dtl-frame" aria-hidden="true"></div>');
-    sc.after(g, fr); post.style.visibility = 'hidden';
-    c.cd = { post, g, fr, bar, body, bg, pageBg, gap: 16, dy: b.top - $('.dtl-in', w).getBoundingClientRect().top + 6, d: 0, q: 0 };
+    fr.style.cssText = `z-index:29;left:${r.left}px;top:${top}px;width:${r.width}px;height:${bot - top}px;border-radius:${R}px;box-shadow:${cs.boxShadow}`;
+    w.before(fr);
+    Object.assign(post.style, { transition: 'none', willChange: 'transform' });
+    c.cd = { post, fr, bar, body, bg, pageBg, span, s, ty, d: 0 };
     Detail.cardAt(c, 0);
   },
-  /* 详解卡片在拖动进度 p 时的几何：中心随手指移动，尺寸从 0.9 倍长到 1 倍 */
-  cardGeo(c, d) {
-    const { r, top, bot } = c.cb, cd = c.cd, span = r.width + cd.gap, p = Math.max(0, Math.min(1, -d / span));
-    const s = .9 + .1 * Math.pow(p, .8), L = r.left + span + d, cx = L + r.width / 2, cy = (top + bot) / 2, w = r.width * s, hh = (bot - top) * s;
-    return { p, s, x0: cx - w / 2, y0: cy - hh / 2, x1: cx + w / 2, y1: cy + hh / 2, ex: cx * (1 - s) + s * (L - r.left), ey: cy * (1 - s) + s * cd.dy };
-  },
-  /* 画一帧：g 为详解卡片几何，q 为展开进度（0 = 卡片，1 = 整页） */
-  cardPaint(c, g0, q = 0) {
-    const cd = c.cd, W = innerWidth, H = innerHeight, R = c.cb.R, k = 1 - q, l = (a, b) => a + (b - a) * q;
-    const x0 = l(g0.x0, 0), y0 = l(g0.y0, 0), x1 = l(g0.x1, W), y1 = l(g0.y1, H), rad = R * g0.s * k, s = l(g0.s, 1);
-    c.w.style.clipPath = `inset(${y0.toFixed(1)}px ${Math.max(0, W - x1).toFixed(1)}px ${(H - y1).toFixed(1)}px ${Math.max(0, x0).toFixed(1)}px round ${rad.toFixed(1)}px)`;
-    cd.body.style.transform = `matrix(${s.toFixed(4)},0,0,${s.toFixed(4)},${(g0.ex * k).toFixed(1)},${(g0.ey * k).toFixed(1)})`;
-    if (q) c.w.style.backgroundColor = `color-mix(in srgb, ${cd.bg} ${(k * 100).toFixed(1)}%, ${cd.pageBg})`;
-    cd.bar.style.opacity = Math.max(0, (q - .35) / .65).toFixed(3);
-    Object.assign(cd.fr.style, { transform: `translate3d(${x0.toFixed(1)}px,${y0.toFixed(1)}px,0)`, width: (x1 - x0).toFixed(1) + 'px', height: (y1 - y0).toFixed(1) + 'px', borderRadius: rad.toFixed(1) + 'px', opacity: (k * Math.min(1, g0.p * 3)).toFixed(3) });
-    // 原卡片：跟手左移、后退变小、变淡；展开时继续淡出
-    const po = Math.max(0, (1 - .45 * g0.p) * (1 - Math.min(1, q / .45))), ps = 1 - .07 * g0.p - .04 * q;
-    cd.g.style.transform = `translate3d(${cd.d.toFixed(1)}px,0,0) scale(${ps.toFixed(4)})`; cd.g.style.opacity = po.toFixed(3);
-    // 背景：模糊 + 压暗随进度加深
-    c.sc.style.opacity = l(.85 * g0.p, 1).toFixed(3);
-  },
-  /* d：手指相对按下点的横向位移（≤0），拖过头有阻尼 */
+  /* d：手指相对按下点的横向位移（≤0），拖过整张卡片后有阻尼 */
   cardAt(c, d) {
-    const span = c.cb.r.width + c.cd.gap; if (d < -span) d = -span - (-span - d) * .18;
-    c.cd.d = d; Detail.cardPaint(c, Detail.cardGeo(c, d));
+    const cd = c.cd, span = cd.span; if (d < -span) d = -span - (-span - d) * .18;
+    cd.d = d; const x = `translate3d(${(span + d).toFixed(1)}px,0,0)`;
+    c.w.style.transform = x; cd.fr.style.transform = x;
+    cd.post.style.transform = `translate3d(${d.toFixed(1)}px,0,0)`;
+    c.sc.style.opacity = (.75 * Math.min(1, -d / span)).toFixed(3);
   },
   /* 松手：按落点（位置 + 速度 × 0.2 秒）决定展开成整页，还是两张卡片弹回原位；都用弹簧接着手指速度 */
   cardRelease(c, v) {
-    const cd = c.cd, span = c.cb.r.width + cd.gap;
-    if (cd.d + v * 200 < -span / 2) return Detail.cardOpen(c, v);
+    const cd = c.cd;
+    if (cd.d + v * 200 < -cd.span / 2) return Detail.cardOpen(c, v);
     c.raf = Detail.spring(cd.d, 0, v, x => Detail.cardAt(c, x), () => { Detail.cardReset(c); Detail.cur?.(true); }, id => c.raf = id);
   },
+  /* 展开：裁切框从卡片长成全屏、内容从卡片比例放大到原尺寸、底色从卡片色过渡到页面色；进度 q 用弹簧推进 */
   cardOpen(c, v = 0) {
-    const cd = c.cd, g0 = Detail.cardGeo(c, cd.d), span = c.cb.r.width + cd.gap;
+    const cd = c.cd, W = innerWidth, H = innerHeight, { r, top, bot, R } = c.cb, x0 = cd.span + cd.d, sc0 = +c.sc.style.opacity || 0;
     Motion.haptic();
-    // 展开进度 0→1 也用弹簧：手指甩得越快，起步越快
-    const v0 = Math.min(.012, Math.max(0, -v) / (span * 1.6));
+    c.w.style.zIndex = ''; c.sc.style.zIndex = ''; cd.fr.style.zIndex = '';
+    const paint = q => {
+      const k = 1 - q, f = n => (n * k).toFixed(1), x = `translate3d(${f(x0)}px,0,0)`;
+      c.w.style.transform = x; cd.fr.style.transform = x; cd.fr.style.opacity = Math.max(0, 1 - q * 4).toFixed(3);
+      c.w.style.clipPath = `inset(${f(top)}px ${f(W - r.right)}px ${f(H - bot)}px ${f(r.left)}px round ${f(R)}px)`;
+      cd.body.style.transform = `translate(${f(r.left)}px,${f(cd.ty)}px) scale(${(cd.s + (1 - cd.s) * q).toFixed(4)})`;
+      c.w.style.backgroundColor = `color-mix(in srgb, ${cd.bg} ${(k * 100).toFixed(1)}%, ${cd.pageBg})`;
+      c.sc.style.opacity = (sc0 + (1 - sc0) * q).toFixed(3); cd.bar.style.opacity = Math.max(0, (q - .4) / .6).toFixed(3);
+    };
+    // 手指甩得越快，展开起步越快
+    const v0 = Math.min(.012, Math.max(0, -v) / (cd.span * 1.6));
     c.endMorph = () => { c.endMorph = null; c.stop(); Detail.cardReset(c); c.set(0); };
-    c.raf = Detail.spring(0, 1, v0, q => Detail.cardPaint(c, g0, Math.min(1, q)), () => { c.endMorph?.(); $('.dtl-sc', c.w).focus?.({ preventScroll: true }); }, id => c.raf = id);
+    c.raf = Detail.spring(0, 1, v0, q => paint(Math.min(1, q)), () => { c.endMorph?.(); $('.dtl-sc', c.w).focus?.({ preventScroll: true }); }, id => c.raf = id, .002);
   },
   cardReset(c) {
     const cd = c.cd; if (!cd) return; c.cd = null;
-    cd.g.remove(); cd.fr.remove(); cd.post.style.visibility = '';
-    Object.assign(c.w.style, { clipPath: '', backgroundColor: '' }); Object.assign(cd.body.style, { transform: '', transformOrigin: '' }); cd.bar.style.opacity = '';
-    c.sc.style.opacity = '';
+    cd.fr.remove(); Object.assign(cd.post.style, { transform: '', transition: '', willChange: '' });
+    Object.assign(c.w.style, { clipPath: '', backgroundColor: '', zIndex: '' }); Object.assign(cd.body.style, { transform: '', transformOrigin: '' }); cd.bar.style.opacity = '';
+    Object.assign(c.sc.style, { opacity: '', zIndex: '' });
   },
   grow(c) {
     if (!Motion.ok()) return false; const b = Detail.cardBox(c); if (!b) return false;

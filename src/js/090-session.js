@@ -58,9 +58,9 @@ function makePost(it) {
   Feed.posts.set(pk, p);
   const el = h(`<article class="post" data-pk="${pk}"></article>`); el.innerHTML = postHTML(p); watchPost(el); return Motion.reveal(el);
 }
-/* 记下卡片进入屏幕中部的时刻，作为作答用时的起点 */
+/* 记下卡片进入屏幕中部的时刻，作为作答用时的起点；顺便趁空闲提前渲染它的详解 */
 function watchPost(el) {
-  Feed.vis ||= new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; const q = Feed.posts.get(e.target.dataset.pk); if (q && !q.t0) q.t0 = Date.now(); Feed.vis.unobserve(e.target); }), { rootMargin: '-35% 0px -35% 0px' });
+  Feed.vis ||= new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; const q = Feed.posts.get(e.target.dataset.pk); if (q && !q.t0) q.t0 = Date.now(); Feed.vis.unobserve(e.target); Detail.warm(e.target); }), { rootMargin: '-35% 0px -35% 0px' });
   Feed.vis.observe(el);
 }
 const rerender = (p, fx, arg) => { const el = $(`[data-pk="${p.pk}"]`); if (!el) return; el.innerHTML = postHTML(p); if (fx) postFx(el, p, fx, arg); };
