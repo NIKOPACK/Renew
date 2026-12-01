@@ -1164,6 +1164,21 @@ await run('卡片展开成详解页', async () => {
   await ctx.close();
 });
 
+await run('页面转场：标签栏不跳、悬浮按钮随页面滑入、首屏卡片随页面进场', async () => {
+  const { page, ctx, errors } = await newPage();
+  await page.click('.tabbar [data-tab="library"]'); await page.waitForTimeout(700);
+  await page.evaluate(() => $('[data-course]').click()); await page.waitForTimeout(120);
+  const mid = await page.evaluate(() => { const t = $('.tabbar').getBoundingClientRect(), b = $('.fbar [data-back]')?.getBoundingClientRect(), v = $('#view').getBoundingClientRect(); return { docW: document.documentElement.scrollWidth, W: innerWidth, tb: t.bottom, H: innerHeight, back: b ? b.left - v.left : null }; });
+  check(mid.docW === mid.W && Math.abs(mid.tb - mid.H) < 1, `推入页面时文档不被撑宽，标签栏留在原位（文档宽 ${mid.docW}）`);
+  check(mid.back !== null && mid.back < 40, '推入页面时返回按钮跟着页面一起滑入');
+  await page.waitForTimeout(600);
+  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(700);
+  await page.click('#start'); await page.waitForTimeout(120);
+  check(await page.evaluate(() => { const p = $('#feed .post'); return !!p && +getComputedStyle(p).opacity > .9; }), '进入学习时首屏卡片随页面一起进场，不是转场结束后才浮现');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('图标动效', async () => {
   const { page, ctx, errors } = await newPage();
   const iconAnims = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.target?.dataset?.icon).map(a => a.effect.target.dataset.icon));

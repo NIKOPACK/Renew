@@ -80,6 +80,11 @@
 
 *{box-sizing:border-box}
 html{height:100%}
+/* 页面转场时新页面放在屏幕右侧外（translateX(100%)），会把文档撑宽；手机上布局视口随之变大，
+   标签栏、悬浮按钮等 fixed 元素在动画期间被挤出屏幕，结束时又跳回来。根元素裁掉横向溢出即可。
+   用 clip 而不是 hidden：不会让 body 变成滚动容器，window 的滚动和 sticky 都不受影响 */
+html{overflow-x:hidden}
+@supports (overflow:clip){html,body{overflow-x:clip}}
 body{min-height:100%;box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:16px;line-height:1.45;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased;padding-bottom:calc(var(--tabh) + env(safe-area-inset-bottom,0px))}
 body.immersive{padding-bottom:env(safe-area-inset-bottom,0px)}

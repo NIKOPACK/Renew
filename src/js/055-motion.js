@@ -63,6 +63,8 @@ function navPlay(type, g) {
     return;
   }
   if (!g) return;
+  // 首屏里的卡片直接显示，跟着页面一起进场；否则页面滑进来时是空的，等转场结束才一张张浮现
+  $$('.rv:not(.in)', v).forEach(e => { if (e.getBoundingClientRect().top < innerHeight) { Motion.io?.unobserve(e); e.style.transition = 'none'; e.classList.add('in'); requestAnimationFrame(() => e.style.transition = ''); } });
   const fixed = [...v.children].filter(e => getComputedStyle(e).position === 'fixed');
   fixed.forEach(e => { e.dataset.navfix = 1; document.body.append(e); });
   const dx = Motion.dragX; Motion.dragX = 0;
@@ -77,9 +79,14 @@ function navPlay(type, g) {
   }
   g.style.zIndex = gTop ? 6 : 4; v.classList.add('nav-anim'); v.style.zIndex = 5;
   if (type !== 'tab' && type !== 'fade') g.classList.add('shadow');
-  const ga = g.animate(gk, { duration: type === 'tab' || type === 'fade' ? 160 : dur, easing: ease, fill: 'forwards' });
-  const va = v.animate(vk, { duration: dur, easing: ease });
-  fixed.forEach(e => Motion.anim(e, [{ opacity: 0, transform: type === 'up' ? 'translateY(40px)' : 'none' }, { opacity: 1, transform: 'none' }], { duration: dur, delay: type === 'up' ? 120 : 0, easing: E, fill: 'backwards' }));
+  // 切标签 / 原地替换：旧页快速淡出，新页稍晚淡入，两页几乎不重叠（同时半透明叠在一起，文字会糊成一片）
+  const soft = type === 'tab' || type === 'fade';
+  const ga = g.animate(gk, { duration: soft ? 110 : dur, easing: soft ? 'linear' : ease, fill: 'forwards' });
+  const va = v.animate(vk, soft ? { duration: 220, delay: 70, easing: ease, fill: 'backwards' } : { duration: dur, easing: ease });
+  // 新页面的悬浮按钮（fixed，不在 #view 的动画里）跟页面同一条轨迹一起进场；百分比换成像素，因为它们自身不一定是整屏宽高
+  const px = k => k.map(f => ({ ...f, transform: f.transform?.replace(/translate([XY])\((-?[\d.]+)%\)/g, (_, a, n) => `translate${a}(${(n / 100 * (a === 'X' ? innerWidth : innerHeight)).toFixed(1)}px)`) }));
+  const fk = soft ? [{ opacity: 0 }, { opacity: 1 }] : px(vk);
+  fixed.forEach(e => Motion.anim(e, fk, { duration: soft ? 220 : dur, delay: soft ? 70 : 0, easing: ease, fill: 'backwards' }));
   const done = () => {
     if (Motion.ghost === g) { g.remove(); Motion.ghost = null; } else g.remove();
     if (seq !== Motion.seq) { fixed.forEach(e => e.remove()); return; }
