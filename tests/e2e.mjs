@@ -142,7 +142,10 @@ await run('学习主流程', async () => {
     check(await page.locator('.dtl, .dtl-scrim').count() === 0, '停住后松手（未过半）两张卡片弹回');
     check(await page.evaluate(() => ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.transform || e.style.opacity || e.style.visibility) && !document.querySelector('.dtl-card-ghost,.dtl-frame') && [...$('#view').children, $('.tabbar')].every(e => !e.style.transform)), '弹回后卡片和页面复位');
     await drag(W * .75); await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(90);
-    check(await page.evaluate(() => /^inset\(/.test($('.dtl').style.clipPath) && !!Detail.c.cd), '松手后详解卡片逐帧展开（不会一下跳成整页）');
+    const rel = await page.evaluate(() => ({ cd: !!Detail.c.cd, clip: $('.dtl').style.clipPath, top: Detail.c.cb?.top, x: parseFloat(($('.dtl').style.transform.match(/translate3d\((-?[\d.]+)px/) || [])[1]) }));
+    check(rel.cd && /^inset\(/.test(rel.clip) && Math.abs(parseFloat(rel.clip.slice(6)) - rel.top) < .5 && rel.x > 0, '松手后详解卡片先保持卡片大小平移到位（不会一下跳成整页）');
+    await page.waitForTimeout(260);
+    check(await page.evaluate(() => /^inset\(/.test($('.dtl').style.clipPath) && parseFloat($('.dtl').style.clipPath.slice(6)) < Detail.c.cb.top - 1 && Math.abs(parseFloat(($('.dtl').style.transform.match(/translate3d\((-?[\d.]+)px/) || [])[1])) < 7), '平移到位后再从原位扩大成整页');
     await page.waitForTimeout(700);
     check(await page.evaluate(() => !!$('.dtl') && getComputedStyle($('.dtl')).clipPath === 'none' && Detail.c.x === 0 && !Detail.c.cd), '拖过一半松手：展开成整页');
     await page.keyboard.press('Escape'); await page.waitForTimeout(700);

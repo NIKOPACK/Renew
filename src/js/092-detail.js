@@ -176,23 +176,29 @@ const Detail = {
     if (cd.d + v * 200 < -cd.span / 2) return Detail.cardOpen(c, v);
     c.raf = Detail.spring(cd.d, 0, v, x => Detail.cardAt(c, x), () => { Detail.cardReset(c); Detail.cur?.(true); }, id => c.raf = id);
   },
-  /* 展开：裁切框从卡片长成全屏、内容从卡片比例放大到原尺寸、底色从卡片色过渡到页面色；进度 q 用弹簧推进 */
+  /* 松手后分两步：① 详解卡片接着手指的速度平移到原卡片的位置（原卡片同步移出）；② 在原位从卡片长成整页
+     （裁切框长成全屏、内容从卡片比例放大到原尺寸、底色从卡片色过渡到页面色）。两步都用弹簧，第一步快到位时直接接上第二步，中间不停顿 */
   cardOpen(c, v = 0) {
-    const cd = c.cd, W = innerWidth, H = innerHeight, { r, top, bot, R } = c.cb, x0 = cd.span + cd.d, sc0 = +c.sc.style.opacity || 0;
-    Motion.haptic();
+    const cd = c.cd; Motion.haptic();
+    c.endMorph = () => { c.endMorph = null; c.stop(); Detail.cardReset(c); c.set(0); };
+    // 最后几像素不等它慢慢停稳：留在当前位置直接开始长大，剩下的平移并进长大的过程里（不会有一帧突然吸附）
+    let lx = cd.d;
+    c.raf = Detail.spring(cd.d, -cd.span, Math.min(0, v), x => { if (x !== -cd.span) lx = x; Detail.cardAt(c, lx); }, () => Detail.cardGrow(c), id => c.raf = id, 6);
+  },
+  cardGrow(c) {
+    const cd = c.cd; if (!cd || !c.endMorph) return;
+    const W = innerWidth, H = innerHeight, { r, top, bot, R } = c.cb, x0 = cd.span + cd.d, d0 = cd.d, sc0 = +c.sc.style.opacity || 0;
     c.w.style.zIndex = ''; c.sc.style.zIndex = ''; cd.fr.style.zIndex = '';
     const paint = q => {
       const k = 1 - q, f = n => (n * k).toFixed(1), x = `translate3d(${f(x0)}px,0,0)`;
       c.w.style.transform = x; cd.fr.style.transform = x; cd.fr.style.opacity = Math.max(0, 1 - q * 4).toFixed(3);
+      cd.post.style.transform = `translate3d(${(d0 - x0 * q).toFixed(1)}px,0,0)`;
       c.w.style.clipPath = `inset(${f(top)}px ${f(W - r.right)}px ${f(H - bot)}px ${f(r.left)}px round ${f(R)}px)`;
       cd.body.style.transform = `translate(${f(r.left)}px,${f(cd.ty)}px) scale(${(cd.s + (1 - cd.s) * q).toFixed(4)})`;
       c.w.style.backgroundColor = `color-mix(in srgb, ${cd.bg} ${(k * 100).toFixed(1)}%, ${cd.pageBg})`;
       c.sc.style.opacity = (sc0 + (1 - sc0) * q).toFixed(3); cd.bar.style.opacity = Math.max(0, (q - .4) / .6).toFixed(3);
     };
-    // 手指甩得越快，展开起步越快
-    const v0 = Math.min(.012, Math.max(0, -v) / (cd.span * 1.6));
-    c.endMorph = () => { c.endMorph = null; c.stop(); Detail.cardReset(c); c.set(0); };
-    c.raf = Detail.spring(0, 1, v0, q => paint(Math.min(1, q)), () => { c.endMorph?.(); $('.dtl-sc', c.w).focus?.({ preventScroll: true }); }, id => c.raf = id, .002);
+    c.raf = Detail.spring(0, 1, 0, q => paint(Math.min(1, q)), () => { c.endMorph?.(); $('.dtl-sc', c.w).focus?.({ preventScroll: true }); }, id => c.raf = id, .002);
   },
   cardReset(c) {
     const cd = c.cd; if (!cd) return; c.cd = null;
