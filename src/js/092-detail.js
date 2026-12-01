@@ -35,12 +35,15 @@ const Detail = {
     c.set(innerWidth);
     let done = false;
     // 点按返回 / Esc 关闭时带一点初速度，起步就快、末尾缓停（手势关闭传入手指速度）
-    const close = (instant, v0 = innerWidth * .006) => {
+    // 从卡片打开的，点返回 / Esc / 安卓返回键时缩回那张卡片；手势关闭（传入速度）仍向右滑出
+    const close = (instant, v0) => {
       if (done) return; done = true; Detail.cur = null; removeEventListener('keydown', key);
       if (typeof Speech !== 'undefined' && Speech.cur?.startsWith('detail:')) Speech.stop(true);
-      const fin = () => { c.stop(); w.remove(); sc.remove(); L.forEach(e => { e.style.transform = ''; e.style.willChange = ''; }); if (!$('.dtl')) document.body.classList.remove('dtl-on'); };
+      const fin = () => { c.stop(); c.endMorph?.(); w.remove(); sc.remove(); L.forEach(e => { e.style.transform = ''; e.style.willChange = ''; }); if (!$('.dtl')) document.body.classList.remove('dtl-on'); };
       if (instant) return fin();
-      c.to(innerWidth, v0, fin);
+      if (c.endMorph) { c.endMorph(); c.set(0); } // 还在展开就要关：先落到打开状态再收回
+      if (v0 === undefined && Detail.shrink(c, w, sc, L, fin)) return;
+      c.to(innerWidth, v0 ?? innerWidth * .006, fin);
     };
     const key = e => { if (e.key === 'Escape' && !VizView.cur && !$('.sheet-wrap')) { e.preventDefault(); close(); } };
     addEventListener('keydown', key);
@@ -72,7 +75,61 @@ const Detail = {
     if (proj < innerWidth / 2) { Motion.haptic(); c.to(0, v); $('.dtl-sc', Detail.el)?.focus?.({ preventScroll: true }); }
     else close(false, v);
   },
-  open(p, k) { const c = Detail.mount(p, k); Motion.haptic(); c.to(0, -innerWidth * .006); $('.dtl-sc', Detail.el).focus?.({ preventScroll: true }); },
+  /* 点「详解」：从卡片展开成整页（卡片外框长成全屏、圆角变直角，卡片内容淡出、详解内容淡入）；卡片不在屏幕上时改为从右侧推入 */
+  open(p, k, card) {
+    const c = Detail.mount(p, k); Motion.haptic();
+    c.card = card && card.isConnected ? card : null; c.pk = card?.dataset.pk;
+    if (!Detail.grow(c)) c.to(0, -innerWidth * .006);
+    $('.dtl-sc', Detail.el).focus?.({ preventScroll: true });
+  },
+  /* 卡片在屏幕上的可见部分（用于展开的起点和收回的终点） */
+  cardBox(c) {
+    let el = c.card?.isConnected ? c.card : c.pk ? $(`#feed [data-pk="${CSS.escape(c.pk)}"]`) : null; if (!el) return null;
+    const r = el.getBoundingClientRect(), H = innerHeight; if (!r.width || r.bottom < 40 || r.top > H - 40) return null;
+    c.card = el; return { el, r, top: Math.max(0, r.top), bot: Math.min(H, r.bottom), R: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 20 };
+  },
+  /* 卡片外框 → 全屏的共享过渡；from=true 为展开，false 为收回 */
+  morph(c, w, sc, b, open, done) {
+    // 外框与位移用两头缓的曲线；透明度按时间线性交叉淡化，保证卡片内容和详解内容都看得见
+    const W = innerWidth, H = innerHeight, E = 'cubic-bezier(.3,0,.15,1)', D = open ? 440 : 380;
+    const box = `inset(${b.top}px ${W - b.r.right}px ${H - b.bot}px ${b.r.left}px round ${b.R}px)`, full = 'inset(0px 0px 0px 0px round 0px)';
+    const cardBg = getComputedStyle(b.el).backgroundColor, pageBg = getComputedStyle(document.body).backgroundColor;
+    // 卡片的快照放进详解页里，跟着外框一起长大并淡出（收回时反过来淡入）
+    const g = b.el.cloneNode(true); g.removeAttribute('data-pk'); g.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+    g.className += ' dtl-ghost'; g.setAttribute('aria-hidden', 'true');
+    g.style.cssText = `position:absolute;left:${b.r.left}px;top:${b.r.top}px;width:${b.r.width}px;height:${b.r.height}px;margin:0;transform-origin:0 0;pointer-events:none;box-shadow:none;border-radius:0`;
+    w.append(g); b.el.style.visibility = 'hidden'; w.style.transform = 'none';
+    // 快照以左上角为原点放大到全屏宽，卡片可见部分的顶边对齐屏幕顶边
+    const s = W / b.r.width, gIn = 'none', gOut = `translate(${-b.r.left}px,${-b.r.top - (b.top - b.r.top) * s}px) scale(${s})`;
+    const inner = [$('.dtl-sc', w), $('.dtl-bar', w)], dy = Math.min(80, Math.max(24, b.top * .25));
+    const kf = (a, z) => open ? [a, z] : [z, a], o = { duration: D, easing: E, fill: 'both' }, lin = { duration: D, easing: 'linear', fill: 'both' };
+    const anims = [
+      w.animate(kf({ clipPath: box, backgroundColor: cardBg }, { clipPath: full, backgroundColor: pageBg }), o),
+      g.animate(kf({ transform: gIn }, { transform: gOut }), o),
+      // 交叉淡化只重叠一小段，避免两层文字叠在一起
+      g.animate(open ? [{ opacity: 1 }, { opacity: 0, offset: .3 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 0, offset: .55 }, { opacity: 1, offset: .85 }, { opacity: 1 }], lin),
+      sc.animate(kf({ opacity: 0 }, { opacity: 1 }), o),
+      ...inner.flatMap(e => [
+        e.animate(kf({ transform: `translateY(${dy}px)` }, { transform: 'none' }), o),
+        e.animate(open ? [{ opacity: 0 }, { opacity: 0, offset: .26 }, { opacity: 1, offset: .75 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0, offset: .32 }, { opacity: 0 }], lin)
+      ])
+    ];
+    // 结束（或中途被打断）时清理：去掉快照、恢复卡片、撤掉动画
+    c.endMorph = () => { c.endMorph = null; g.remove(); b.el.style.visibility = ''; anims.forEach(a => a.cancel()); w.style.transform = ''; };
+    anims[0].onfinish = () => { if (!c.endMorph) return; c.endMorph(); done?.(); };
+    return true;
+  },
+  grow(c) {
+    if (!Motion.ok()) return false; const b = Detail.cardBox(c); if (!b) return false;
+    const w = Detail.el, sc = w.previousElementSibling; c.stop();
+    return Detail.morph(c, w, sc, b, true, () => { c.set(0); }); // 展开后进入与推入相同的「已打开」状态，右滑关闭照常跟手
+  },
+  shrink(c, w, sc, L, fin) {
+    if (!Motion.ok() || !c.card || c.x > 1) return false;
+    L.forEach(e => e.style.transform = ''); // 下层页面先复位，才能量到卡片的真实位置
+    const b = Detail.cardBox(c); if (!b) { c.set(0); return false; }
+    sc.style.opacity = ''; return Detail.morph(c, w, sc, b, false, fin);
+  },
   /* 详解页内向右滑关闭：从任何位置起手都行，横向可滚动的表格、公式、代码除外；动画中途也能接住 */
   swipeBack(w, c, close) {
     let sx = 0, sy = 0, st = null, bx = 0, tr = null;
@@ -82,7 +139,7 @@ const Detail = {
     }, { passive: true });
     w.addEventListener('touchmove', e => {
       if (!st) return; const t = e.touches[0], ddx = t.clientX - sx, ddy = t.clientY - sy;
-      if (st === 'maybe') { if (Math.abs(ddy) > 10 && Math.abs(ddy) > Math.abs(ddx)) { st = null; return; } if (ddx < 10 || Math.abs(ddx) < Math.abs(ddy) * 1.3) return; st = 'drag'; c.stop(); bx = c.x; tr = Detail.tracker(); }
+      if (st === 'maybe') { if (Math.abs(ddy) > 10 && Math.abs(ddy) > Math.abs(ddx)) { st = null; return; } if (ddx < 10 || Math.abs(ddx) < Math.abs(ddy) * 1.3) return; st = 'drag'; c.stop(); if (c.endMorph) { c.endMorph(); c.set(0); } bx = c.x; tr = Detail.tracker(); }
       const x = Math.max(0, bx + t.clientX - sx); c.set(x); tr.add(x); if (e.cancelable) e.preventDefault();
     }, { passive: false });
     const end = () => { if (st !== 'drag') { st = null; return; } st = null; Detail.release(c, tr.v(), close); };

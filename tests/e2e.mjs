@@ -777,6 +777,24 @@ await run('分段控件拖动与设置页', async () => {
   await ctx.close();
 });
 
+await run('卡片展开成详解页', async () => {
+  const { page, ctx, errors } = await newPage();
+  const row = page.locator('.post [data-act="detail"]').first(); await row.scrollIntoViewIfNeeded(); await page.waitForTimeout(400);
+  await row.click(); await page.waitForTimeout(40);
+  const mid = await page.evaluate(() => ({ clip: getComputedStyle($('.dtl')).clipPath, ghost: document.querySelectorAll('.dtl .dtl-ghost').length, hidden: [...document.querySelectorAll('#feed [data-pk]')].filter(e => e.style.visibility === 'hidden').length }));
+  check(/^inset\(/.test(mid.clip) && /round/.test(mid.clip) && mid.ghost === 1 && mid.hidden === 1, '点「详解」：页面从卡片外框展开（带圆角裁切和卡片快照）');
+  await page.waitForTimeout(600);
+  check(await page.evaluate(() => getComputedStyle($('.dtl')).clipPath === 'none' && !document.querySelector('.dtl-ghost') && Detail.c.x === 0), '展开结束后是完整的详解页');
+  await page.click('.dtl [data-d="back"]'); await page.waitForTimeout(40);
+  check(await page.evaluate(() => /^inset\(/.test(getComputedStyle($('.dtl')).clipPath)), '点返回：缩回卡片');
+  await page.waitForTimeout(600);
+  check(await page.evaluate(() => !document.querySelector('.dtl,.dtl-scrim,.dtl-ghost') && ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.visibility) && [...$('#view').children, $('.tabbar')].every(e => !e.style.transform)), '收回后卡片恢复显示，没有残留');
+  await row.click(); await page.waitForTimeout(100); await page.keyboard.press('Escape'); await page.waitForTimeout(700);
+  check(await page.evaluate(() => !document.querySelector('.dtl,.dtl-ghost') && ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.visibility)), '展开中途点返回也能正常收回');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('图标动效', async () => {
   const { page, ctx, errors } = await newPage();
   const iconAnims = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.target?.dataset?.icon).map(a => a.effect.target.dataset.icon));
