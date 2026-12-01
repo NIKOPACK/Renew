@@ -125,15 +125,20 @@ await run('学习主流程', async () => {
   await swipe(W * .85, W * .2, pr.y + pr.height / 2); check(await page.locator('.dtl').count() === 1, '卡片向左滑打开详解页');
   await page.keyboard.press('Escape'); await page.waitForTimeout(600); check(await page.locator('.dtl').count() === 0, 'Esc 关闭详解页');
   await swipe(W * .6, W * .45, pr.y + pr.height / 2); check(await page.locator('.dtl').count() === 0, '轻微左滑不打开');
-  // 跟手：滑到一半时详解页贴着手指，下面的页面整体向左错开、压暗；停住再松手按静止处理（回弹关闭），结束后不留位移
+  // 卡片式跟手：拖动时原卡片跟手左移，详解以卡片形态（圆角外框）从右侧跟进；停住再松手（未过半）两张卡片弹回；拖过半松手展开成整页
   {
     const y = pr.y + pr.height / 2, td = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-    await td('touchStart', W * .85); for (let i = 1; i <= 10; i++) { await td('touchMove', W * .85 - W * .4 * i / 10); await page.waitForTimeout(16); }
-    const mid = await page.evaluate(() => ({ x: Detail.c?.x, under: $('#view').firstElementChild.style.transform, scrim: +$('.dtl-scrim')?.style.opacity }));
-    check(Math.abs(mid.x - W * .6) < 2 && /translate3d\(-/.test(mid.under) && mid.scrim > .3, `滑动中详解页跟手（x=${Math.round(mid.x)}），下层页面错开并压暗`);
-    await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(600);
-    check(await page.locator('.dtl, .dtl-scrim').count() === 0, '停住后松手（未过半）回弹关闭');
-    check(await page.evaluate(() => [...$('#view').children, $('.tabbar')].every(e => !e.style.transform)), '关闭后下层页面复位');
+    const drag = async dist => { await td('touchStart', W * .88); for (let i = 1; i <= 12; i++) { await td('touchMove', W * .88 - dist * i / 12); await page.waitForTimeout(16); } };
+    await drag(W * .35);
+    const mid = await page.evaluate(() => { const post = [...document.querySelectorAll('#feed [data-pk]')].find(e => e.style.transform); return { cd: !!Detail.c?.cd, clip: getComputedStyle($('.dtl')).clipPath, post: post?.style.transform || '' }; });
+    check(mid.cd && /^inset\(.*round/.test(mid.clip) && /translate3d\(-/.test(mid.post), '左滑时原卡片跟手左移，详解以卡片形态从右侧跟进');
+    await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(700);
+    check(await page.locator('.dtl, .dtl-scrim').count() === 0, '停住后松手（未过半）两张卡片弹回');
+    check(await page.evaluate(() => ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.transform || e.style.opacity) && [...$('#view').children, $('.tabbar')].every(e => !e.style.transform)), '弹回后卡片和页面复位');
+    await drag(W * .75); await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(700);
+    check(await page.evaluate(() => !!$('.dtl') && getComputedStyle($('.dtl')).clipPath === 'none' && Detail.c.x === 0 && !Detail.c.cd), '拖过一半松手：展开成整页');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(700);
+    check(await page.evaluate(() => !$('.dtl') && ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.visibility || e.style.transform)), '返回后缩回卡片，没有残留');
   }
   for (let i = 0; i < 8; i++) { const b = page.locator('.post .rate[data-g="3"]:not(.on)').first(); if (!(await b.count())) break; await b.scrollIntoViewIfNeeded(); await b.click(); await page.waitForTimeout(200); }
   const n = await page.evaluate(() => todayStats().n); check(n > 0, `评分后计入今日新学（${n}）`);
