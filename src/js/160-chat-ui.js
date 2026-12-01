@@ -1,12 +1,12 @@
 /* ============ AI 对话界面（v7：全屏，参考 ChatGPT / Claude App） ============ */
 function msgHTML(m, i, last) {
-  if (m.role === 'user') return userBubble({ content: m.text, att: m.att });
+  if (m.role === 'user') return userBubble({ content: m.text, att: m.att }) + askChip(m, i);
   const tools = (m.parts || []).filter(p => p.type === 'tool'), perms = (m.parts || []).filter(p => p.type === 'perm'), running = tools.find(p => p.st === 'run');
   const tg = tools.length ? `<details class="tg" ${running ? 'open' : ''}><summary>${running ? '<span class="spin"></span>' : ico('check')}<span class="grow">${running ? esc(running.label) : `已查看 ${tools.length} 项`}</span>${ico('down', 'chev')}</summary><div class="tgl">${tools.map(p => `<div class="tl ${p.st}"><span class="d"></span><span class="grow">${esc(p.label)}${p.res ? `<span class="res"> · ${esc(p.res)}</span>` : ''}</span></div>`).join('')}</div></details>` : '';
   const pm = perms.map(p => `<div class="perm ${p.st}"><div class="pt">${p.st === 'allowed' ? ico('check') : p.st === 'pending' ? ico('alert') : ico('x')}${esc(p.label)}</div><div class="pd">${esc(p.detail)}</div>${p.st === 'pending' ? `<div class="pa"><button class="btn sm" data-deny="${p.id}">拒绝</button><button class="btn sm pri" data-allow="${p.id}">允许</button></div>` : `<div class="ps">${p.st === 'allowed' ? '已执行' + (p.res ? ' · ' + esc(p.res) : '') : p.st === 'expired' ? '已过期' : '已拒绝'}</div>`}</div>`).join('');
   const waiting = m.streaming && !m.text && !perms.some(p => p.st === 'pending');
   const text = m.text ? `<div class="md">${md(m.text)}</div>${m.streaming ? '<span class="caret"></span>' : ''}` : waiting ? `<div class="typing"><i></i><i></i><i></i></div>` : '';
-  const btns = m.buttons?.length ? `<div class="amb">${m.buttons.map((b, k) => `<button class="chip" data-mb="${i}:${k}">${ico(b.type === 'open_section' ? 'play' : b.type === 'generate' ? 'wand' : b.type === 'wrong_book' ? 'alert' : 'review')}${esc(b.label || { open_section: '打开小节', start_review: '开始复习', wrong_book: '错题本', generate: '生成内容' }[b.type])}</button>`).join('')}</div>` : '';
+  const btns = m.buttons?.length ? `<div class="amb">${m.buttons.map((b, k) => `<button class="chip" data-mb="${i}:${k}">${ico(b.type === 'open_section' ? 'play' : b.type === 'generate' ? 'wand' : b.type === 'wrong_book' ? 'alert' : b.type === 'practice' ? 'aim' : b.type === 'insight' ? 'insight' : 'review')}${esc(b.label || { open_section: '打开小节', start_review: '开始复习', wrong_book: '错题本', generate: '生成内容', practice: '专项练习', insight: '学情' }[b.type])}</button>`).join('')}</div>` : '';
   const hasCard = !m.streaming && m.text && /^::\s*(kp|choice|multi|tf|qa|cloze|think|note)\b/m.test(m.text);
   const foot = !m.streaming && m.text ? `<div class="amf"><button data-copy="${i}" aria-label="复制">${ico('file')}</button>${hasCard ? `<button data-tocard="${i}" aria-label="存为卡片">${ico('layers')}</button>` : ''}${last ? `<button data-regen aria-label="重新生成">${ico('sync')}</button>` : ''}</div>` : '';
   return `<div class="am">${tg}${pm}${text}${btns}${foot}</div>`;
@@ -57,10 +57,11 @@ function drawMsgs(toBottom) {
   $$('[data-allow]', box).forEach(b => b.onclick = () => Chat.resolvers.get(b.dataset.allow)?.(true));
   $$('[data-deny]', box).forEach(b => b.onclick = () => Chat.resolvers.get(b.dataset.deny)?.(false));
   $$('[data-copy]', box).forEach(b => b.onclick = () => copyText(c.msgs[+b.dataset.copy].text, '已复制'));
+  $$('[data-askrec]', box).forEach(b => b.onclick = () => askMenu(b.dataset.askrec, () => drawMsgs()));
   $$('[data-tocard]', box).forEach(b => b.onclick = () => { const txt = c.msgs[+b.dataset.tocard].text; pickSection('存到哪一节？', sid => { const s = sheet('存为卡片 · ' + SECS.get(sid).title, `<div id="cc-out"></div>`); showGenerated($('#cc-out', s.body), parseDSL(txt, sid, 'a'), SECS.get(sid), false, s); }); });
-  $('[data-regen]', box)?.addEventListener('click', () => { const lastU = [...c.msgs].reverse().find(m => m.role === 'user'); if (!lastU || Chat.busy) return; c.msgs.splice(c.msgs.lastIndexOf(lastU)); aiSend(lastU.text, lastU._att || []); });
+  $('[data-regen]', box)?.addEventListener('click', () => { const lastU = [...c.msgs].reverse().find(m => m.role === 'user'); if (!lastU || Chat.busy) return; if (lastU.att?.length && !lastU._att) return toast('原来的附件没有保存在本机，请重新附上后再发送'); c.msgs.splice(c.msgs.lastIndexOf(lastU)); aiSend(lastU.text, lastU._att || [], { ask: lastU.ask }); });
   $$('[data-mb]', box).forEach(b => b.onclick = () => { const [i, k] = b.dataset.mb.split(':').map(Number), bt = c.msgs[i].buttons[k];
-    if (bt.type === 'open_section') go('section', { id: bt.sid }); else if (bt.type === 'generate') genSheet({ sid: bt.sid }); else if (bt.type === 'wrong_book') openReview('wrong'); else openReview('review', bt.cid ? { course: bt.cid } : {}); });
+    if (bt.type === 'open_section') go('section', { id: bt.sid }); else if (bt.type === 'generate') genSheet({ sid: bt.sid }); else if (bt.type === 'wrong_book') go('wrongbook'); else if (bt.type === 'practice') go('session', { kind: 'items', ids: (bt.ids || []).filter(id => ITEMS.has(id)), lab: '补弱' }); else if (bt.type === 'insight') go('insight', bt.cid ? { course: bt.cid } : {}); else openReview('review', bt.cid ? { course: bt.cid } : {}); });
   if (toBottom || near) requestAnimationFrame(() => scrollTo(0, document.documentElement.scrollHeight));
 }
 function kbFix() {

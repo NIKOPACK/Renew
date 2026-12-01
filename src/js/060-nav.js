@@ -12,6 +12,7 @@ function renderTabbar() {
   });
 }
 function go(view, params = {}, opt = {}) {
+  if (opt.tab && !opt.force && Nav.stack[Nav.stack.length - 1]?.view === 'capture' && typeof capDirty === 'function' && capDirty()) { confirmBox('放弃录入', '识别结果还没有入库。', '放弃', true).then(ok => { if (ok) { capCancel(); go(view, params, { ...opt, force: true }); } }); return; }
   const cur = Nav.stack[Nav.stack.length - 1]; if (cur) cur.y = scrollY;
   let keep = false;
   if (opt.tab) {
@@ -27,6 +28,7 @@ function back() { if (Nav.stack.length > 1) { Nav.stack.pop(); Nav.fx = 'pop'; r
 function openReview(kind, opt = {}) { go('session', { kind, ...opt }); }
 function render(anim, restore) {
   const top = Nav.stack[Nav.stack.length - 1], v = $('#view');
+  $$('body > [data-navfix]').forEach(e => e.remove()); // 上一次转场临时移出的悬浮栏，视图重绘后已过时
   Feed.obs?.disconnect();
   if (typeof Speech !== 'undefined') Speech.stop();
   const prevImm = document.body.classList.contains('immersive'), newImm = top.view === 'session' || top.view === 'ai';
@@ -34,7 +36,7 @@ function render(anim, restore) {
   const ghost = anim && v.firstElementChild && !v.querySelector('.loading') ? navCapture(fx) : null;
   document.body.classList.toggle('immersive', newImm);
   document.body.classList.toggle('aiv', top.view === 'ai');
-  const fn = { today: viewToday, library: viewLibrary, course: viewCourse, section: viewSection, review: viewReview, ai: viewAI, settings: viewSettings, session: viewSession, materials: viewMaterials, notebook: viewNotebook, cmats: viewCourseMats, material: viewMaterial, notes: viewNotes, note: viewNote, search: viewSearch }[top.view];
+  const fn = { today: viewToday, library: viewLibrary, course: viewCourse, section: viewSection, review: viewReview, ai: viewAI, settings: viewSettings, session: viewSession, materials: viewMaterials, notebook: viewNotebook, cmats: viewCourseMats, material: viewMaterial, notes: viewNotes, note: viewNote, search: viewSearch, insight: viewInsight, wrongbook: viewWrongbook, capture: viewCapture }[top.view];
   fn(top.params || {});
   renderTabbar(); updatePill();
   if (anim) { v.classList.remove('enter', 'solo'); void v.offsetWidth; v.classList.add('enter'); if (!ghost && !['next', 'prev'].includes(fx)) v.classList.add('solo'); }

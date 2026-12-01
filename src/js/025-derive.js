@@ -2,13 +2,15 @@
 const SEC_LABEL = { todo: '未开始', learning: '学习中', done: '已学完', external: '别处已学', skip: '暂不学', empty: '待生成' };
 function secStatus(sec) {
   const o = S().sec[sec.id]; if (o === 'external' || o === 'skip') return o;
-  const items = secItems(sec); if (!items.length) return 'empty';
+  const items = coreItems(sec); if (!items.length) return 'empty';
   const n = items.filter(getSt).length; return n === items.length ? 'done' : n ? 'learning' : 'todo';
 }
-const learnItems = sec => secItems(sec).filter(it => !it.pr);
-const practiceItems = sec => secItems(sec).filter(it => it.pr);
+/* 小节自身的内容（不含举一反三的变式题：变式题在错题本和补弱里练，不影响小节进度） */
+const coreItems = sec => secItems(sec).filter(it => it.src !== 'variant');
+const learnItems = sec => coreItems(sec).filter(it => !it.pr);
+const practiceItems = sec => coreItems(sec).filter(it => it.pr);
 function secProg(sec) {
-  const kp = secKps(sec), q = secQs(sec), l = learnItems(sec), pr = practiceItems(sec);
+  const kp = secKps(sec), q = secQs(sec).filter(it => it.src !== 'variant'), l = learnItems(sec), pr = practiceItems(sec);
   return { kp: kp.length, kpd: kp.filter(getSt).length, q: q.length, qd: q.filter(getSt).length, l: l.length, ld: l.filter(getSt).length, p: pr.length, pd: pr.filter(getSt).length };
 }
 function courseStats(c) {
@@ -58,7 +60,7 @@ function dueItems() {
 }
 function wrongItems() {
   const out = [];
-  for (const it of ITEMS.values()) { if (!visible(it) || S().hiddenCourses[it.course]) continue; const s = getSt(it); if (s && s.lapses && !s.cl) out.push([s.lr === 1 ? 0 : 1, -s.lapses, it]); }
+  for (const it of ITEMS.values()) { if (!isQ(it) || !visible(it) || S().hiddenCourses[it.course]) continue; const s = getSt(it); if (s && s.lapses && !s.cl) out.push([s.lr === 1 ? 0 : 1, -s.lapses, it]); } // 知识点卡选「没懂」只重新排期，不进错题本
   return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 }
 const starItems = () => [...ITEMS.values()].filter(it => S().stars[it.id] && visible(it));

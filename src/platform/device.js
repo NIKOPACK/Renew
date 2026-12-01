@@ -59,7 +59,7 @@ const Platform = {
       if (VizView.cur) return VizView.cur();
       const sh = $$('.sheet-wrap').filter(x => x.style.pointerEvents !== 'none').pop(); if (sh) return $('[data-close]', sh).click();
       if (Detail.cur) return Detail.cur();
-      const b = $('#view [data-back]') || $('#view [data-close-s]') || $('#ch-back'); if (b) return b.click();
+      const b = $('#view [data-back]') || $('#view [data-close-s]') || $('#ch-back') || $('body > [data-navfix] [data-back], body > [data-navfix] [data-close-s]'); if (b) return b.click(); // 转场中返回栏临时在 body 上
       if (Nav.tab !== 'today') return go('today', {}, { tab: true });
       (app.minimizeApp || app.exitApp).call(app);
     });
@@ -71,7 +71,7 @@ const Platform = {
   ...(NATIVE ? { loadDocs: () => NativeFS.loadDocs(), writeDoc: (p, o) => NativeFS.writeDoc(p, o), dropDoc: p => NativeFS.dropDoc(p), saveKeys() {}, flush: () => NativeFS.flush(), blobs: NativeFS.blobs } : { ...WebDocs, blobs: IdbBlobs }),
   cloudDb: async () => null, cloudFiles: async () => null,
   async cloudBlob() { throw new Error('这个文件保存在 claude.ai 云端，请在 App 里重新导入原文件'); },
-  aiConfig: AIConfig, imgConfig: ImgConfig, byoClaude: true,
+  aiConfig: AIConfig, imgConfig: ImgConfig, anConfig: AnConfig, byoClaude: true,
   async ai() { const cfg = await AIConfig.get(); return cfg && cfg.key ? AIClient.create(cfg) : null; },
   async save(name, blob) {
     if (NATIVE) {

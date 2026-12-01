@@ -64,7 +64,7 @@ function askAI(it, p) {
     ['记忆方法', '给我一个好记的口诀或记忆方法。'],
     ['出道类似题', '出一道类似的题考我，题目在前，答案和解析放在最后，以"答案："开头。']
   ].filter(Boolean);
-  const ui = aiChatSheet({ title: '问 AI', ids: ['ak-in', 'ak-go'], placeholder: '继续问…', turns, chips, sys: () => ctx, onSave: () => AskMem.save(),
+  const ui = aiChatSheet({ title: '问 AI', ids: ['ak-in', 'ak-go'], placeholder: '继续问…', turns, chips, sys: () => ctx, onSave: () => AskMem.save(), onAsk: (t, label, att) => askFromCard(it, t, label, att, wrong),
     head: `<div class="askctx"><span class="ptype ${q ? 'q' : ''}">${TYPE_LABEL[it.t]}</span><span class="grow">${esc(plain(it.title || it.q).slice(0, 40))}</span><button class="askpro" data-promote aria-label="在 AI 页继续">${ico('grow')}<span>全屏</span></button></div>`,
     actions: [
       { icon: 'edit', label: '存为笔记', run: (t, x) => { const n = S().notes ||= {}; n[it.id] = n[it.id] ? n[it.id] + '\n\n' + t.trim() : t.trim(); saveState(); if (p) rerender(p); x.btn.innerHTML = ico('check') + '已存笔记'; x.btn.disabled = true; } },
@@ -75,7 +75,7 @@ function askAI(it, p) {
 }
 /* 弹层里的 AI 对话（问 AI、帮我写共用）：消息 + 快捷问题 + 输入框（可带图片、视频、文件、链接）
    sys() 是放在最前面的背景说明；actions 显示在每条回复下面：{ icon, label, close?, run(text, { btn, turns }) } */
-function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, placeholder, ids, turns = [], actions = [], onSave }) {
+function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, placeholder, ids, turns = [], actions = [], onSave, onAsk }) {
   const body = h(`<div class="aichat">${head}<div class="chat"></div><div class="chips qk">${chips.map(([l], i) => `<button class="chip" data-q="${i}">${esc(l)}</button>`).join('')}</div></div>`);
   const box = $('.chat', body), qk = $('.qk', body);
   let ctl = null;
@@ -102,6 +102,7 @@ function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, pla
       const { text: out } = await AI.fn([{ role: 'user', content: sys() }, ...turns.map(t => ({ role: t.role, content: t.role === 'user' ? t.content + (t.ctx || '') : t.content }))],
         { signal: ctl.signal, cache: false, ...(pay.images.length ? { images: pay.images } : {}), onText: ({ text }) => { const n = Date.now(); if (n - last > 200) { last = n; $('.md', bubble).innerHTML = md(cleanAI(text)); } } });
       turns.push({ role: 'assistant', content: cleanAI(out) });
+      try { onAsk?.(text.trim(), label, att); } catch {} // 有了回复才算一次提问
     } catch (e) { if (e?.text) turns.push({ role: 'assistant', content: cleanAI(e.text) }); else if (e?.code !== 'cancelled') { turns.pop(); toast(AI.err(e)); } else turns.pop(); }
     ctl = null; cmp.sync(); onSave?.(); draw(); box.lastElementChild?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
@@ -125,6 +126,8 @@ function itemMenu(p) {
     { icon: 'edit', label: hasNote ? '编辑笔记' : '写笔记', run: () => noteSheet(it, p) },
     { icon: 'star', label: starred ? '取消收藏' : '收藏', run: () => { if (starred) delete S().stars[it.id]; else S().stars[it.id] = 1; saveState(); toast(starred ? '已取消收藏' : '已收藏'); } },
     st && st.lapses && !st.cl && { icon: 'check', label: '移出错题本', run: () => { st.cl = 1; saveSrs(it.course); toast('已移出错题本'); } },
+    st && st.lapses && !st.cl && isQ(it) && AI.ok && { icon: 'repeat', label: '变式练习', run: () => variantSheet([it.id]) },
+    st && { icon: 'chart', label: '记忆曲线', run: () => memorySheet(it) },
     { icon: 'wand', label: '内容有误', run: () => fixItem(p) },
     { icon: 'list', label: '打开所在小节', run: () => go('section', { id: it.sec }) },
     { icon: it.builtin ? 'eyeoff' : 'trash', label: it.builtin ? '不再显示' : '删除', cls: 'danger', run: () => { removeItem(it); $(`[data-pk="${p.pk}"]`)?.remove(); toast(it.builtin ? '已隐藏' : '已删除'); } }

@@ -78,6 +78,8 @@ function editOutlineSheet(c) {
 async function deleteCourse(c) {
   if (!await confirmBox('删除课程', `会删除「${c.title}」的全部内容和学习记录，不能撤销。`, '删除', true)) return;
   for (const sec of courseSecs(c)) { Store.drop('sec/' + sec.id); for (const it of sec.items) ITEMS.delete(it.id); SECS.delete(sec.id); delete S().sec[sec.id]; }
+  for (const pre of ['att/', 'ask/']) for (const k of Store.keys(pre)) { const d = Store.get(k), a = (d.a || []).filter(r => r.c !== c.id); if (a.length !== (d.a || []).length) { if (a.length) Store.put(k, { ...d, a }); else Store.drop(k); } }
+  attReset(); Ask.list = null; Ask.ver++;
   c.chapters.forEach(ch => CHAPS.delete(ch.id)); Store.drop('course/' + c.id); Store.drop('srs/' + c.id); Notes.of(c.id).forEach(n => Notes.del(n)); COURSES.delete(c.id); delete plan().courses[c.id];
   saveState(); go('library', {}, { tab: true }); toast('已删除');
 }

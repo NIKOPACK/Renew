@@ -1,22 +1,36 @@
 /* ============ AI ============ */
 const AI = {
-  fn: null, ready: false, limits: null,
+  fn: null, ready: false, limits: null, an: null, anLimits: null,
   async init() {
     try { this.fn = await Platform.ai(); } catch { this.fn = null; }
     this.limits = this.fn ? await this.fn.limits().catch(() => null) : null;
+    /* 分析模型（录题识别、盲解、错因、知识点、报告、变式题）：单独设置了就用它，否则用对话模型 */
+    try { const c = await Platform.anConfig?.get(); if (typeof AN_CFG !== 'undefined') AN_CFG = c; this.an = c?.key && c.model ? anWrap(AIClient.create(c)) : null; } catch { this.an = null; }
+    this.anLimits = this.an ? await this.an.limits().catch(() => null) : null;
     this.ready = true;
   },
+  get A() { return this.an || this.fn; },
+  /* 需要看图时：分析模型不能看图而对话模型能，就退回对话模型 */
+  pick(images) { if (!images || !this.an || this.anLimits?.images) return { fn: this.A, lim: this.an ? this.anLimits : this.limits }; return { fn: this.fn, lim: this.limits }; },
   async reload() { this.ready = false; await this.init(); },
   get ok() { return !!this.fn; },
   get need() { return Platform.aiNeed; },
   /* 需要 AI 时调用：可用返回 true；否则引导用户去配置（App）或给出提示（网页） */
   require() { if (this.fn) return true; if (Platform.aiConfigurable && typeof aiConfigSheet === 'function') aiConfigSheet(); else toast(Platform.aiNeed); return false; },
+  /* 分析功能（错因、报告、录题、变式题）：对话模型或分析模型任一可用即可 */
+  requireA() { return this.A ? true : this.require(); },
   err(e) {
+    if (e?.an && ['auth', 'quota', 'no_key', 'no_model', 'network', 'timeout'].includes(e.code)) return { timeout: '分析模型长时间没有响应，请检查网络后重试。', auth: '分析模型的 API Key 无效或没有权限，请在「设置 → AI 服务 → 分析模型」里检查。', quota: '分析模型的账户余额或额度不足，请到服务商后台充值，或在设置里把分析模型改为「同对话模型」。', no_key: '分析模型还没有填写 API Key。', no_model: '分析模型还没有选择模型。', network: '连不上分析模型的服务，请检查网络或接口地址。' }[e.code];
     const m = { not_granted: '你没有允许这个页面使用 Claude，可以在页面的权限菜单里重新打开。', rate_limited: '请求有点频繁，等一会儿再试。', prompt_too_large: '资料太长，请减少页数或分几次生成。', session_expired: '登录已过期，刷新页面后再试。', images_unavailable: '当前环境不能发送图片，请改用文字。', image_rejected: '有图片无法识别，请换成 JPG/PNG。', invalid_json: 'AI 返回的格式不对，请再试一次。', cancelled: '已停止。' };
-    const own = { no_key: '还没有填写 AI 服务的 API Key。', auth: 'API Key 无效或没有权限，请在「设置 → AI 服务」里检查。', quota: '账户余额或额度不足，请到服务商后台充值。', network: '连不上 AI 服务，请检查网络或接口地址。', overloaded: 'AI 服务繁忙，请稍后再试。', refusal: '模型拒绝回答这个请求，换个说法再试。', truncated: '回答太长被截断了，请缩小范围再试。', bad_request: '请求被 AI 服务拒绝' + (e?.detail ? '：' + String(e.detail).slice(0, 120) : '。'), no_model: '还没有选择模型，请在「设置 → AI 服务」里选择。' };
+    const own = { no_key: '还没有填写 AI 服务的 API Key。', auth: 'API Key 无效或没有权限，请在「设置 → AI 服务」里检查。', quota: '账户余额或额度不足，请到服务商后台充值。', network: '连不上 AI 服务，请检查网络或接口地址。', overloaded: 'AI 服务繁忙，请稍后再试。', refusal: '模型拒绝回答这个请求，换个说法再试。', truncated: '回答太长被截断了，请缩小范围再试。', bad_request: '请求被 AI 服务拒绝' + (e?.detail ? '：' + String(e.detail).slice(0, 120) : '。'), no_model: '还没有选择模型，请在「设置 → AI 服务」里选择。', timeout: 'AI 服务长时间没有响应，请检查网络后重试。' };
     return own[e?.code] || m[e?.code] || (['sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e?.code) ? 'AI 功能在当前环境不可用。' : 'AI 这次没有给出结果，请稍后再试。');
   }
 };
+/* 给分析模型的错误打上标记，提示里说明是分析模型出错 */
+function anWrap(fn) {
+  const tag = e => { if (e && typeof e === 'object') e.an = true; throw e; };
+  const w = (i, o) => fn(i, o).catch(tag); w.json = (i, o) => fn.json(i, o).catch(tag); w.limits = fn.limits; w.cfg = fn.cfg; return w;
+}
 /* 给 AI 的作图说明：App 会把这些代码块画成图（见 032-viz.js），禁止用字符拼图 */
 const VIZ_SPEC = `能用图表达的内容先画图，少用文字：数据结构的形态与指针变化、算法每一步的状态、流程与状态转换、层次与组成关系、时序交互、函数与数据的变化趋势，都直接画出来；图后只用一两句话点出要注意的地方，不要再用文字把图里已经表达的内容复述一遍。多个对象的属性对比用 Markdown 表格。
 用下面的作图代码块画图，App 会画成可缩放的矢量图。不要用字符、空格、竖线、箭头符号拼画示意图。

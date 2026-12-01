@@ -3,7 +3,7 @@ const LS = 'xl:';
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(LS + k)); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch {} };
 const lsDel = k => { try { localStorage.removeItem(LS + k); } catch {} };
-const DOC_RE = /^(app|srs|sec|course|mat|job|note)\//;
+const DOC_RE = /^(app|srs|sec|course|mat|job|note|att|ask)\//;
 const Store = {
   db: null, mode: 'local', docs: {}, timers: {}, busy: {}, again: {}, note: '',
   async init() {
@@ -16,13 +16,14 @@ const Store = {
     } catch { this.db = null; this.note = '云端存储不可用，进度只保存在这台设备上。'; }
   },
   async loadCloud() {
-    const db = this.db, cols = ['srs', 'sec', 'course', 'mat', 'job', 'note'];
+    const db = this.db, cols = ['srs', 'sec', 'course', 'mat', 'job', 'note', 'att', 'ask'];
     const [st, pr, ...snaps] = await Promise.all([db.doc('app/state').get(), db.doc('app/prefs').get(), ...cols.map(c => db.collection(c).get())]);
     const seen = new Set();
     const merge = (path, snap) => {
       seen.add(path);
       if (!snap.exists) { if (this.docs[path]) this.queue(path); return; }
       const cloud = snap.data(), local = this.docs[path];
+      if (/^(att|ask)\//.test(path) && local) { const m = mergeLog(local, cloud); this.docs[path] = m; Platform.writeDoc(path, m); this.queue(path); return; } // 两台设备同月的记录按条合并
       if (local && (local._t || 0) > (cloud._t || 0)) this.queue(path);
       else { this.docs[path] = clone(cloud); Platform.writeDoc(path, cloud); }
     };
@@ -52,3 +53,9 @@ const Store = {
   flushAll() { const jobs = []; for (const p of Object.keys(this.timers)) { clearTimeout(this.timers[p]); jobs.push(this.flush(p)); } this.timers = {}; if (Platform.flush) jobs.push(Platform.flush()); return Promise.all(jobs); }
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') Store.flushAll(); });
+/* 作答 / 提问记录按条合并：同一条（卡片 + 时间，或提问 id）保留字段更多的那份 */
+function mergeLog(a, b) {
+  const key = r => r.id && /^q/.test(r.id) && r.src ? r.id : (r.id || r.s) + '|' + r.t + '|' + (r.k || ''), m = new Map();
+  for (const r of [...(b.a || []), ...(a.a || [])]) { const k = key(r), o = m.get(k); if (!o || Object.keys(r).length >= Object.keys(o).length) m.set(k, r); }
+  return { ...b, ...a, a: [...m.values()].sort((x, y) => x.t - y.t), _t: Math.max(a._t || 0, b._t || 0) };
+}

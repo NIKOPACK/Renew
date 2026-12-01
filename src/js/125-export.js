@@ -1,5 +1,5 @@
 /* ============ 导出 ============ */
-const stripItem = it => { const o = {}; for (const k of ['id', 't', 'title', 'imp', 'q', 'd', 'o', 'a', 'x', 'st', 'pr']) if (it[k] !== undefined) o[k] = it[k]; return o; };
+const stripItem = it => { const o = {}; for (const k of ['id', 't', 'title', 'imp', 'q', 'd', 'o', 'a', 'x', 'st', 'pr', 'src', 'of', 'unk', 'kps']) if (it[k] !== undefined) o[k] = it[k]; return o; };
 function coursePack(c, withProg) {
   const pack = { format: 'renew-course', v: 1, exportedAt: new Date().toISOString(), course: { id: c.id, title: c.title, cat: c.cat, color: c.color, desc: c.desc, chapters: c.chapters.map(ch => ({ id: ch.id, title: ch.title, sections: ch.sections.map(s => ({ id: s.id, title: s.title, points: s.points || [], items: secItems(s).map(stripItem) })) })) } };
   if (withProg) { pack.progress = {}; for (const s of courseSecs(c)) for (const it of secItems(s)) { const st = getSt(it); if (st) pack.progress[it.id] = st; } }

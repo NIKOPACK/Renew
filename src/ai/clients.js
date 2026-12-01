@@ -17,6 +17,7 @@ const AI_PRESETS = {
 /* 这些 Claude 模型支持服务端拒答兜底（refusal 时自动换模型重试） */
 const CLAUDE_FALLBACK = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2']);
 const AIErr = (code, extra = {}) => Object.assign(new Error(code), { code }, extra);
+
 const imgPart = async blob => ({ type: blob.type || 'image/jpeg', data: await blobToB64(blob) });
 function normInput(input) {
   const msgs = typeof input === 'string' ? [{ role: 'user', content: input }] : input.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content ?? '') }));
@@ -205,7 +206,16 @@ async function openaiModels(cfg) {
 const AIClient = {
   create(cfg) {
     const run = cfg.kind === 'anthropic' ? (i, o) => anthropicRun(cfg, i, o) : (i, o) => openaiRun(cfg, i, o);
-    const fn = async (input, opts = {}) => { if (opts.signal?.aborted) throw AIErr('cancelled'); return run(input, opts); };
+    const fn = async (input, opts = {}) => {
+      if (opts.signal?.aborted) throw AIErr('cancelled');
+      if (opts.tools) return run(input, opts);
+      const ctl = new AbortController(); let late = false, timer = 0; // 90 秒没有任何输出就超时
+      const kick = () => { clearTimeout(timer); timer = setTimeout(() => { late = true; ctl.abort(); }, AIClient.idleMs); };
+      const stop = () => ctl.abort(); opts.signal?.addEventListener('abort', stop); kick();
+      try { return await run(input, { ...opts, signal: ctl.signal, onText: x => { kick(); opts.onText?.(x); } }); }
+      catch (e) { if (late) throw AIErr('timeout'); throw e; }
+      finally { clearTimeout(timer); opts.signal?.removeEventListener('abort', stop); }
+    };
     fn.json = async (input, opts = {}) => {
       const withHint = typeof input === 'string' ? input + JSON_HINT : input.map((m, i) => i === input.length - 1 ? { ...m, content: m.content + JSON_HINT } : m);
       const { text } = await fn(withHint, { ...opts, tools: undefined }); return parseJSONText(text);
@@ -214,6 +224,7 @@ const AIClient = {
     fn.cfg = cfg;
     return fn;
   },
+  idleMs: 90e3, // 多久没有任何输出算超时（助手对话除外）
   models: cfg => cfg.kind === 'anthropic' ? anthropicModels(cfg) : openaiModels(cfg),
   async test(cfg) { const { text } = await this.create(cfg)('只回复两个字：你好', {}); return text.trim(); }
 };
