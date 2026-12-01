@@ -1267,5 +1267,5 @@ await run('图标动效', async () => {
 });
 
 await browser.close(); server.close();
-console.log(failed ?`\n${failed} 项失败` : '\n全部通过');
+console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
 process.exit(failed ? 1 : 0);
