@@ -265,7 +265,7 @@ const Viz = (() => {
     const maxR = Math.max(1e-6, ...rs.filter(isFinite)), Lw = 2.4, sx = Lw / (b - a || 1), sR = maxR * sx < .42 ? .42 / maxR : sx, mid = (a + b) / 2;
     const cyw = Math.cos(view.yaw), syw = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
     const rot = (X, Y, Z) => { const x1r = X * cyw + Z * syw, z1 = -X * syw + Z * cyw; return [x1r, Y * cp - z1 * sp, Y * sp + z1 * cp]; };
-    const sc = Math.min(Wc / (Lw * 1.3), Hc / (Lw * .95)), D = 4.5;
+    const sc = Math.min(Wc / (Lw * 1.3), Hc / (Lw * .95)) * (view.zoom || 1), D = 4.5;
     const prj = ([X, Y, Z]) => { const f = D / (D - Z); return [Wc / 2 + X * f * sc, Hc / 2 - Y * f * sc, Z]; };
     const W3 = (x, r, th) => rot((x - mid) * sx, r * sR * Math.cos(th), r * sR * Math.sin(th));
     // 曲面：四边形按深度从远到近画（画家算法），按法线明暗着色

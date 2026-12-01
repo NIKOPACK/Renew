@@ -1209,6 +1209,19 @@ await run('可交互的函数图像：滑块、读数、提示、旋转体 3D', 
   const cb = await page.locator('#ipt canvas.vz-3d').boundingBox();
   await page.mouse.move(cb.x + 80, cb.y + 80); await page.mouse.down(); await page.mouse.move(cb.x + 200, cb.y + 40, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(80);
   check((await px()).h !== p0.h && !(await page.locator('.vzv').count()), '拖动 3D 视图会旋转，不会打开放大查看');
+  // 手指放在 3D 图上竖着拖：图在俯仰，页面不滚动；双指捏合缩放
+  {
+    await page.evaluate(() => { $('#ipt').style.paddingBottom = '1600px'; }); await page.waitForTimeout(50);
+    const c = await page.locator('#ipt canvas.vz-3d').boundingBox(), cdp = await ctx.newCDPSession(page), sy0 = await page.evaluate(() => scrollY), pit0 = await page.evaluate(() => VizIP.get($('#ipt figure')).view.pitch);
+    const t = (type, ps) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: ps });
+    const mx = c.x + c.width / 2, my = c.y + c.height / 2;
+    await t('touchStart', [{ x: mx, y: my - 40 }]); for (let i = 1; i <= 10; i++) { await t('touchMove', [{ x: mx, y: my - 40 + i * 9 }]); await page.waitForTimeout(16); } await t('touchEnd', []); await page.waitForTimeout(150);
+    const after = await page.evaluate(() => ({ sy: scrollY, pitch: VizIP.get($('#ipt figure')).view.pitch }));
+    check(after.sy === sy0 && Math.abs(after.pitch - pit0) > .3, `手指在 3D 图上竖着拖：图在俯仰（${pit0.toFixed(2)} → ${after.pitch.toFixed(2)}），页面不滚动`);
+    await t('touchStart', [{ x: mx - 20, y: my, id: 1 }, { x: mx + 20, y: my, id: 2 }]); for (let i = 1; i <= 8; i++) { await t('touchMove', [{ x: mx - 20 - i * 8, y: my, id: 1 }, { x: mx + 20 + i * 8, y: my, id: 2 }]); await page.waitForTimeout(16); } await t('touchEnd', []); await page.waitForTimeout(150);
+    check(await page.evaluate(() => (VizIP.get($('#ipt figure')).view.zoom || 1) > 1.5 && Math.abs(visualViewport.scale - 1) < .01), '双指捏合放大 3D 图，页面本身不缩放');
+    await page.evaluate(() => { $('#ipt').style.paddingBottom = ''; scrollTo(0, 0); });
+  }
   // 自动演示：滑块从当前位置扫到最右
   await page.click('#ipt [data-vplay="0"]'); await page.waitForTimeout(4400);
   check(Math.abs(+(await page.locator('#ipt [data-vsl="0"]').inputValue()) - Math.PI) < .02, '▶ 自动演示把滑块扫到最右');

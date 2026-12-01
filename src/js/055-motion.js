@@ -133,7 +133,7 @@ function sheetDrag(api) {
   let y0 = 0, dy = 0, st = null, t0 = 0;
   sh.addEventListener('touchstart', e => {
     st = null; if (e.touches.length !== 1 || api.closing) return;
-    const head = e.target.closest('.grab,.sheet-h'); if (!head && (body.scrollTop > 0 || e.target.closest('input,textarea,select,.tbl,pre,.thumbs'))) return;
+    const head = e.target.closest('.grab,.sheet-h'); if (!head && (body.scrollTop > 0 || e.target.closest('input,textarea,select,.tbl,pre,.thumbs,.vz-3d,.vz-ctl'))) return;
     y0 = e.touches[0].clientY; dy = 0; st = 'maybe'; t0 = Date.now();
   }, { passive: true });
   sh.addEventListener('touchmove', e => {

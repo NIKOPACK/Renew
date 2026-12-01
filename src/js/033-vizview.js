@@ -116,15 +116,24 @@ const VizIP = {
     o.P.sliders.forEach((sl, i) => { const out = $(`[data-vo="${i}"]`, fig); if (out) out.textContent = Viz.fmtV(o.s[sl.name]); });
     const h = $('[data-vh]', fig); if (h) h.textContent = Viz.plotHint(o.P, o.s);
   },
-  /* 3D：单指 / 鼠标左右拖动转动，鼠标上下拖动俯仰（触摸时竖向留给页面滚动） */
+  /* 3D：手指放在图上时由图接管（页面不滚动）。单指任意方向拖动旋转（左右转动、上下俯仰），双指捏合缩放；电脑上鼠标拖动、滚轮缩放 */
   bind3D(fig, cv) {
-    let p = null;
-    cv.addEventListener('pointerdown', e => { p = { x: e.clientX, y: e.clientY, id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch {} });
-    cv.addEventListener('pointermove', e => {
-      if (!p || e.pointerId !== p.id) return; const o = VizIP.get(fig), dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-      o.view.yaw += dx * .011; if (e.pointerType === 'mouse') o.view.pitch = Math.max(-1.2, Math.min(1.2, o.view.pitch + dy * .011)); VizIP.draw(fig);
+    const pts = new Map(); let pinch = null;
+    const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+    cv.addEventListener('pointerdown', e => {
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { cv.setPointerCapture(e.pointerId); } catch {}
+      if (pts.size === 2) pinch = { d: dist(), z: VizIP.get(fig).view.zoom || 1 };
     });
-    const up = () => { p = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('pointermove', e => {
+      const p = pts.get(e.pointerId); if (!p) return; const o = VizIP.get(fig), dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+      if (pinch && pts.size >= 2) o.view.zoom = Math.max(.6, Math.min(2.6, pinch.z * dist() / pinch.d));
+      else if (pts.size === 1) { o.view.yaw += dx * .011; o.view.pitch = Math.max(-1.3, Math.min(1.3, o.view.pitch + dy * .011)); }
+      else return;
+      VizIP.draw(fig);
+    });
+    const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', e => { e.preventDefault(); const o = VizIP.get(fig); o.view.zoom = Math.max(.6, Math.min(2.6, (o.view.zoom || 1) * Math.exp(-e.deltaY / 400))); VizIP.draw(fig); }, { passive: false });
   },
   stopPlay(o, fig) { if (!o.play) return; cancelAnimationFrame(o.play.raf); o.play = null; const b = fig && $('[data-vplay]', fig); if (b) b.innerHTML = ico('play', '', 'fill'); },
   /* 自动演示：滑块从当前位置匀速扫到最右（已在最右时从最左开始），整程约 4 秒 */

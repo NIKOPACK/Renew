@@ -1297,7 +1297,8 @@ svg.ic{transform-origin:50% 50%}
 .vz-mode button{font-size:13px;padding:0 12px}
 .vz-vals{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--ink-2);padding:0 2px}
 .vz-vals b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
-.vz-3d{display:block;width:100%;touch-action:pan-y;cursor:grab;border-radius:10px}
+/* 手指放在 3D 图上时由图接管：不滚动页面、不缩放页面，任意方向拖动都是旋转 */
+.vz-3d{display:block;width:100%;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab;border-radius:10px}
 .vz-3d:active{cursor:grabbing}
 .vz-ctl{padding:8px 10px 6px;border-radius:12px;background:var(--fill-2);box-shadow:inset 0 0 0 .5px var(--sep)}
 .vz-ctl-h{display:flex;align-items:baseline;gap:10px;font-size:13px;min-height:18px}
