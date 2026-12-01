@@ -16,7 +16,7 @@ const AI = {
   get ok() { return !!this.fn; },
   get need() { return Platform.aiNeed; },
   /* 需要 AI 时调用：可用返回 true；否则引导用户去配置（App）或给出提示（网页） */
-  require() { if (this.fn) return true; if (Platform.aiConfigurable && typeof aiConfigSheet === 'function') aiConfigSheet(); else toast(Platform.aiNeed); return false; },
+  require() { if (this.fn) return true; if (Platform.aiConfigurable && typeof openAiSettings === 'function') openAiSettings(true); else toast(Platform.aiNeed); return false; },
   /* 分析功能（错因、报告、录题、变式题）：对话模型或分析模型任一可用即可 */
   requireA() { return this.A ? true : this.require(); },
   err(e) {
