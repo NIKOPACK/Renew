@@ -130,11 +130,12 @@ await run('学习主流程', async () => {
     const y = pr.y + pr.height / 2, td = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
     const drag = async dist => { await td('touchStart', W * .88); for (let i = 1; i <= 12; i++) { await td('touchMove', W * .88 - dist * i / 12); await page.waitForTimeout(16); } };
     await drag(W * .35);
-    const mid = await page.evaluate(() => { const post = [...document.querySelectorAll('#feed [data-pk]')].find(e => e.style.transform); return { cd: !!Detail.c?.cd, clip: getComputedStyle($('.dtl')).clipPath, post: post?.style.transform || '' }; });
-    check(mid.cd && /^inset\(.*round/.test(mid.clip) && /translate3d\(-/.test(mid.post), '左滑时原卡片跟手左移，详解以卡片形态从右侧跟进');
+    const mid = await page.evaluate(() => ({ cd: !!Detail.c?.cd, clip: getComputedStyle($('.dtl')).clipPath, ghost: $('.dtl-card-ghost')?.style.transform || '', hidden: [...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.visibility === 'hidden'), blur: getComputedStyle($('.dtl-scrim')).backdropFilter, shadow: !!$('.dtl-frame') }));
+    check(mid.cd && /^inset\(.*round/.test(mid.clip) && /translate3d\(-.*scale\(0\.9/.test(mid.ghost) && mid.hidden && mid.shadow, '左滑时原卡片跟手左移并后退变小，详解以浮起的卡片形态从右侧跟进');
+    check(/blur/.test(mid.blur), '背景模糊压暗');
     await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(700);
     check(await page.locator('.dtl, .dtl-scrim').count() === 0, '停住后松手（未过半）两张卡片弹回');
-    check(await page.evaluate(() => ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.transform || e.style.opacity) && [...$('#view').children, $('.tabbar')].every(e => !e.style.transform)), '弹回后卡片和页面复位');
+    check(await page.evaluate(() => ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.transform || e.style.opacity || e.style.visibility) && !document.querySelector('.dtl-card-ghost,.dtl-frame') && [...$('#view').children, $('.tabbar')].every(e => !e.style.transform)), '弹回后卡片和页面复位');
     await drag(W * .75); await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(700);
     check(await page.evaluate(() => !!$('.dtl') && getComputedStyle($('.dtl')).clipPath === 'none' && Detail.c.x === 0 && !Detail.c.cd), '拖过一半松手：展开成整页');
     await page.keyboard.press('Escape'); await page.waitForTimeout(700);

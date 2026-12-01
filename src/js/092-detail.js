@@ -25,7 +25,7 @@ const Detail = {
     // 下层：页面的每个直接子元素（悬浮按钮是 fixed，只能逐个移动，不能移动它们的容器）和标签栏
     const L = [...$('#view').children, $('.tabbar'), $('#jobpill')].filter(Boolean);
     L.forEach(e => e.style.willChange = 'transform');
-    const c = { x: innerWidth, raf: 0, w };
+    const c = { x: innerWidth, raf: 0, w, sc };
     c.set = x => {
       c.x = x; const W = innerWidth, pr = Math.max(0, Math.min(1, 1 - x / W)), o = `translate3d(${(-W * .28 * pr).toFixed(1)}px,0,0)`;
       w.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`; sc.style.opacity = pr.toFixed(3); L.forEach(e => e.style.transform = o);
@@ -119,57 +119,70 @@ const Detail = {
     anims[0].onfinish = () => { if (!c.endMorph) return; c.endMorph(); done?.(); };
     return true;
   },
-  /* ---- 左滑卡片：拖动时详解以「卡片」的样子从右侧跟进，松手后再展开成整页 ---- */
+  /* ---- 左滑卡片：拖动时两张卡片并排（原卡片后退变小、详解卡片浮起变大），背景模糊压暗；松手后详解卡片用弹簧展开成整页 ----
+     原卡片换成浮在模糊层之上的快照，两张卡片都保持清晰；详解卡片的阴影由单独的外框元素绘制（clip-path 会裁掉自身阴影）。 */
   cardStart(c, b, post) {
-    const w = c.w, bar = $('.dtl-bar', w), sc = $('.dtl-sc', w);
+    const w = c.w, sc = c.sc, bar = $('.dtl-bar', w), body = $('.dtl-sc', w);
     c.stop(); c.card = post; c.pk = post.dataset.pk; c.cb = b;
-    w.style.transform = 'none'; bar.style.opacity = '0';
-    const bg = getComputedStyle(post).backgroundColor; w.style.backgroundColor = bg;
-    // 详解正文顶部对齐到卡片顶部附近，看起来就是一张新卡片
-    c.cd = { post, bar, sc, bg, gap: 14, dy: b.top - $('.dtl-in', w).getBoundingClientRect().top + 6, d: 0 };
-    post.style.transition = 'none'; post.style.willChange = 'transform';
+    w.style.transform = 'none'; bar.style.opacity = '0'; body.style.transformOrigin = '0 0';
+    const bg = getComputedStyle(post).backgroundColor, pageBg = getComputedStyle(document.body).backgroundColor; w.style.backgroundColor = bg;
+    const g = post.cloneNode(true); g.removeAttribute('data-pk'); g.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+    g.className += ' dtl-card-ghost'; g.setAttribute('aria-hidden', 'true');
+    g.style.cssText = `position:fixed;left:${b.r.left}px;top:${b.r.top}px;width:${b.r.width}px;height:${b.r.height}px;margin:0;z-index:49;pointer-events:none`;
+    const fr = h('<div class="dtl-frame" aria-hidden="true"></div>');
+    sc.after(g, fr); post.style.visibility = 'hidden';
+    c.cd = { post, g, fr, bar, body, bg, pageBg, gap: 16, dy: b.top - $('.dtl-in', w).getBoundingClientRect().top + 6, d: 0, q: 0 };
     Detail.cardAt(c, 0);
   },
-  /* d：手指相对按下点的横向位移（≤0）。原卡片跟手向左，详解卡片紧随其后从右侧进入 */
-  cardAt(c, d) {
-    const { r, top, bot, R } = c.cb, cd = c.cd, W = innerWidth, H = innerHeight, span = r.width + cd.gap;
-    if (d < -span) d = -span - (-span - d) * .18; // 拖过头有阻尼
-    cd.d = d;
-    const L = r.left + span + d, left = Math.max(0, L), right = Math.max(0, W - (L + r.width));
-    c.w.style.clipPath = `inset(${top}px ${right}px ${H - bot}px ${left}px round ${R}px)`;
-    cd.sc.style.transform = `translate3d(${(L - r.left).toFixed(1)}px,${cd.dy.toFixed(1)}px,0)`;
-    cd.post.style.transform = `translate3d(${d.toFixed(1)}px,0,0)`;
-    c.w.previousElementSibling.style.opacity = (Math.min(1, -d / span) * .55).toFixed(3);
+  /* 详解卡片在拖动进度 p 时的几何：中心随手指移动，尺寸从 0.9 倍长到 1 倍 */
+  cardGeo(c, d) {
+    const { r, top, bot } = c.cb, cd = c.cd, span = r.width + cd.gap, p = Math.max(0, Math.min(1, -d / span));
+    const s = .9 + .1 * Math.pow(p, .8), L = r.left + span + d, cx = L + r.width / 2, cy = (top + bot) / 2, w = r.width * s, hh = (bot - top) * s;
+    return { p, s, x0: cx - w / 2, y0: cy - hh / 2, x1: cx + w / 2, y1: cy + hh / 2, ex: cx * (1 - s) + s * (L - r.left), ey: cy * (1 - s) + s * cd.dy };
   },
-  /* 松手：按落点（位置 + 速度 × 0.2 秒）决定展开成整页，还是两张卡片弹回原位 */
+  /* 画一帧：g 为详解卡片几何，q 为展开进度（0 = 卡片，1 = 整页） */
+  cardPaint(c, g0, q = 0) {
+    const cd = c.cd, W = innerWidth, H = innerHeight, R = c.cb.R, k = 1 - q, l = (a, b) => a + (b - a) * q;
+    const x0 = l(g0.x0, 0), y0 = l(g0.y0, 0), x1 = l(g0.x1, W), y1 = l(g0.y1, H), rad = R * g0.s * k, s = l(g0.s, 1);
+    c.w.style.clipPath = `inset(${y0.toFixed(1)}px ${Math.max(0, W - x1).toFixed(1)}px ${(H - y1).toFixed(1)}px ${Math.max(0, x0).toFixed(1)}px round ${rad.toFixed(1)}px)`;
+    cd.body.style.transform = `matrix(${s.toFixed(4)},0,0,${s.toFixed(4)},${(g0.ex * k).toFixed(1)},${(g0.ey * k).toFixed(1)})`;
+    if (q) c.w.style.backgroundColor = `color-mix(in srgb, ${cd.bg} ${(k * 100).toFixed(1)}%, ${cd.pageBg})`;
+    cd.bar.style.opacity = Math.max(0, (q - .35) / .65).toFixed(3);
+    Object.assign(cd.fr.style, { transform: `translate3d(${x0.toFixed(1)}px,${y0.toFixed(1)}px,0)`, width: (x1 - x0).toFixed(1) + 'px', height: (y1 - y0).toFixed(1) + 'px', borderRadius: rad.toFixed(1) + 'px', opacity: (k * Math.min(1, g0.p * 3)).toFixed(3) });
+    // 原卡片：跟手左移、后退变小、变淡；展开时继续淡出
+    const po = Math.max(0, (1 - .45 * g0.p) * (1 - Math.min(1, q / .45))), ps = 1 - .07 * g0.p - .04 * q;
+    cd.g.style.transform = `translate3d(${cd.d.toFixed(1)}px,0,0) scale(${ps.toFixed(4)})`; cd.g.style.opacity = po.toFixed(3);
+    // 背景：模糊 + 压暗随进度加深
+    c.sc.style.opacity = l(.85 * g0.p, 1).toFixed(3);
+  },
+  /* d：手指相对按下点的横向位移（≤0），拖过头有阻尼 */
+  cardAt(c, d) {
+    const span = c.cb.r.width + c.cd.gap; if (d < -span) d = -span - (-span - d) * .18;
+    c.cd.d = d; Detail.cardPaint(c, Detail.cardGeo(c, d));
+  },
+  /* 松手：按落点（位置 + 速度 × 0.2 秒）决定展开成整页，还是两张卡片弹回原位；都用弹簧接着手指速度 */
   cardRelease(c, v) {
     const cd = c.cd, span = c.cb.r.width + cd.gap;
-    if (cd.d + v * 200 < -span / 2) return Detail.cardOpen(c);
+    if (cd.d + v * 200 < -span / 2) return Detail.cardOpen(c, v);
     c.raf = Detail.spring(cd.d, 0, v, x => Detail.cardAt(c, x), () => { Detail.cardReset(c); Detail.cur?.(true); }, id => c.raf = id);
+  },
+  cardOpen(c, v = 0) {
+    const cd = c.cd, g0 = Detail.cardGeo(c, cd.d), span = c.cb.r.width + cd.gap;
+    Motion.haptic();
+    // 展开进度 0→1 也用弹簧：手指甩得越快，起步越快
+    const v0 = Math.min(.012, Math.max(0, -v) / (span * 1.6));
+    c.endMorph = () => { c.endMorph = null; c.stop(); Detail.cardReset(c); c.set(0); };
+    c.raf = Detail.spring(0, 1, v0, q => Detail.cardPaint(c, g0, Math.min(1, q)), () => { c.endMorph?.(); $('.dtl-sc', c.w).focus?.({ preventScroll: true }); }, id => c.raf = id);
   },
   cardReset(c) {
     const cd = c.cd; if (!cd) return; c.cd = null;
-    Object.assign(cd.post.style, { transform: '', transition: '', willChange: '' });
-    Object.assign(c.w.style, { clipPath: '', backgroundColor: '' }); cd.sc.style.transform = ''; cd.bar.style.opacity = '';
-  },
-  cardOpen(c) {
-    const w = c.w, sc = w.previousElementSibling, cd = c.cd, D = 420, E = 'cubic-bezier(.3,0,.15,1)';
-    const o = { duration: D, easing: E, fill: 'both' }, pageBg = getComputedStyle(document.body).backgroundColor;
-    Motion.haptic();
-    const anims = [
-      w.animate([{ clipPath: w.style.clipPath, backgroundColor: cd.bg }, { clipPath: 'inset(0px 0px 0px 0px round 0px)', backgroundColor: pageBg }], o),
-      cd.sc.animate([{ transform: cd.sc.style.transform }, { transform: 'none' }], o),
-      cd.bar.animate([{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: D, easing: 'linear', fill: 'both' }),
-      sc.animate([{ opacity: sc.style.opacity || 0 }, { opacity: 1 }], o),
-      // 原卡片留在被拖到的位置淡出（展开后在整页下面归位），不和展开的外框抢视线
-      cd.post.animate([{ opacity: 1 }, { opacity: 0, offset: .55 }, { opacity: 0 }], { duration: D, easing: 'linear', fill: 'both' })
-    ];
-    c.endMorph = () => { c.endMorph = null; anims.forEach(a => a.cancel()); Detail.cardReset(c); c.set(0); };
-    anims[0].onfinish = () => { if (!c.endMorph) return; c.endMorph(); $('.dtl-sc', w).focus?.({ preventScroll: true }); };
+    cd.g.remove(); cd.fr.remove(); cd.post.style.visibility = '';
+    Object.assign(c.w.style, { clipPath: '', backgroundColor: '' }); Object.assign(cd.body.style, { transform: '', transformOrigin: '' }); cd.bar.style.opacity = '';
+    c.sc.style.opacity = '';
   },
   grow(c) {
     if (!Motion.ok()) return false; const b = Detail.cardBox(c); if (!b) return false;
-    const w = Detail.el, sc = w.previousElementSibling; c.stop();
+    const w = Detail.el, sc = c.sc; c.stop();
     return Detail.morph(c, w, sc, b, true, () => { c.set(0); }); // 展开后进入与推入相同的「已打开」状态，右滑关闭照常跟手
   },
   shrink(c, w, sc, L, fin) {
