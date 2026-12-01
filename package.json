@@ -1,6 +1,6 @@
 {
   "name": "renew",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "温新：像刷帖子一样学习的开源记忆卡片 App（FSRS 间隔复习 + 自带 Key 的 AI）",
   "license": "MIT",
