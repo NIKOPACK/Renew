@@ -233,8 +233,9 @@ const Detail = {
     w.addEventListener('touchend', end); w.addEventListener('touchcancel', end);
   },
 };
-/* 起手点是否落在可横向滚动的元素里（表格、长公式、代码块），这些地方让给原生横向滚动 */
+/* 起手点是否落在可横向滚动或需要横向拖动的元素里（表格、长公式、代码块、图里的滑块和 3D 视图），这些地方不触发左右滑手势 */
 function hScrollable(t, stop) {
+  if (t.closest?.('.vz-ctl,.vz-3d,.vz-mode')) return true;
   for (let e = t; e && e !== stop && e !== document.body; e = e.parentElement) {
     if (e.scrollWidth > e.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(e).overflowX)) return true;
   }

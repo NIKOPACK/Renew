@@ -28,25 +28,48 @@ const Viz = (() => {
     return `<text x="${r1(x)}" y="${r1(y)}" text-anchor="${o.a || 'middle'}" dominant-baseline="${o.b || 'central'}"${o.cls ? ` class="${o.cls}"` : ''}${o.fs ? ` font-size="${o.fs}"` : ''}${o.fill ? ` fill="${o.fill}"` : ''}>${X(raw)}</text>`;
   };
 
-  /* ---------- 安全的表达式解析（不使用 eval） ---------- */
-  const FN = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, exp: Math.exp, ln: Math.log, log: Math.log10, lg: Math.log10, log2: Math.log2, log10: Math.log10, sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, round: Math.round, min: Math.min, max: Math.max, pow: Math.pow, sign: Math.sign };
+  /* ---------- 安全的表达式解析（不使用 eval） ----------
+     compile(src, ctx) 得到 f(x, s)：x 是自变量（也可以写 n、t），s 是滑块参数的当前取值。
+     ctx.vars：允许出现的参数名；ctx.curves：已定义的曲线，可写 f1(u) 求第 1 条曲线在 u 处的值、
+     f1'(u) 求它的导数、I1(a,b) 求它在 [a,b] 上的定积分；ctx.used 记录用到了哪些参数 */
+  const FN = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, exp: Math.exp, ln: Math.log, log: Math.log10, lg: Math.log10, log2: Math.log2, log10: Math.log10, sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, round: Math.round, min: Math.min, max: Math.max, pow: Math.pow, sign: Math.sign, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh };
   const CONST = { pi: Math.PI, e: Math.E };
-  function compile(src) {
-    const t = String(src).replace(/×|·/g, '*').replace(/÷/g, '/').replace(/π/g, 'pi').replace(/\*\*/g, '^').match(/\d*\.?\d+(?:e[+-]?\d+)?|[a-zA-Z_]\w*|[-+*/^(),]/g) || [];
+  const RESERVED = n => n in FN || n in CONST || /^(x|n|t|[fI]\d+)$/.test(n);
+  /* 复合辛普森求积；被积函数无定义的点按 0 计 */
+  function integ(f, a, b, s) {
+    if (!isFinite(a) || !isFinite(b)) return NaN; if (a === b) return 0;
+    const n = 200, h = (b - a) / n, v = x => { const y = f(x, s); return isFinite(y) ? y : 0; };
+    let sum = v(a) + v(b); for (let i = 1; i < n; i++) sum += v(a + i * h) * (i % 2 ? 4 : 2);
+    return sum * h / 3;
+  }
+  function compile(src, ctx = {}) {
+    const t = String(src).replace(/×|·/g, '*').replace(/÷/g, '/').replace(/π/g, 'pi').replace(/\*\*/g, '^').replace(/[’′]/g, "'").match(/\d*\.?\d+(?:e[+-]?\d+)?|[a-zA-Z_]\w*|[-+*/^(),']/g) || [];
     let i = 0; const peek = () => t[i], next = () => t[i++];
     const need = c => { if (next() !== c) throw new Error('表达式有误：' + src); };
     const startsPrimary = c => c && (c === '(' || /^[a-zA-Z_\d.]/.test(c));
-    function expr() { let a = term(); while (peek() === '+' || peek() === '-') { const op = next(), b = term(), l = a; a = op === '+' ? x => l(x) + b(x) : x => l(x) - b(x); } return a; }
-    function term() { let a = unary(); for (;;) { if (peek() === '*' || peek() === '/') { const op = next(), b = unary(), l = a; a = op === '*' ? x => l(x) * b(x) : x => l(x) / b(x); } else if (startsPrimary(peek())) { const b = unary(), l = a; a = x => l(x) * b(x); } else return a; } }
-    function unary() { if (peek() === '-') { next(); const a = unary(); return x => -a(x); } if (peek() === '+') { next(); return unary(); } return power(); }
-    function power() { const a = primary(); if (peek() === '^') { next(); const b = unary(); return x => Math.pow(a(x), b(x)); } return a; }
+    const args = () => { need('('); const a = [expr()]; while (peek() === ',') { next(); a.push(expr()); } need(')'); return a; };
+    function expr() { let a = term(); while (peek() === '+' || peek() === '-') { const op = next(), b = term(), l = a; a = op === '+' ? (x, s) => l(x, s) + b(x, s) : (x, s) => l(x, s) - b(x, s); } return a; }
+    function term() { let a = unary(); for (;;) { if (peek() === '*' || peek() === '/') { const op = next(), b = unary(), l = a; a = op === '*' ? (x, s) => l(x, s) * b(x, s) : (x, s) => l(x, s) / b(x, s); } else if (startsPrimary(peek())) { const b = unary(), l = a; a = (x, s) => l(x, s) * b(x, s); } else return a; } }
+    function unary() { if (peek() === '-') { next(); const a = unary(); return (x, s) => -a(x, s); } if (peek() === '+') { next(); return unary(); } return power(); }
+    function power() { const a = primary(); if (peek() === '^') { next(); const b = unary(); return (x, s) => Math.pow(a(x, s), b(x, s)); } return a; }
     function primary() {
       const c = next(); if (c == null) throw new Error('表达式不完整：' + src);
       if (c === '(') { const a = expr(); need(')'); return a; }
       if (/^[\d.]/.test(c)) { const v = parseFloat(c); return () => v; }
       if (c === 'x' || c === 'n' || c === 't') return x => x;
+      if (ctx.vars?.has(c)) { ctx.used?.add(c); return (x, s) => s[c]; }
       if (c in CONST) { const v = CONST[c]; return () => v; }
-      if (c in FN) { const f = FN[c]; need('('); const args = [expr()]; while (peek() === ',') { next(); args.push(expr()); } need(')'); return x => f(...args.map(a => a(x))); }
+      if (c in FN) { const f = FN[c], a = args(); return (x, s) => f(...a.map(g => g(x, s))); }
+      const m = /^([fI])(\d+)$/.exec(c);
+      if (m && ctx.curves) {
+        const k = +m[2] - 1, cv = ctx.curves[k];
+        if (!cv || (ctx.self != null && k >= ctx.self)) throw new Error(`${c} 只能引用前面已经写出的曲线`);
+        cv.used.forEach(u => ctx.used?.add(u));
+        if (m[1] === 'I') { const a = args(); if (a.length !== 2) throw new Error(`${c}(a,b) 需要两个参数`); return (x, s) => integ(cv.at, a[0](x, s), a[1](x, s), s); }
+        const der = peek() === "'" ? (next(), true) : false, [a] = args();
+        if (der) return (x, s) => { const u = a(x, s), h = 1e-4 * Math.max(1, Math.abs(u)); return (cv.at(u + h, s) - cv.at(u - h, s)) / (2 * h); };
+        return (x, s) => cv.at(a(x, s), s);
+      }
       throw new Error('不认识的符号：' + c);
     }
     const f = expr(); if (i < t.length) throw new Error('表达式有误：' + src); return f;
@@ -57,63 +80,136 @@ const Viz = (() => {
     const out = []; for (let v = Math.ceil(a / step - 1e-9) * step; v <= b + 1e-9; v += step) out.push(+v.toFixed(10)); return out;
   }
   const fmtN = v => Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-3 && v) ? v.toExponential(0) : String(+v.toFixed(3));
-
-  /* ---------- plot ---------- */
-  function plot(src) {
-    const series = [], refs = [], notes = []; let xr, yr, xl = '', yl = '', bars = null, grid = true, xt = null, yt = true;
-    for (const raw of src.split('\n')) {
-      const line = raw.trim(); if (!line || line.startsWith('#')) continue;
-      const m = line.match(/^(\w+)\s*[:：]?\s*(.*)$/); if (!m) continue; const [, k, rest] = m;
-      if (k === 'x' || k === 'y') { const r = rest.match(/^(\S+?)\s*\.\.\s*(\S+)\s*(.*)$/); if (!r) throw new Error('范围写法：x 0..10 标签'); const v = [num(r[1]), num(r[2])]; if (k === 'x') { xr = v; xl = r[3]; } else { yr = v; yl = r[3]; } }
-      else if (k === 'f') { const q = rest.includes('|') ? rest.split('|') : (rest.match(/^(.+?)\s+([^\x00-\x7f].*)$/) || [, rest, '']).slice(1); let ex = q[0], dom = null; const dm = ex.match(/@\s*(\S+?)\s*\.\.\s*(\S+)\s*$/); if (dm) { dom = [num(dm[1]), num(dm[2])]; ex = ex.slice(0, dm.index); } const name = (q[1] || '').trim(), prev = series[series.length - 1]; series.push({ kind: 'f', fn: compile(ex), dom, name, cont: !!(dom && !name && prev && prev.kind === 'f' && prev.dom) }); }
-      else if (k === 'p' || k === 's') { const pts = [...rest.matchAll(/\(?\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)?/g)].map(q => [+q[1], +q[2]]); const name = rest.replace(/\(?\s*-?[\d.]+\s*,\s*-?[\d.]+\s*\)?/g, '').trim(); series.push({ kind: k, pts, name }); }
-      else if (k === 'h' || k === 'v') { const [a, ...nm] = rest.split(/\s+/); refs.push({ k, v: num(a), name: nm.join(' ') }); }
-      else if (k === 't') { const q = rest.match(/^\(?\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)?\s+(.+)$/); if (q) notes.push({ x: +q[1], y: +q[2], s: q[3] }); }
-      else if (k === 'bar') { bars = rest.split(/[|，]|\s+(?![^(]*\))/).map(x => x.trim()).filter(Boolean).map(x => { const i = Math.max(x.lastIndexOf(':'), x.lastIndexOf('：')); if (i < 1) throw new Error('柱状图写法：bar 名称:数值 | 名称:数值'); return { l: x.slice(0, i).trim(), v: num(x.slice(i + 1)) }; }); }
-      else if (k === 'xt') xt = /^(off|no|0)$/i.test(rest) ? [] : rest.split(/\s*[|，,]\s*/);
-      else if (k === 'grid') grid = !/^(off|no|0)$/i.test(rest);
-      else if (k === 'yt') yt = !/^(off|no|0)$/i.test(rest);
+  /* 括号里的坐标对 (a, b)：支持嵌套括号和函数调用，如 (k, f1(k))；返回坐标表达式和剩下的文字 */
+  function pairs(str) {
+    const out = []; let rest = '', i = 0;
+    while (i < str.length) {
+      if (str[i] !== '(') { rest += str[i++]; continue; }
+      let d = 0, j = i, cut = -1;
+      for (; j < str.length; j++) { const c = str[j]; if (c === '(') d++; else if (c === ')' && --d === 0) break; else if (c === ',' && d === 1 && cut < 0) cut = j; }
+      if (j >= str.length || cut < 0) { rest += str.slice(i); break; }
+      out.push([str.slice(i + 1, cut).trim(), str.slice(cut + 1, j).trim()]); i = j + 1;
     }
+    return { pts: out, rest: rest.trim() };
+  }
+  const range = s => { const r = String(s).match(/^\s*(.+?)\s*\.\.\s*(.+?)\s*$/); if (!r) throw new Error('范围写法：a..b'); return [r[1], r[2]]; };
+  const bang = s => { const t = s.trim(), on = /[!！]$/.test(t); return { text: on ? t.slice(0, -1).trim() : t, warn: on }; };
+
+  /* ---------- plot：先解析成规格（两遍：先收集滑块参数和曲线，再编译引用它们的表达式），再按参数取值画 ---------- */
+  function parsePlot(src) {
+    const P = { series: [], refs: [], notes: [], pts: [], segs: [], fills: [], bands: [], sliders: [], vals: [], hints: [], rev: 0, xr: null, yr: null, xl: '', yl: '', bars: null, grid: true, xt: null, yt: true };
+    const rows = [];
+    for (const raw of String(src).split('\n')) {
+      const line = raw.trim(); if (!line || line.startsWith('#')) continue;
+      const m = line.match(/^(\w+)\s*[:：]?\s*(.*)$/); if (!m) continue;
+      if (m[1] === 'slider') {
+        const q = m[2].match(/^([a-zA-Z]\w*)\s+(.+?)\s*\.\.\s*(\S+?)(?:\s*=\s*(\S+?))?\s*(?:\|\s*(.*))?$/);
+        if (!q) throw new Error('滑块写法：slider k 0..10 = 2 | 说明');
+        if (RESERVED(q[1])) throw new Error('滑块名不能用 ' + q[1]);
+        if (P.sliders.length >= 3) throw new Error('一张图最多 3 个滑块');
+        const a = num(q[2]), b = num(q[3]); if (!(b > a)) throw new Error('滑块范围要从小到大');
+        P.sliders.push({ name: q[1], a, b, v: q[4] ? Math.min(b, Math.max(a, num(q[4]))) : (a + b) / 2, label: (q[5] || '').trim() });
+      } else rows.push([m[1], m[2]]);
+    }
+    const vars = new Set(P.sliders.map(s => s.name)), curves = [];
+    const C = (e, self) => { const used = new Set(), fn = compile(e, { vars, curves, self, used }); fn.dyn = used.size > 0; fn.used = used; return fn; };
+    // 第一遍按顺序编译曲线（曲线只能引用前面的曲线），记下每个 fill 前面是哪条曲线；第二遍再编译点、读数等，它们可以引用任何一条曲线
+    const later = [];
+    for (const [k, rest] of rows) {
+      if (k === 'fill') { const fm = rest.match(/^f(\d+)\b\s*/); later.push([k, fm ? rest : (curves.length ? `f${curves.length} ${rest}` : rest)]); continue; }
+      if (k !== 'f' && k !== 'p' && k !== 's' && k !== 'x' && k !== 'y') { later.push([k, rest]); continue; }
+      if (k === 'x' || k === 'y') { const r = rest.match(/^(\S+?)\s*\.\.\s*(\S+)\s*(.*)$/); if (!r) throw new Error('范围写法：x 0..10 标签'); const v = [num(r[1]), num(r[2])]; if (k === 'x') { P.xr = v; P.xl = r[3]; } else { P.yr = v; P.yl = r[3]; } }
+      else if (k === 'f') {
+        const q = rest.includes('|') ? rest.split('|') : (rest.match(/^(.+?)\s+([^\x00-\x7f].*)$/) || [, rest, '']).slice(1);
+        let ex = q[0], dom = null; const dm = ex.match(/@\s*(\S+?)\s*\.\.\s*(\S+)\s*$/); if (dm) { dom = [num(dm[1]), num(dm[2])]; ex = ex.slice(0, dm.index); }
+        const name = (q[1] || '').trim(), prev = P.series[P.series.length - 1], fn = C(ex, curves.length);
+        const at = (u, s) => dom && (u < dom[0] - 1e-9 || u > dom[1] + 1e-9) ? NaN : fn(u, s);
+        const sr = { kind: 'f', fn, dom, name: name === '-' ? '' : name, hide: name === '-', cont: !!(dom && !name && prev && prev.kind === 'f' && prev.dom), at, used: fn.used };
+        P.series.push(sr); curves.push(sr);
+      }
+      else if (k === 'p' || k === 's') { const pts = [...rest.matchAll(/\(?\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)?/g)].map(q => [+q[1], +q[2]]); const name = rest.replace(/\(?\s*-?[\d.]+\s*,\s*-?[\d.]+\s*\)?/g, '').trim(); P.series.push({ kind: k, pts, name }); }
+    }
+    for (const [k, rest] of later) {
+      if (k === 'h' || k === 'v') { const [a, ...nm] = rest.split(/\s+/); P.refs.push({ k, fn: C(a), name: nm.join(' ') }); }
+      else if (k === 't') { const { pts: [p], rest: s } = pairs(rest); if (p && s) P.notes.push({ x: C(p[0]), y: C(p[1]), s }); }
+      else if (k === 'pt') { const { pts: [p], rest: s } = pairs(rest); if (!p) throw new Error('点的写法：pt (x, y) 名称'); const b = bang(s), x = C(p[0]), y = C(p[1]); P.pts.push({ x, y, s: b.text, warn: b.warn, dyn: x.dyn || y.dyn }); }
+      else if (k === 'seg') { const { pts: q, rest: s } = pairs(rest); if (q.length < 2) throw new Error('线段写法：seg (x1, y1) (x2, y2)'); P.segs.push({ q: q.slice(0, 2).map(p => [C(p[0]), C(p[1])]), s }); }
+      else if (k === 'fill') { const fm = rest.match(/^f(\d+)\b\s*/), cv = fm ? curves[+fm[1] - 1] : curves[curves.length - 1], rr = fm ? rest.slice(fm[0].length) : rest; if (!cv) throw new Error('fill 要写在曲线 f 的后面，或写成 fill f1 0..k'); const r = rr.trim() ? range(rr).map(e => C(e)) : null; P.fills.push({ cv, r }); }
+      else if (k === 'band') { const [rg, ...tx] = rest.split('|'), r = range(rg), b = bang(tx.join('|')); P.bands.push({ a: C(r[0]), b: C(r[1]), s: b.text, warn: b.warn }); }
+      else if (k === 'val') { const j = rest.lastIndexOf('='); if (j < 1) throw new Error('读数写法：val 名称 = 表达式'); P.vals.push({ label: rest.slice(0, j).trim(), fn: C(rest.slice(j + 1)) }); }
+      else if (k === 'hint') { const [rg, ...tx] = rest.split('|'), r = range(rg); P.hints.push({ a: num(r[0]), b: num(r[1]), s: tx.join('|').trim() }); }
+      else if (k === 'rev') { const n = parseInt(rest, 10) || 1; if (!curves[n - 1]) throw new Error('rev 要写在曲线 f 的后面'); P.rev = n; }
+      else if (k === 'bar') { P.bars = rest.split(/[|，]|\s+(?![^(]*\))/).map(x => x.trim()).filter(Boolean).map(x => { const i = Math.max(x.lastIndexOf(':'), x.lastIndexOf('：')); if (i < 1) throw new Error('柱状图写法：bar 名称:数值 | 名称:数值'); return { l: x.slice(0, i).trim(), v: num(x.slice(i + 1)) }; }); }
+      else if (k === 'xt') P.xt = /^(off|no|0)$/i.test(rest) ? [] : rest.split(/\s*[|，]\s*|\s*,\s*(?![^(]*\))/).map(s => { const i = s.indexOf(':'); return i > 0 ? { at: num(s.slice(0, i)), s: s.slice(i + 1).trim() } : { s }; });
+      else if (k === 'grid') P.grid = !/^(off|no|0)$/i.test(rest);
+      else if (k === 'yt') P.yt = !/^(off|no|0)$/i.test(rest);
+    }
+    return P;
+  }
+  const plotVals = P => Object.fromEntries(P.sliders.map(s => [s.name, s.v]));
+  const plotX = P => { const xs = []; P.series.forEach(s => s.pts && s.kind !== 'f' && s.pts.forEach(p => xs.push(p[0]))); return P.xr || (xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 10]); };
+  const safe = (f, s, x = 0) => { try { const v = f(x, s); return isFinite(v) ? v : NaN; } catch { return NaN; } };
+
+  function drawPlot(P, s = plotVals(P)) {
+    const { series, refs, bars } = P, xl = P.xl, yl = P.yl;
     const W = 340, H = 220, L = 44, R = 14, T = yl || bars ? 30 : 16, B = 38, pw = W - L - R, ph = H - T - B, id = 'vz' + (++uid);
     if (bars) {
-      const max = Math.max(...bars.map(b => b.v), 0), [y0, y1] = yr || [0, max * 1.12 || 1], bw = pw / bars.length;
+      const max = Math.max(...bars.map(b => b.v), 0), [y0, y1] = P.yr || [0, max * 1.12 || 1], bw = pw / bars.length;
       const Y = v => T + ph - (v - y0) / (y1 - y0) * ph;
       let g = ticks(y0, y1).map(v => `<line x1="${L}" x2="${W - R}" y1="${r1(Y(v))}" y2="${r1(Y(v))}" class="vz-grid"/>${label(L - 6, Y(v), fmtN(v), { a: 'end', cls: 'vz-tk' })}`).join('');
       g += bars.map((b, i) => { const x = L + i * bw + bw * .18, w = bw * .64; return `<rect x="${r1(x)}" y="${r1(Y(b.v))}" width="${r1(w)}" height="${r1(Y(y0) - Y(b.v))}" rx="3" fill="${COLORS[0]}" opacity=".85"/>${label(x + w / 2, Y(b.v) - 8, fmtN(b.v), { cls: 'vz-tk' })}${label(x + w / 2, T + ph + 14, b.l, { cls: 'vz-tk' })}`; }).join('');
       g += `<line x1="${L}" x2="${W - R}" y1="${T + ph}" y2="${T + ph}" class="vz-ax"/>` + (yl ? label(L, 10, yl, { a: 'start', cls: 'vz-lb' }) : '');
       return svg(W, H, g, 'vz-plot');
     }
-    let xs = []; series.forEach(s => s.pts && s.pts.forEach(p => xs.push(p[0]))); refs.filter(r => r.k === 'v').forEach(r => xs.push(r.v));
-    const [x0, x1] = xr || (xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 10]);
-    const samp = s => { const out = [], [a, b] = s.dom || [x0, x1]; for (let i = 0; i <= 240; i++) { const x = a + (b - a) * i / 240; let y; try { y = s.fn(x); } catch { y = NaN; } out.push([x, y]); } return out; };
-    series.forEach(s => { if (s.kind === 'f') s.pts = samp(s); });
-    let ys = []; series.forEach(s => s.pts.forEach(p => isFinite(p[1]) && ys.push(p[1]))); refs.filter(r => r.k === 'h').forEach(r => ys.push(r.v));
-    let [y0, y1] = yr || (ys.length ? [Math.min(...ys), Math.max(...ys)] : [0, 10]);
-    if (!yr) { const pad = (y1 - y0) * .08 || 1; y0 = y0 >= 0 && y0 - pad < 0 ? 0 : y0 - pad; y1 += pad; }
+    const xr0 = plotX(P), xs = [...xr0]; refs.filter(r => r.k === 'v').forEach(r => xs.push(safe(r.fn, s)));
+    const [x0, x1] = P.xr || [Math.min(...xs.filter(isFinite)), Math.max(...xs.filter(isFinite))];
+    const samp = sr => { const out = [], [a, b] = sr.dom || [x0, x1]; for (let i = 0; i <= 240; i++) { const x = a + (b - a) * i / 240; out.push([x, safe(sr.fn, s, x)]); } return out; };
+    const shown = series.filter(sr => !sr.hide), lines = shown.map(sr => ({ sr, pts: sr.kind === 'f' ? samp(sr) : sr.pts }));
+    const pts = P.pts.map(p => ({ ...p, X: safe(p.x, s), Y: safe(p.y, s) })).filter(p => isFinite(p.X) && isFinite(p.Y));
+    let ys = []; lines.forEach(l => l.pts.forEach(p => isFinite(p[1]) && ys.push(p[1]))); refs.filter(r => r.k === 'h').forEach(r => ys.push(safe(r.fn, s))); pts.forEach(p => ys.push(p.Y)); ys = ys.filter(isFinite);
+    let [y0, y1] = P.yr || (ys.length ? [Math.min(...ys), Math.max(...ys)] : [0, 10]);
+    if (!P.yr) { const pad = (y1 - y0) * .08 || 1; y0 = y0 >= 0 && y0 - pad < 0 ? 0 : y0 - pad; y1 += pad; }
     const Xp = x => L + (x - x0) / (x1 - x0 || 1) * pw, Yp = y => T + ph - (y - y0) / (y1 - y0 || 1) * ph;
+    const cx = x => Math.max(L, Math.min(W - R, Xp(x))), cy = y => Math.max(T, Math.min(T + ph, Yp(y)));
     let g = `<defs><clipPath id="${id}c"><rect x="${L}" y="${T}" width="${pw}" height="${ph}"/></clipPath></defs>`;
-    const xtk = ticks(x0, x1, 6), ytk = ticks(y0, y1, 5);
-    if (grid) g += ytk.map(v => `<line x1="${L}" x2="${W - R}" y1="${r1(Yp(v))}" y2="${r1(Yp(v))}" class="vz-grid"/>`).join('') + xtk.map(v => `<line y1="${T}" y2="${T + ph}" x1="${r1(Xp(v))}" x2="${r1(Xp(v))}" class="vz-grid"/>`).join('');
+    // 区间底色（如「此处无定义」）画在最下层
+    P.bands.forEach(b => { const a = safe(b.a, s), z = safe(b.b, s); if (!isFinite(a) || !isFinite(z)) return; const l = cx(Math.min(a, z)), r = cx(Math.max(a, z)); if (r - l < .5) return; g += `<rect x="${r1(l)}" y="${T}" width="${r1(r - l)}" height="${ph}" class="vz-band${b.warn ? ' warn' : ''}"/>`; });
+    const xtk = ticks(x0, x1, 6), ytk = ticks(y0, y1, 5), xtc = P.xt?.length && P.xt.every(t => t.at != null);
+    const xgrid = xtc ? P.xt.map(t => t.at) : xtk;
+    if (P.grid) g += ytk.map(v => `<line x1="${L}" x2="${W - R}" y1="${r1(Yp(v))}" y2="${r1(Yp(v))}" class="vz-grid"/>`).join('') + xgrid.filter(v => v >= x0 && v <= x1).map(v => `<line y1="${T}" y2="${T + ph}" x1="${r1(Xp(v))}" x2="${r1(Xp(v))}" class="vz-grid"/>`).join('');
+    // 曲线下方的填充（可以随滑块变化，演示定积分的累积）
+    P.fills.forEach(f => {
+      const [da, db] = f.cv.dom || [x0, x1]; let a = da, b = db;
+      if (f.r) { a = Math.max(da, Math.min(safe(f.r[0], s), safe(f.r[1], s))); b = Math.min(db, Math.max(safe(f.r[0], s), safe(f.r[1], s))); }
+      if (!(b > a)) return; let d = '', run = [];
+      const flush = () => { if (run.length > 1) d += `M${r1(Xp(run[0][0]))} ${r1(cy(0))}` + run.map(([x, y]) => `L${r1(Xp(x))} ${r1(cy(y))}`).join('') + `L${r1(Xp(run[run.length - 1][0]))} ${r1(cy(0))}Z`; run = []; };
+      for (let i = 0; i <= 160; i++) { const x = a + (b - a) * i / 160, y = safe(f.cv.fn, s, x); if (isFinite(y)) run.push([x, y]); else flush(); }
+      flush(); if (d) g += `<path d="${d}" class="vz-fill" clip-path="url(#${id}c)"/>`;
+    });
     const ax = Math.min(Math.max(0, y0), y1), ay = Math.min(Math.max(0, x0), x1);
     g += `<line x1="${L}" x2="${W - R + 4}" y1="${r1(Yp(ax))}" y2="${r1(Yp(ax))}" class="vz-ax" marker-end="url(#${id}a)"/><line x1="${r1(Xp(ay))}" x2="${r1(Xp(ay))}" y1="${T + ph}" y2="${T - 6}" class="vz-ax" marker-end="url(#${id}a)"/>`;
-    g += (xt && !xt.length ? [] : xt ? xt.map((s, i) => label(Xp(x0 + i * (x1 - x0) / Math.max(1, xt.length - 1)), T + ph + 13, s, { cls: 'vz-tk' })) : xtk.map(v => label(Xp(v), T + ph + 13, fmtN(v), { cls: 'vz-tk' }))).join('');
-    if (yt) g += ytk.map(v => label(L - 6, Yp(v), fmtN(v), { a: 'end', cls: 'vz-tk' })).join('');
+    const xt = P.xt;
+    g += (xt && !xt.length ? [] : xtc ? xt.filter(t => t.at >= x0 - 1e-9 && t.at <= x1 + 1e-9).map(t => label(Xp(t.at), T + ph + 13, t.s, { cls: 'vz-tk' })) : xt ? xt.map((t, i) => label(Xp(x0 + i * (x1 - x0) / Math.max(1, xt.length - 1)), T + ph + 13, t.s, { cls: 'vz-tk' })) : xtk.map(v => label(Xp(v), T + ph + 13, fmtN(v), { cls: 'vz-tk' }))).join('');
+    if (P.yt) g += ytk.map(v => label(L - 6, Yp(v), fmtN(v), { a: 'end', cls: 'vz-tk' })).join('');
     if (xl) g += label(W - R, H - 6, xl, { a: 'end', cls: 'vz-lb' });
     if (yl) g += label(L - 2, 10, yl, { a: 'start', cls: 'vz-lb' });
-    refs.forEach(r => { g += r.k === 'h' ? `<line x1="${L}" x2="${W - R}" y1="${r1(Yp(r.v))}" y2="${r1(Yp(r.v))}" class="vz-ref"/>` : `<line y1="${T}" y2="${T + ph}" x1="${r1(Xp(r.v))}" x2="${r1(Xp(r.v))}" class="vz-ref"/>`; });
+    const rv = refs.map(r => ({ ...r, v: safe(r.fn, s) })).filter(r => isFinite(r.v));
+    rv.forEach(r => { g += r.k === 'h' ? `<line x1="${L}" x2="${W - R}" y1="${r1(Yp(r.v))}" y2="${r1(Yp(r.v))}" class="vz-ref"/>` : `<line y1="${T}" y2="${T + ph}" x1="${r1(Xp(r.v))}" x2="${r1(Xp(r.v))}" class="vz-ref"/>`; });
     let leg = '', ly = T + 4, ci = -1, lw = 0;
-    series.forEach(s => {
-      if (!s.cont) ci++; const c = COLORS[ci % COLORS.length]; let d = '', pen = false;
-      const pts = s.kind === 's' ? s.pts.flatMap((p, j) => j ? [[p[0], s.pts[j - 1][1]], p] : [p]) : s.pts;
-      for (const [x, y] of pts) { if (!isFinite(y) || Math.abs(y) > 1e9) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${r1(Xp(x))} ${r1(Yp(y))}`; pen = true; }
+    lines.forEach(({ sr, pts: sp }) => {
+      if (!sr.cont) ci++; const c = COLORS[ci % COLORS.length]; let d = '', pen = false;
+      const q = sr.kind === 's' ? sp.flatMap((p, j) => j ? [[p[0], sp[j - 1][1]], p] : [p]) : sp;
+      for (const [x, y] of q) { if (!isFinite(y) || Math.abs(y) > 1e9) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${r1(Xp(x))} ${r1(Yp(y))}`; pen = true; }
       g += `<path d="${d}" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#${id}c)"/>`;
-      if (s.kind === 'p') g += s.pts.map(([x, y]) => `<circle cx="${r1(Xp(x))}" cy="${r1(Yp(y))}" r="3" fill="${c}"/>`).join('');
-      if (s.name) { lw = Math.max(lw, tw(s.name, 12) + 30); leg += `<line x1="${W - R - 8 - tw(s.name, 12) - 20}" x2="${W - R - 8 - tw(s.name, 12) - 6}" y1="${ly}" y2="${ly}" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>${label(W - R - 6, ly, s.name, { a: 'end', fs: 12 })}`; ly += 17; }
+      if (sr.kind === 'p') g += sp.map(([x, y]) => `<circle cx="${r1(Xp(x))}" cy="${r1(Yp(y))}" r="3" fill="${c}"/>`).join('');
+      if (sr.name) { lw = Math.max(lw, tw(sr.name, 12) + 30); leg += `<line x1="${W - R - 8 - tw(sr.name, 12) - 20}" x2="${W - R - 8 - tw(sr.name, 12) - 6}" y1="${ly}" y2="${ly}" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>${label(W - R - 6, ly, sr.name, { a: 'end', fs: 12 })}`; ly += 17; }
     });
-    const dense = s => { const q = (s.kind === 's' ? s.pts.flatMap((p, j) => j ? [[p[0], s.pts[j - 1][1]], p] : [p]) : s.pts).filter(p => isFinite(p[1])).map(p => [Xp(p[0]), Yp(p[1])]); return q.flatMap((p, j) => j ? Array.from({ length: 8 }, (_, k) => [q[j - 1][0] + (p[0] - q[j - 1][0]) * (k + 1) / 8, q[j - 1][1] + (p[1] - q[j - 1][1]) * (k + 1) / 8]) : [p]); };
-    const curvePts = series.flatMap(dense), refBoxes = [], refPts = [];
+    // 线段（如随滑块移动的截面线）和点
+    P.segs.forEach(sg => { const [[ax1, ay1], [ax2, ay2]] = sg.q.map(([a, b]) => [safe(a, s), safe(b, s)]); if (![ax1, ay1, ax2, ay2].every(isFinite)) return; g += `<line x1="${r1(Xp(ax1))}" y1="${r1(Yp(ay1))}" x2="${r1(Xp(ax2))}" y2="${r1(Yp(ay2))}" class="vz-seg" clip-path="url(#${id}c)"/>`; if (sg.s) g += label((Xp(ax1) + Xp(ax2)) / 2 + 6, (Yp(ay1) + Yp(ay2)) / 2, sg.s, { a: 'start', cls: 'vz-rlb', fs: 11 }); });
+    const dense = l => { const q = (l.sr.kind === 's' ? l.pts.flatMap((p, j) => j ? [[p[0], l.pts[j - 1][1]], p] : [p]) : l.pts).filter(p => isFinite(p[1])).map(p => [Xp(p[0]), Yp(p[1])]); return q.flatMap((p, j) => j ? Array.from({ length: 8 }, (_, k) => [q[j - 1][0] + (p[0] - q[j - 1][0]) * (k + 1) / 8, q[j - 1][1] + (p[1] - q[j - 1][1]) * (k + 1) / 8]) : [p]); };
+    const curvePts = lines.flatMap(dense), refBoxes = [], refPts = [];
     let refLabels = '';
-    refs.forEach(r => {
+    rv.forEach(r => {
       if (!r.name) return;
       if (r.k === 'h') {
         const ry = Yp(r.v), yy = ry - 8 < T + 8 ? ry + 10 : ry - 8, w = tw(r.name, 11);
@@ -134,16 +230,84 @@ const Viz = (() => {
         refPts.push([bx0, vy], [bx0 + w / 2, vy], [bx1, vy]);
       }
     });
-    notes.forEach(n => g += label(Xp(n.x), Yp(n.y), n.s, { cls: 'vz-note', fs: 12 }));
+    // 区间说明文字放在区间中部；点的名字放在点的上方（贴近顶边时放到下方）
+    P.bands.forEach(b => { if (!b.s) return; const a = safe(b.a, s), z = safe(b.b, s); if (!isFinite(a) || !isFinite(z)) return; const mx = (cx(a) + cx(z)) / 2; String(b.s).split(/\\n|\n/).forEach((ln, i, arr) => { refLabels += label(mx, T + ph * .42 + (i - (arr.length - 1) / 2) * 15, ln, { cls: 'vz-blb' + (b.warn ? ' warn' : ''), fs: 11.5 }); }); });
+    pts.forEach(p => {
+      const px = Xp(p.X), py = Yp(p.Y); if (px < L - 1 || px > W - R + 1 || py < T - 1 || py > T + ph + 1) return;
+      g += `<circle cx="${r1(px)}" cy="${r1(py)}" r="4.2" class="vz-pt${p.warn ? ' warn' : p.dyn ? ' dyn' : ''}"/>`;
+      if (p.s) { const w = tw(p.s, 11.5), lx = Math.max(L + w / 2, Math.min(W - R - w / 2, px)), up = py - 14 > T + 4; refLabels += label(lx, up ? py - 13 : py + 14, p.s, { cls: 'vz-plb' + (p.warn ? ' warn' : ''), fs: 11.5 }); }
+    });
+    P.notes.forEach(n => { const x = safe(n.x, s), y = safe(n.y, s); if (isFinite(x) && isFinite(y)) g += label(Xp(x), Yp(y), n.s, { cls: 'vz-note', fs: 12 }); });
     g += refLabels;
     if (leg) { // 图例放到曲线和标注最少的角落
-      const bh = ly - T + 2, pts = curvePts.concat(refPts, notes.flatMap(n => [[Xp(n.x) - 8, Yp(n.y)], [Xp(n.x) + 8, Yp(n.y)]]));
+      const bh = ly - T + 2, lp = curvePts.concat(refPts, pts.map(p => [Xp(p.X), Yp(p.Y)]));
       const spots = [T - 6, T + ph * .3, T + ph * .55, T + ph - bh - 12].flatMap(y => [[W - R - lw - 6, y], [L + 8, y]]);
-      const cnt = ([x, y]) => pts.filter(([px, py]) => px >= x - 4 && px <= x + lw + 10 && py >= y - 4 && py <= y + bh + 4).length;
-      const [bx, by] = spots.reduce((b, s) => cnt(s) < cnt(b) ? s : b), dx = bx - (W - R - lw - 6), dy = by - (T - 6);
+      const cnt = ([x, y]) => lp.filter(([px, py]) => px >= x - 4 && px <= x + lw + 10 && py >= y - 4 && py <= y + bh + 4).length;
+      const [bx, by] = spots.reduce((b, sp) => cnt(sp) < cnt(b) ? sp : b), dx = bx - (W - R - lw - 6), dy = by - (T - 6);
       leg = `<g transform="translate(${r1(dx)} ${r1(dy)})"><rect x="${r1(W - R - lw - 6)}" y="${T - 6}" width="${r1(lw + 6)}" height="${bh}" rx="6" class="vz-leg"/>${leg}</g>`;
     }
     return svg(W, H, arrowDef(id + 'a') + g + leg, 'vz-plot');
+  }
+  const plot = src => drawPlot(parsePlot(src));
+
+  /* ---------- 绕 x 轴旋转体（canvas 画 3D 曲面，手指拖动旋转）---------- */
+  function draw3D(cv, P, s, view) {
+    const sr = P.series[P.rev - 1]; if (!sr) return;
+    const box = cv.parentElement, Wc = box.clientWidth; if (!Wc) return;
+    const Hc = Math.round(Math.min(340, Wc * .66)), dpr = Math.min(2, devicePixelRatio || 1);
+    if (cv.width !== Math.round(Wc * dpr) || cv.height !== Math.round(Hc * dpr)) { cv.width = Math.round(Wc * dpr); cv.height = Math.round(Hc * dpr); cv.style.height = Hc + 'px'; }
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, Wc, Hc);
+    const cs = getComputedStyle(box), col = v => cs.getPropertyValue(v).trim();
+    const rgb = c => { ctx.fillStyle = '#000'; ctx.fillStyle = c; const m = ctx.fillStyle.match(/^#(\w\w)(\w\w)(\w\w)/); return m ? m.slice(1).map(h => parseInt(h, 16)) : (ctx.fillStyle.match(/[\d.]+/g) || [80, 120, 220]).slice(0, 3).map(Number); };
+    const acc = rgb(col('--accent') || '#3461f0').map(v => v * .72 + 255 * .28), warn = col('--warn') || '#e0a100', ink2 = col('--ink-2') || '#888', sep = col('--sep') || '#ccc';
+    const [x0, x1] = plotX(P), [a, b] = sr.dom || [x0, x1], N = 72, M = 36;
+    const xsN = Array.from({ length: N + 1 }, (_, i) => a + (b - a) * i / N), rs = xsN.map(x => { const r = safe(sr.fn, s, x); return isFinite(r) ? Math.abs(r) : NaN; });
+    const maxR = Math.max(1e-6, ...rs.filter(isFinite)), Lw = 2.4, sx = Lw / (b - a || 1), sR = maxR * sx < .42 ? .42 / maxR : sx, mid = (a + b) / 2;
+    const cyw = Math.cos(view.yaw), syw = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+    const rot = (X, Y, Z) => { const x1r = X * cyw + Z * syw, z1 = -X * syw + Z * cyw; return [x1r, Y * cp - z1 * sp, Y * sp + z1 * cp]; };
+    const sc = Math.min(Wc / (Lw * 1.3), Hc / (Lw * .95)), D = 4.5;
+    const prj = ([X, Y, Z]) => { const f = D / (D - Z); return [Wc / 2 + X * f * sc, Hc / 2 - Y * f * sc, Z]; };
+    const W3 = (x, r, th) => rot((x - mid) * sx, r * sR * Math.cos(th), r * sR * Math.sin(th));
+    // 曲面：四边形按深度从远到近画（画家算法），按法线明暗着色
+    const quads = [], th = j => j / M * Math.PI * 2, Lv = [-.35, .62, .7], ln = Math.hypot(...Lv);
+    for (let i = 0; i < N; i++) {
+      if (!isFinite(rs[i]) || !isFinite(rs[i + 1])) continue;
+      for (let j = 0; j < M; j++) {
+        const p = [W3(xsN[i], rs[i], th(j)), W3(xsN[i + 1], rs[i + 1], th(j)), W3(xsN[i + 1], rs[i + 1], th(j + 1)), W3(xsN[i], rs[i], th(j + 1))];
+        const u = p[1].map((v, k) => v - p[0][k]), w = p[3].map((v, k) => v - p[0][k]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], nl = Math.hypot(...n) || 1;
+        let lam = (n[0] * Lv[0] + n[1] * Lv[1] + n[2] * Lv[2]) / nl / ln; if (n[2] < 0) lam = -lam * .5;
+        quads.push({ z: (p[0][2] + p[1][2] + p[2][2] + p[3][2]) / 4, q: p.map(prj), sh: Math.max(0, lam) });
+      }
+    }
+    quads.sort((m, n) => m.z - n.z);
+    // 整体居中：按曲面投影的外框平移画布（转到任何角度都不偏到一边）
+    let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9; quads.forEach(({ q }) => q.forEach(([px, py]) => { bx0 = Math.min(bx0, px); bx1 = Math.max(bx1, px); by0 = Math.min(by0, py); by1 = Math.max(by1, py); }));
+    if (quads.length) ctx.translate(Wc / 2 - (bx0 + bx1) / 2, Hc / 2 - (by0 + by1) / 2 - 8);
+    // 坐标轴（虚线）：先画一遍，曲面画完再淡淡地画一遍，像透过曲面看到轴
+    const axL = prj(rot(-Lw / 2 - .3, 0, 0)), axR = prj(rot(Lw / 2 + .35, 0, 0));
+    const drawAxis = alpha => { ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = ink2; ctx.lineWidth = 1.4; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(axL[0], axL[1]); ctx.lineTo(axR[0], axR[1]); ctx.stroke(); ctx.restore(); };
+    drawAxis(.9);
+    for (const { q, sh } of quads) {
+      // 漫反射（主题强调色按明暗缩放）+ 一点柔和高光，深浅主题下都有立体感
+      const hl = Math.pow(sh, 6) * 70, c = `rgba(${acc.map(v => Math.round(Math.min(255, v * (.5 + .55 * sh) + hl))).join(',')},.95)`;
+      ctx.fillStyle = c; ctx.strokeStyle = c; ctx.lineWidth = .7; ctx.beginPath(); ctx.moveTo(q[0][0], q[0][1]); for (let k = 1; k < 4; k++) ctx.lineTo(q[k][0], q[k][1]); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    drawAxis(.55);
+    // 刻度：写在旋转体下方
+    ctx.fillStyle = ink2; ctx.font = '12px ' + (cs.getPropertyValue('--ui') || 'system-ui'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tk = P.xt?.length && P.xt.every(t => t.at != null) ? P.xt.filter(t => t.at >= a && t.at <= b) : ticks(a, b, 4).map(v => ({ at: v, s: fmtN(v) }));
+    // 刻度贴着旋转体下沿写（该处半径 + 一点间距），转到哪个角度都跟着曲面走
+    tk.forEach(t => { const r = safe(sr.fn, s, t.at), y = -(isFinite(r) ? Math.abs(r) * sR : 0) - .16; const [px, py] = prj(rot((t.at - mid) * sx, y * cp, -y * sp)); ctx.fillText(t.s, px, py); });
+    if (P.xl) { const [px, py] = prj(rot(Lw / 2 + .5, 0, 0)); ctx.fillText('x', px, py); }
+    // 随第一个滑块移动的截面圆
+    const k = P.sliders[0] && s[P.sliders[0].name], rk = k != null && k >= a && k <= b ? safe(sr.fn, s, k) : NaN;
+    if (isFinite(rk)) {
+      const ring = Array.from({ length: 65 }, (_, j) => prj(W3(k, Math.abs(rk), j / 64 * Math.PI * 2)));
+      ctx.beginPath(); ring.forEach(([px, py], j) => j ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.closePath();
+      ctx.save(); ctx.globalAlpha = .28; ctx.fillStyle = warn; ctx.fill(); ctx.restore();
+      ctx.strokeStyle = warn; ctx.lineWidth = 2.6; ctx.setLineDash([]); ctx.stroke();
+    }
+    void sep;
   }
 
   /* ---------- graph ---------- */
@@ -446,8 +610,21 @@ const Viz = (() => {
     if (!(lang in KINDS)) throw new Error('暂不支持这种图');
     return KINDS[lang](code);
   };
+  /* ---------- 可交互的函数图像：滑块、实时读数、2D / 旋转体 3D 切换（交互逻辑见 033-vizview.js 的 VizIP）---------- */
+  const fmtV = v => !isFinite(v) ? '—' : Math.abs(v) >= 1e4 ? v.toExponential(2) : String(+v.toFixed(Math.abs(v) >= 10 ? 1 : 3));
+  const stepOf = sl => { const r = sl.b - sl.a, p = Math.pow(10, Math.floor(Math.log10(r / 200))); return +(p).toPrecision(1); };
+  const plotHint = (P, s) => { const sl = P.sliders[0]; if (!sl) return ''; const v = s[sl.name]; return P.hints.find(h => v >= h.a - 1e-9 && v <= h.b + 1e-9)?.s || ''; };
+  const plotReadouts = (P, s) => P.vals.map(v => fmtV(safe(v.fn, s)));
+  function ipHTML(P, code) {
+    const s = plotVals(P), rd = plotReadouts(P, s), hint = plotHint(P, s);
+    const mode = P.rev ? `<div class="seg vz-mode"><button aria-pressed="true" data-vm="2d">平面图像</button><button aria-pressed="false" data-vm="3d">绕 x 轴旋转体</button></div>` : '';
+    const vals = P.vals.length ? `<div class="vz-vals">${P.vals.map((v, i) => `<span>${esc(v.label)} = <b class="num" data-vv="${i}">${rd[i]}</b></span>`).join('')}</div>` : '';
+    const ctl = P.sliders.map((sl, i) => `<div class="vz-ctl"><div class="vz-ctl-h"><span class="vz-ctl-l">${esc(sl.label || sl.name)}</span>${i === 0 && P.hints.length ? `<span class="vz-hint" data-vh>${esc(hint)}</span>` : ''}</div><div class="vz-ctl-r"><button class="vz-play" data-vplay="${i}" aria-label="自动演示">${ico('play', '', 'fill')}</button><input type="range" min="${sl.a}" max="${sl.b}" step="${stepOf(sl)}" value="${sl.v}" data-vsl="${i}" aria-label="${esc(sl.label || sl.name)}"><output class="vz-out num" data-vo="${i}">${fmtV(sl.v)}</output></div></div>`).join('');
+    return `<figure class="viz vz-ip" data-ip="${esc(code)}" title="拖动滑块观察变化">${mode}${vals}<div class="vz-stage">${drawPlot(P, s)}</div>${ctl}<span class="vz-zoom" aria-hidden="true">${ico('grow')}</span></figure>`;
+  }
   return {
     has: lang => lang in KINDS || lang === 'mermaid',
+    parsePlot, drawPlot, draw3D, plotVals, plotHint, plotReadouts, fmtV,
     render(lang, code, opt = {}) {
       czCtx = { card: !!opt.cloze, next: opt.nextCz || (() => czCtx.n++), n: 0, count: 0, revealAll: !!opt.revealAll, revealed: opt.revealed || null };
       try {
@@ -458,6 +635,7 @@ const Viz = (() => {
           const dots = steps.map((_, i) => `<button class="vz-dot${i ? '' : ' on'}" data-vdot="${i}" aria-label="第 ${i + 1} 步"></button>`).join('');
           return `<figure class="viz viz-steps" data-vsi="0" title="点开放大查看"><div class="vz-frames">${frs}</div><div class="vz-bar"><button class="vz-sb" data-vs="-1" aria-label="上一步" disabled>${ico('back')}</button><div class="vz-sc"><span class="vz-sd">${dots}</span><span class="vz-sn num">1/${steps.length}</span>${steps[0].title ? `<span class="vz-st">${esc(steps[0].title)}</span>` : '<span class="vz-st" hidden></span>'}</div><button class="vz-sb" data-vs="1" aria-label="下一步">${ico('chev')}</button></div>${eyeBtn()}<span class="vz-zoom" aria-hidden="true">${ico('grow')}</span></figure>`;
         }
+        if (lang === 'plot') { const P = parsePlot(code); if ((P.sliders.length || P.rev) && !P.bars) return ipHTML(P, code); }
         const out = renderOne(lang, code);
         return `<figure class="viz" title="点开放大查看">${out}${eyeBtn()}<span class="vz-zoom" aria-hidden="true">${ico('grow')}</span></figure>`;
       }

@@ -3,7 +3,7 @@
    手势：双指缩放、单指拖动、双击放大/还原；电脑上按住 Ctrl 滚轮或触控板捏合缩放，滚轮拖动。 */
 const VizView = {
   open(fig) {
-    const src = $('.vz-fr:not([hidden]) svg', fig) || $('svg', fig); if (!src) return;
+    const src = $('.vz-fr:not([hidden]) svg', fig) || $('.vz-stage > svg', fig) || $('svg', fig); if (!src || src.closest('button')) return;
     const vb = src.viewBox.baseVal, bw = vb.width || src.getBBox().width, bh = vb.height || src.getBBox().height;
     const w = h(`<div class="vzv" role="dialog" aria-label="查看图示">
       <div class="vzv-sc"><div class="vzv-in viz"></div></div>
@@ -89,5 +89,69 @@ document.addEventListener('click', e => {
     setVizStep(fig, to); Motion.haptic(); return;
   }
   const f = e.target.closest('figure.viz');
-  if (f && !e.target.closest('a,button,.vzv,.vz-cz,.vz-bar')) VizView.open(f);
+  if (f && !e.target.closest('a,button,input,output,canvas,.vzv,.vz-cz,.vz-bar,.vz-ctl,.vz-mode,.vz-vals') && !f.classList.contains('is3d')) VizView.open(f);
 });
+
+/* ============ 可交互的函数图像：拖滑块实时重画、读数和提示跟着变；旋转体 3D 可以拖动旋转 ============ */
+/* 图的 HTML 只带源码（data-ip），状态在第一次操作时才建立，所以缓存的 HTML、聊天记录里的图都能直接用 */
+const VizIP = {
+  st: new WeakMap(),
+  get(fig) {
+    let o = VizIP.st.get(fig);
+    if (!o) {
+      const P = Viz.parsePlot(fig.dataset.ip), s = Viz.plotVals(P);
+      $$('[data-vsl]', fig).forEach(r => { const sl = P.sliders[+r.dataset.vsl]; if (sl) s[sl.name] = +r.value; });
+      o = { P, s, mode: '2d', view: { yaw: -.62, pitch: .36 }, raf: 0, play: null }; VizIP.st.set(fig, o);
+    }
+    return o;
+  },
+  /* 合并到下一帧再画，拖得再快每帧也只画一次 */
+  draw(fig) { const o = VizIP.get(fig); if (!o.raf) o.raf = requestAnimationFrame(() => { o.raf = 0; VizIP.paint(fig, o); }); },
+  paint(fig, o) {
+    if (!fig.isConnected) return;
+    const stage = $('.vz-stage', fig);
+    if (o.mode === '3d') { let cv = $('canvas', stage); if (!cv) { stage.innerHTML = '<canvas class="vz-3d" aria-label="旋转体，左右拖动可以旋转"></canvas>'; cv = $('canvas', stage); VizIP.bind3D(fig, cv); } Viz.draw3D(cv, o.P, o.s, o.view); }
+    else stage.innerHTML = Viz.drawPlot(o.P, o.s);
+    Viz.plotReadouts(o.P, o.s).forEach((v, i) => { const b = $(`[data-vv="${i}"]`, fig); if (b) b.textContent = v; });
+    o.P.sliders.forEach((sl, i) => { const out = $(`[data-vo="${i}"]`, fig); if (out) out.textContent = Viz.fmtV(o.s[sl.name]); });
+    const h = $('[data-vh]', fig); if (h) h.textContent = Viz.plotHint(o.P, o.s);
+  },
+  /* 3D：单指 / 鼠标左右拖动转动，鼠标上下拖动俯仰（触摸时竖向留给页面滚动） */
+  bind3D(fig, cv) {
+    let p = null;
+    cv.addEventListener('pointerdown', e => { p = { x: e.clientX, y: e.clientY, id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch {} });
+    cv.addEventListener('pointermove', e => {
+      if (!p || e.pointerId !== p.id) return; const o = VizIP.get(fig), dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+      o.view.yaw += dx * .011; if (e.pointerType === 'mouse') o.view.pitch = Math.max(-1.2, Math.min(1.2, o.view.pitch + dy * .011)); VizIP.draw(fig);
+    });
+    const up = () => { p = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  },
+  stopPlay(o, fig) { if (!o.play) return; cancelAnimationFrame(o.play.raf); o.play = null; const b = fig && $('[data-vplay]', fig); if (b) b.innerHTML = ico('play', '', 'fill'); },
+  /* 自动演示：滑块从当前位置匀速扫到最右（已在最右时从最左开始），整程约 4 秒 */
+  togglePlay(fig, i) {
+    const o = VizIP.get(fig), sl = o.P.sliders[i], btn = $(`[data-vplay="${i}"]`, fig), r = $(`[data-vsl="${i}"]`, fig); if (!sl || !r) return;
+    if (o.play) return VizIP.stopPlay(o, fig);
+    let v0 = o.s[sl.name]; if (v0 >= sl.b - (sl.b - sl.a) * .01) v0 = sl.a;
+    const t0 = performance.now(), dur = 4000 * (sl.b - v0) / (sl.b - sl.a);
+    btn.innerHTML = ico('stop', '', 'fill');
+    const step = t => {
+      if (!fig.isConnected) return VizIP.stopPlay(o);
+      const k = Motion.ok() ? Math.min(1, (t - t0) / Math.max(1, dur)) : 1, v = v0 + (sl.b - v0) * k;
+      o.s[sl.name] = v; r.value = v; VizIP.paint(fig, o);
+      if (k < 1) o.play.raf = requestAnimationFrame(step); else VizIP.stopPlay(o, fig);
+    };
+    o.play = { raf: requestAnimationFrame(step) };
+  },
+};
+document.addEventListener('input', e => {
+  const r = e.target.closest?.('[data-vsl]'), fig = r?.closest('figure.vz-ip'); if (!fig) return;
+  const o = VizIP.get(fig), sl = o.P.sliders[+r.dataset.vsl]; if (!sl) return;
+  VizIP.stopPlay(o, fig); o.s[sl.name] = +r.value; VizIP.draw(fig);
+});
+document.addEventListener('click', e => {
+  const fig = e.target.closest?.('figure.vz-ip'); if (!fig) return;
+  const m = e.target.closest('[data-vm]'), pl = e.target.closest('[data-vplay]');
+  if (m) { const o = VizIP.get(fig); if (o.mode === m.dataset.vm) return; o.mode = m.dataset.vm; $$('[data-vm]', fig).forEach(b => b.setAttribute('aria-pressed', b === m)); fig.classList.toggle('is3d', o.mode === '3d'); VizIP.paint(fig, o); Motion.haptic(); }
+  else if (pl) { VizIP.togglePlay(fig, +pl.dataset.vplay); Motion.haptic(); }
+});
+addEventListener('resize', () => $$('figure.vz-ip.is3d').forEach(f => VizIP.draw(f)));

@@ -1182,6 +1182,54 @@ await run('页面转场：标签栏不跳、悬浮按钮随页面滑入、首屏
   await ctx.close();
 });
 
+await run('可交互的函数图像：滑块、读数、提示、旋转体 3D', async () => {
+  const { page, ctx, errors } = await newPage({ dark: true });
+  const SRC = ['```plot', 'x 0..2pi x', 'xt 0:0 | pi/4:π/4 | pi:π | 2pi:2π', 'f exp(-x/2)*sqrt(sin(x)) @0..pi', 'fill', 'band pi..2pi | 无定义 !', 'pt (pi/4, f1(pi/4)) 最高点', 'pt (2pi, 0) 孤立点 !',
+    'slider k 0..pi = 1.4 | 截面位置 x', 'seg (k, 0) (k, f1(k))', 'pt (k, f1(k))', 'val 半径 = f1(k)', 'val 面积 = pi*f1(k)^2', 'val 切线斜率 = f1\'(k)', 'val 体积 = pi*I2(0, k)', 'f f1(x)^2 | -',
+    'hint 0..pi/4 | 递增', 'hint pi/4..pi | 递减', 'rev', '```'].join('\n');
+  // 辅助曲线写在引用它的读数后面也可以（读数在所有曲线之后才编译）
+  await page.evaluate(src => { $('#view').innerHTML = `<div class="wrap" style="padding-top:60px"><div class="md" id="ipt">${md(src)}</div><div class="md" id="ips">${md('```plot\nf x^2\n```')}</div></div>`; scrollTo(0, 0); }, SRC);
+  await page.waitForTimeout(200);
+  const st = () => page.evaluate(() => ({ vals: [...document.querySelectorAll('#ipt [data-vv]')].map(b => b.textContent), hint: $('#ipt [data-vh]')?.textContent, path: $('#ipt .vz-stage svg .vz-seg')?.getAttribute('x1'), out: $('#ipt [data-vo="0"]').textContent }));
+  const s0 = await st();
+  check(await page.locator('#ipt figure.vz-ip').count() === 1 && await page.locator('#ips figure.vz-ip').count() === 0, '加了滑块的 plot 是可交互图，普通 plot 不受影响');
+  check(s0.vals[0] === '0.493' && s0.vals[1] === '0.763' && s0.hint === '递减' && s0.out === '1.4', `初始读数与提示正确（${s0.vals.join(' / ')}，${s0.hint}）`);
+  check(await page.locator('#ipt .vz-pt.warn').count() === 1 && await page.locator('#ipt .vz-pt.dyn').count() === 1 && await page.locator('#ipt .vz-band.warn').count() === 1 && await page.locator('#ipt .vz-fill').count() === 1, '点（静态 / 随滑块 / 红色）、区间底色和涂色都画出来了');
+  await page.locator('#ipt [data-vsl="0"]').evaluate(r => { r.value = .5; r.dispatchEvent(new Event('input', { bubbles: true })); }); await page.waitForTimeout(80);
+  const s1 = await st();
+  check(s1.vals[0] !== s0.vals[0] && s1.path !== s0.path && s1.hint === '递增' && s1.out === '0.5', `拖动滑块：读数、截面线、提示实时变化（${s1.vals.join(' / ')}，${s1.hint}）`);
+  const slope = +s1.vals[2], exact = Math.exp(-.25) * (-.5 * Math.sqrt(Math.sin(.5)) + Math.cos(.5) / (2 * Math.sqrt(Math.sin(.5))));
+  const vol = +s1.vals[3], vEx = await page.evaluate(() => { let s = 0; const n = 2000; for (let i = 0; i < n; i++) { const x = (i + .5) / n * .5; s += Math.exp(-x) * Math.sin(x); } return Math.PI * s * .5 / n; });
+  check(Math.abs(slope - exact) < 2e-3 && Math.abs(vol - vEx) < 2e-3, `导数与积分（f1'、I2）算得对（斜率 ${slope}，体积 ${vol}）`);
+  // 3D：切换后画在 canvas 上，拖动会转动
+  await page.click('#ipt [data-vm="3d"]'); await page.waitForTimeout(150);
+  const px = () => page.evaluate(() => { const c = $('#ipt canvas.vz-3d'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, h = 0; for (let i = 3; i < d.length; i += 16) if (d[i] > 0) { n++; h = (h * 31 + d[i - 3] + d[i - 2] * 7) >>> 0; } return { n, h }; });
+  const p0 = await px();
+  check(p0.n > 500 && await page.locator('#ipt.vz-ip, #ipt figure.is3d').count() === 1, '切换到旋转体 3D：画出了曲面');
+  const cb = await page.locator('#ipt canvas.vz-3d').boundingBox();
+  await page.mouse.move(cb.x + 80, cb.y + 80); await page.mouse.down(); await page.mouse.move(cb.x + 200, cb.y + 40, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(80);
+  check((await px()).h !== p0.h && !(await page.locator('.vzv').count()), '拖动 3D 视图会旋转，不会打开放大查看');
+  // 自动演示：滑块从当前位置扫到最右
+  await page.click('#ipt [data-vplay="0"]'); await page.waitForTimeout(4400);
+  check(Math.abs(+(await page.locator('#ipt [data-vsl="0"]').inputValue()) - Math.PI) < .02, '▶ 自动演示把滑块扫到最右');
+  await page.click('#ipt [data-vm="2d"]'); await page.waitForTimeout(100);
+  check(await page.locator('#ipt .vz-stage > svg').count() === 1, '切回平面图像');
+  // 写错时显示原文和原因，不会整段报错
+  await page.evaluate(() => { $('#ips').innerHTML = md('```plot\nslider x 0..1\nf x\n```'); });
+  check(await page.locator('#ips pre.fig').count() === 1, '滑块名写成 x 等保留字时给出错误说明');
+  // 在详解页里横向拖滑块：只改数值，不会把详解页滑走
+  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(600); await page.click('#start'); await page.waitForSelector('.post');
+  await page.evaluate(() => { const el = [...document.querySelectorAll('#feed [data-pk]')].find(e => Feed.posts.get(e.dataset.pk).it.d?.includes('slider')); Detail.open(Feed.posts.get(el.dataset.pk), 'd', el); });
+  await page.waitForTimeout(700);
+  const r = page.locator('.dtl [data-vsl="1"]'); await r.scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
+  const rb = await r.boundingBox(), v0 = +(await r.inputValue()), cdp = await ctx.newCDPSession(page), y = rb.y + rb.height / 2;
+  const td = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await td('touchStart', rb.x + rb.width * .5); for (let i = 1; i <= 10; i++) { await td('touchMove', rb.x + rb.width * (.5 + .045 * i)); await page.waitForTimeout(16); } await td('touchEnd'); await page.waitForTimeout(500);
+  check(await page.locator('.dtl').count() === 1 && await page.evaluate(() => !!Detail.cur) && +(await r.inputValue()) > v0, '详解页里向右拖滑块：数值变大，详解页不会被滑走');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('图标动效', async () => {
   const { page, ctx, errors } = await newPage();
   const iconAnims = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.target?.dataset?.icon).map(a => a.effect.target.dataset.icon));
