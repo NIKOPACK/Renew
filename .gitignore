@@ -10,3 +10,4 @@ tests/screenshots/
 .vscode/
 tests/eval/rendered/
 tests/eval/photos/
+bombadil-out/
