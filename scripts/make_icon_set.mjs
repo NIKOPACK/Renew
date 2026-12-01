@@ -30,7 +30,9 @@ const MAP = {
   speaker: 'speaker-high', bookbm: 'book-bookmark',
   // 学情分析：错因、学情、补弱、录题、已攻克
   compass: 'compass', hourglass: 'hourglass-medium', calc: 'calculator', bolt: 'lightning', insight: 'chart-bar',
-  repeat: 'repeat', trophy: 'trophy', aim: 'crosshair', printer: 'printer', scan: 'scan', gauge: 'gauge'
+  repeat: 'repeat', trophy: 'trophy', aim: 'crosshair', printer: 'printer', scan: 'scan', gauge: 'gauge',
+  // 首页内容：自定义卡片、置顶、分支（倒计时沿用上面的 hourglass）
+  sliders: 'sliders-horizontal', pin: 'push-pin', grid: 'squares-four'
 };
 // 这些图标在 Phosphor duotone 中带人工底框/底圆，叠加在浅色按钮上会显得生硬，去掉底层
 const NO_DUO_BG = new Set(['plus', 'minus', 'download', 'upload', 'sync', 'grow', 'close', 'x', 'check', 'send', 'back', 'chev', 'down']);

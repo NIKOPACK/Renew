@@ -1327,3 +1327,44 @@ svg.ic{transform-origin:50% 50%}
 .viz .vz-pt.warn{fill:var(--bad)}
 .viz .vz-plb{fill:var(--ink);font-weight:500;paint-order:stroke;stroke:var(--viz-bg,var(--surface));stroke-width:4px;stroke-linejoin:round}
 .viz .vz-plb.warn{fill:var(--bad)}
+
+/* 首页内容：置顶卡片、穿插卡片（文字 / 倒计时 / AI 每日 / 笔记回顾）与「首页内容」弹层 */
+.feed.hws{padding-bottom:0;margin-bottom:14px}
+.ptype.hc{color:var(--ink-2)}
+.ptype.hc .ic{width:14px;height:14px;color:var(--accent)}
+.hcard .ph .src .ic{width:13px;height:13px;color:var(--ink-3)}
+.hcard .md{margin-top:4px}
+.hc-snip{margin:6px 0 0;color:var(--ink-2);font-size:15px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.hc-count{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:4px}
+.hc-count .t{flex:1 1 100%;font-size:17px;font-weight:600;letter-spacing:-.01em}
+.hc-count b{font-size:44px;font-weight:650;letter-spacing:-.03em;line-height:1.05;color:var(--accent)}
+.hc-count .u{font-size:15px;color:var(--ink-2)}
+.hc-date{display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--ink-3);margin-top:8px}
+.hc-date .ic{width:13px;height:13px}
+.hc-wait{display:flex;align-items:center;gap:8px;color:var(--ink-2);font-size:14px;margin-top:12px}
+.hc-gen{margin-top:12px}
+.hico{width:30px;height:30px;border-radius:9px;background:var(--fill);display:grid;place-items:center;flex:none;color:var(--accent)}
+.hico .ic{width:17px;height:17px}
+.rowi.sub{padding-left:32px}
+.hrng{text-align:left;min-width:0}
+.hrng .m{display:flex;align-items:center;gap:4px}
+.hrng .m .ic{width:13px;height:13px;flex:none}
+.endc.slim{padding:4px 0 0}
+/* 课程的「卡片」分支；手动编辑知识点和题目 */
+.brico{width:17px;height:17px;vertical-align:-2px;margin-right:6px;color:var(--accent)}
+.gh .link{display:inline-flex;align-items:center;gap:3px}
+.gh .link .ic{width:14px;height:14px}
+.qrow{display:flex;align-items:center}
+.qrow>.rowi{flex:1;min-width:0}
+.qrow>.qed{flex:none;margin-right:8px;color:var(--ink-3)}
+.oped{display:flex;flex-direction:column;gap:8px}
+.oprow{display:flex;align-items:center;gap:8px}
+.oprow .inp{flex:1;min-width:0}
+.opk{width:34px;height:34px;border-radius:50%;flex:none;display:grid;place-items:center;padding:0;font-weight:650;font-size:14px;background:var(--fill);color:var(--ink-2)}
+.opk.on{background:var(--good);color:#fff}
+.oprow .ibtn{color:var(--ink-3)}
+/* 调整顺序 */
+.ic.up{transform:rotate(180deg)}
+.ordrow{padding-right:10px;gap:8px}
+.ordn{width:22px;text-align:center;color:var(--ink-3);font-size:13px;flex:none}
+.ordrow .ibtn:disabled{opacity:.25}
