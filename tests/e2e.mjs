@@ -123,8 +123,24 @@ await run('学习主流程', async () => {
   const row = page.locator('.post [data-act="detail"]').first(); await row.scrollIntoViewIfNeeded(); await page.waitForTimeout(500);
   const pr = await row.boundingBox();
   await swipe(W * .85, W * .2, pr.y + pr.height / 2); check(await page.locator('.dtl').count() === 1, '卡片向左滑打开详解页');
-  await page.keyboard.press('Escape'); await page.waitForTimeout(400); check(await page.locator('.dtl').count() === 0, 'Esc 关闭详解页');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(600); check(await page.locator('.dtl').count() === 0, 'Esc 关闭详解页');
   await swipe(W * .6, W * .45, pr.y + pr.height / 2); check(await page.locator('.dtl').count() === 0, '轻微左滑不打开');
+  // 卡片式跟手：拖动时原卡片跟手左移，详解以卡片形态（圆角外框）从右侧跟进；停住再松手（未过半）两张卡片弹回；拖过半松手展开成整页
+  {
+    const y = pr.y + pr.height / 2, td = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const drag = async dist => { await td('touchStart', W * .88); for (let i = 1; i <= 12; i++) { await td('touchMove', W * .88 - dist * i / 12); await page.waitForTimeout(16); } };
+    await drag(W * .35);
+    const mid = await page.evaluate(() => ({ cd: !!Detail.c?.cd, clip: getComputedStyle($('.dtl')).clipPath, ghost: $('.dtl-card-ghost')?.style.transform || '', hidden: [...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.visibility === 'hidden'), blur: getComputedStyle($('.dtl-scrim')).backdropFilter, shadow: !!$('.dtl-frame') }));
+    check(mid.cd && /^inset\(.*round/.test(mid.clip) && /translate3d\(-.*scale\(0\.9/.test(mid.ghost) && mid.hidden && mid.shadow, '左滑时原卡片跟手左移并后退变小，详解以浮起的卡片形态从右侧跟进');
+    check(/blur/.test(mid.blur), '背景模糊压暗');
+    await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(700);
+    check(await page.locator('.dtl, .dtl-scrim').count() === 0, '停住后松手（未过半）两张卡片弹回');
+    check(await page.evaluate(() => ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.transform || e.style.opacity || e.style.visibility) && !document.querySelector('.dtl-card-ghost,.dtl-frame') && [...$('#view').children, $('.tabbar')].every(e => !e.style.transform)), '弹回后卡片和页面复位');
+    await drag(W * .75); await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(700);
+    check(await page.evaluate(() => !!$('.dtl') && getComputedStyle($('.dtl')).clipPath === 'none' && Detail.c.x === 0 && !Detail.c.cd), '拖过一半松手：展开成整页');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(700);
+    check(await page.evaluate(() => !$('.dtl') && ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.visibility || e.style.transform)), '返回后缩回卡片，没有残留');
+  }
   for (let i = 0; i < 8; i++) { const b = page.locator('.post .rate[data-g="3"]:not(.on)').first(); if (!(await b.count())) break; await b.scrollIntoViewIfNeeded(); await b.click(); await page.waitForTimeout(200); }
   const n = await page.evaluate(() => todayStats().n); check(n > 0, `评分后计入今日新学（${n}）`);
   await page.evaluate(() => document.querySelector('[data-step="practice"]').click()); await page.waitForSelector('.post .opt, .post .tf'); await page.waitForTimeout(400);
@@ -989,6 +1005,24 @@ await run('学情可视化：深色模式', async () => {
   await ctx.close();
 });
 
+await run('学习日历月视图', async () => {
+  const { page, ctx, errors } = await newPage();
+  await page.evaluate(() => { const t = dayKey(); S().stats[t] = { n: 3, r: 2, ok: 3, bad: 1, sec: 300 }; S().stats[addDays(t, -40)] = { n: 4, r: 0, ok: 0, bad: 0, sec: 60 }; S().checkins[t] = 1; go('review', {}, { tab: true }); });
+  await page.waitForTimeout(700);
+  const sz = await page.locator('#cal .cd.today').evaluate(e => [e.offsetWidth, e.offsetHeight]);
+  check(sz[0] >= 36 && sz[1] >= 36, `日历每天一格，便于点按（${sz.join('×')}）`);
+  check(await page.locator('#cal .cd.today .ckd').count() === 1, '打卡日有标记');
+  check(await page.locator('#cal [data-cal="1"]').isDisabled(), '当前月不能再往后翻');
+  const m0 = await page.locator('#cal .calh b').textContent();
+  await page.click('#cal [data-cal="-1"]'); await page.waitForTimeout(400);
+  check(await page.locator('#cal .calh b').textContent() !== m0, '点箭头切换到上个月');
+  await page.click('#cal [data-cal="1"]'); await page.waitForTimeout(400);
+  await page.locator('#cal .cd.today').click(); await page.waitForTimeout(500);
+  check(await page.locator('.sheet-h h2').first().textContent() === '今天', '点某一天打开当天记录');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('学情分析：走查问题回归', async () => {
   const { page, ctx, errors } = await newPage({ native: true }); let hold = null, solveFail = false;
   await page.route('https://api.deepseek.com/**', async r => {
@@ -1071,6 +1105,73 @@ await run('错题本移出与连续答错', async () => {
   await ctx.close();
 });
 
+await run('分段控件拖动与设置页', async () => {
+  const { page, ctx, errors } = await newPage();
+  await page.evaluate(() => go('settings')); await page.waitForTimeout(700);
+  await page.locator('#s-ret').scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+  const ret = () => page.evaluate(() => plan().retention), sy0 = await page.evaluate(() => scrollY);
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const drag = async (from, to) => {
+    const a = await page.locator(`#s-ret button:has-text("${from}")`).boundingBox(), z = await page.locator(`#s-ret button:has-text("${to}")`).boundingBox(), y = a.y + a.height / 2;
+    await touch('touchStart', a.x + a.width / 2, y);
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', a.x + a.width / 2 + (z.x - a.x) * i / 10, y); await page.waitForTimeout(16); }
+    await touch('touchEnd'); await page.waitForTimeout(500);
+  };
+  const r0 = await ret(), from = r0 === .9 ? '90%' : null;
+  check(from, '默认保持率 90%');
+  await drag('90%', '95%'); check(await ret() === .95, '分段控件向右拖动选中 95%');
+  await drag('95%', '85%'); check(await ret() === .85, '分段控件向左拖动选中 85%');
+  check(await page.locator('.segthumb').count() === 0, '拖动结束后不留滑块');
+  check(Math.abs(await page.evaluate(() => scrollY) - sy0) < 2, '改设置后页面不跳回顶部');
+  check(await page.locator('[data-mr="50"] svg[data-icon="plus"]').count() === 1 && await page.locator('[data-mr="-50"] svg[data-icon="minus"]').count() === 1, '加减按钮使用图标');
+  await page.click('[data-mr="50"]'); await page.waitForTimeout(300);
+  check(await page.evaluate(() => plan().maxReview) === 250, '点加号增加复习上限');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('卡片展开成详解页', async () => {
+  const { page, ctx, errors } = await newPage();
+  const row = page.locator('.post [data-act="detail"]').first(); await row.scrollIntoViewIfNeeded(); await page.waitForTimeout(400);
+  await row.click(); await page.waitForTimeout(40);
+  const mid = await page.evaluate(() => ({ clip: getComputedStyle($('.dtl')).clipPath, ghost: document.querySelectorAll('.dtl .dtl-ghost').length, hidden: [...document.querySelectorAll('#feed [data-pk]')].filter(e => e.style.visibility === 'hidden').length }));
+  check(/^inset\(/.test(mid.clip) && /round/.test(mid.clip) && mid.ghost === 1 && mid.hidden === 1, '点「详解」：页面从卡片外框展开（带圆角裁切和卡片快照）');
+  await page.waitForTimeout(600);
+  check(await page.evaluate(() => getComputedStyle($('.dtl')).clipPath === 'none' && !document.querySelector('.dtl-ghost') && Detail.c.x === 0), '展开结束后是完整的详解页');
+  await page.click('.dtl [data-d="back"]'); await page.waitForTimeout(40);
+  check(await page.evaluate(() => /^inset\(/.test(getComputedStyle($('.dtl')).clipPath)), '点返回：缩回卡片');
+  await page.waitForTimeout(600);
+  check(await page.evaluate(() => !document.querySelector('.dtl,.dtl-scrim,.dtl-ghost') && ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.visibility) && [...$('#view').children, $('.tabbar')].every(e => !e.style.transform)), '收回后卡片恢复显示，没有残留');
+  await row.click(); await page.waitForTimeout(100); await page.keyboard.press('Escape'); await page.waitForTimeout(700);
+  check(await page.evaluate(() => !document.querySelector('.dtl,.dtl-ghost') && ![...document.querySelectorAll('#feed [data-pk]')].some(e => e.style.visibility)), '展开中途点返回也能正常收回');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('图标动效', async () => {
+  const { page, ctx, errors } = await newPage();
+  const iconAnims = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.target?.dataset?.icon).map(a => a.effect.target.dataset.icon));
+  check(await page.evaluate(() => !!document.querySelector('.tabbar svg.ic[data-icon="home"]')), '图标带名称标记');
+  await page.locator('#view svg[data-icon="gear"]').first().click(); await page.waitForTimeout(50);
+  check((await iconAnims()).includes('gear'), '点按齿轮：图标做专属小动作');
+  await page.evaluate(() => go('today', {}, { tab: true })); await page.waitForTimeout(600);
+  await page.click('.tabbar [data-tab="library"]'); await page.waitForTimeout(50);
+  check((await iconAnims()).includes('book'), '切换标签：新选中的图标做动作');
+  await page.waitForTimeout(700);
+  await page.evaluate(() => go('ai', {}, { tab: true })); await page.waitForTimeout(700);
+  await page.evaluate(() => { $('.cbox .send').innerHTML = ico('stop', '', 'fill'); }); await page.waitForTimeout(50);
+  const sw = await iconAnims();
+  check(sw.includes('send') && sw.includes('stop'), '按钮换图标：旧图标转出、新图标弹入');
+  await page.waitForTimeout(600);
+  check(await page.evaluate(() => ![...document.body.children].some(e => e.tagName === 'svg')), '图标交替结束后不留快照');
+  await page.evaluate(() => { P().motion = false; go('today', {}, { tab: true }); }); await page.waitForTimeout(600);
+  await page.locator('#view svg[data-icon="gear"]').first().click(); await page.waitForTimeout(50);
+  check(!(await iconAnims()).length, '关闭界面动效后图标不再动');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await browser.close(); server.close();
-console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
+console.log(failed ?`\n${failed} 项失败` : '\n全部通过');
 process.exit(failed ? 1 : 0);

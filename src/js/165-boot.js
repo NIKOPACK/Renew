@@ -14,7 +14,7 @@ async function boot() {
   for (const j of jobs()) if (j.status === 'running') { j.status = 'paused'; j.steps.forEach(x => { if (x.st === 'run') x.st = 'wait'; }); saveJob(j); }
   fP.then(() => { if (Nav.stack[Nav.stack.length - 1]?.view === 'materials') refresh(); });
   if (Store.note) setTimeout(() => toast(Store.note), 800);
-  $$('.tabbar button').forEach(b => b.onclick = () => { if (Nav.tab === b.dataset.tab && Nav.stack.length === 1) return scrollTo({ top: 0, behavior: 'smooth' }); go(b.dataset.tab, {}, { tab: true }); });
+  $$('.tabbar button').forEach(b => b.onclick = () => { if (Nav.tab === b.dataset.tab && Nav.stack.length === 1) { IconFx.play($('.ic', b)); return scrollTo({ top: 0, behavior: 'smooth' }); } go(b.dataset.tab, {}, { tab: true }); });
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-go],[data-tabgo],[data-review]'); if (!t || !$('#view').contains(t)) return;
     if (t.dataset.go) go(t.dataset.go); else if (t.dataset.tabgo) go(t.dataset.tabgo, {}, { tab: true }); else if (t.dataset.review) openReview(t.dataset.review);

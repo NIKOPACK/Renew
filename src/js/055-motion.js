@@ -146,10 +146,10 @@ function sheetDrag(api) {
 
 /* ---- 分段控件：选中块滑动 ---- */
 document.addEventListener('click', e => {
-  const b = e.target.closest('.seg button'); if (!b || !Motion.ok()) return;
+  const b = e.target.closest('.seg button'); if (!b || !Motion.ok() || (e.isTrusted && Date.now() - Motion.segDragAt < 400)) return;
   const seg = b.parentElement, btns = [...seg.querySelectorAll(':scope > button')], from = btns.findIndex(x => x.getAttribute('aria-pressed') === 'true');
   if (from < 0 || btns[from] === b) return;
-  const r0 = seg.getBoundingClientRect(), fr = btns[from].getBoundingClientRect(), n = btns.length;
+  const r0 = seg.getBoundingClientRect(), fr = Motion.segFrom || btns[from].getBoundingClientRect(), n = btns.length; Motion.segFrom = null;
   requestAnimationFrame(() => {
     const s2 = seg.isConnected ? seg : $$('.seg').find(x => { const r = x.getBoundingClientRect(); return x.children.length === n && Math.abs(r.left - r0.left) < 2 && Math.abs(r.width - r0.width) < 2; });
     if (!s2) return; const nb = [...s2.querySelectorAll(':scope > button')].find(x => x.getAttribute('aria-pressed') === 'true'); if (!nb) return;
@@ -161,6 +161,52 @@ document.addEventListener('click', e => {
     a.onfinish = a.oncancel = () => { th.remove(); nb.classList.remove('sliding'); };
   });
 }, true);
+
+/* ---- 分段控件：按住左右拖动选择（选中块跟手，松手选中手指下的那一项）---- */
+(() => {
+  let st = null; Motion.segDragAt = 0;
+  const under = (btns, x) => btns.reduce((best, b) => { const r = b.getBoundingClientRect(), d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0; return d < best.d ? { b, d } : best; }, { b: null, d: 1e9 }).b;
+  document.addEventListener('pointerdown', e => {
+    const b = e.target.closest('.seg button'); if (!b || e.button > 0) return;
+    const seg = b.parentElement, btns = [...seg.querySelectorAll(':scope > button')], cur = btns.find(x => x.getAttribute('aria-pressed') === 'true');
+    if (!cur || btns.length < 2) return;
+    st = { seg, btns, cur, x0: e.clientX, y0: e.clientY, drag: false, hot: cur, th: null, id: e.pointerId };
+  }, true);
+  document.addEventListener('pointermove', e => {
+    if (!st || e.pointerId !== st.id) return;
+    const dx = e.clientX - st.x0, dy = e.clientY - st.y0;
+    if (!st.drag) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) { if (Math.abs(dy) > 10) st = null; return; }
+      st.drag = true; st.seg.classList.add('dragging');
+      const sr = st.seg.getBoundingClientRect(), cr = st.cur.getBoundingClientRect();
+      st.sr = sr; st.w = cr.width; st.th = document.createElement('i'); st.th.className = 'segthumb';
+      st.th.style.cssText = `left:0;top:${cr.top - sr.top}px;width:${cr.width}px;height:${cr.height}px;transform:translateX(${cr.left - sr.left}px)`;
+      st.seg.append(st.th); st.cur.classList.add('sliding');
+      try { st.seg.setPointerCapture?.(e.pointerId); } catch {}
+    }
+    const pad = 3, x = Math.max(pad, Math.min(st.sr.width - st.w - pad, e.clientX - st.sr.left - st.w / 2));
+    st.th.style.transform = `translateX(${x}px)`;
+    const hot = under(st.btns, e.clientX);
+    if (hot && hot !== st.hot) { st.hot.classList.remove('hot'); hot.classList.add('hot'); st.hot = hot; Motion.haptic(); }
+  }, true);
+  const end = e => {
+    if (!st || e.pointerId !== st.id) return; const s = st; st = null;
+    if (!s.drag) return;
+    Motion.segDragAt = Date.now();
+    s.seg.classList.remove('dragging'); s.hot.classList.remove('hot');
+    const tr = s.th.getBoundingClientRect();
+    if (e.type === 'pointerup' && s.hot !== s.cur) {
+      s.th.remove(); s.cur.classList.remove('sliding');
+      Motion.segFrom = tr; s.hot.click();
+    } else {
+      const cr = s.cur.getBoundingClientRect(), a = s.th.animate([{ transform: s.th.style.transform }, { transform: `translateX(${cr.left - s.sr.left}px)` }], { duration: 260, easing: Motion.E, fill: 'forwards' });
+      a.onfinish = a.oncancel = () => { s.th.remove(); s.cur.classList.remove('sliding'); };
+    }
+  };
+  document.addEventListener('pointerup', end, true); document.addEventListener('pointercancel', end, true);
+  // 拖动结束后浏览器补发的那次点击不再生效（已经按松手位置选过了）
+  document.addEventListener('click', e => { if (e.isTrusted && Date.now() - Motion.segDragAt < 400 && e.target.closest('.seg')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+})();
 
 /* ---- 开关：重绘后补上滑动 ---- */
 document.addEventListener('click', e => {

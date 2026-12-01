@@ -48,7 +48,7 @@ function dayBandHTML() {
   return `<div class="dayband"><button class="db-main" id="db-open" aria-label="今日任务与统计">
       <span class="db-k" title="新学">${ico('layers', '', 'fill')}<b class="num">${M.t.n}<small>/${nGoal}</small></b></span>
       <span class="db-k" title="复习">${ico('review', '', 'fill')}<b class="num">${M.t.r}<small>/${rGoal}</small></b></span>
-      <span class="db-k fire" title="连续打卡">${ico('flame', '', 'fill')}<b class="num">${sk}</b></span>
+      <span class="db-k fire${sk ? ' lit' : ''}" title="连续打卡">${ico('flame', '', 'fill')}<b class="num">${sk}</b></span>
       ${ico('chev', 'chev')}<span class="db-bar"><i style="width:${all ? Math.min(100, done / all * 100) : done ? 100 : 0}%"></i></span></button>
     ${ck ? `<span class="db-ck on">${ico('check')}已打卡</span>` : canCheck ? `<button class="db-ck" id="db-ck">${ico('calendar')}打卡</button>` : ''}</div>`;
 }
