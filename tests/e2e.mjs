@@ -123,8 +123,18 @@ await run('学习主流程', async () => {
   const row = page.locator('.post [data-act="detail"]').first(); await row.scrollIntoViewIfNeeded(); await page.waitForTimeout(500);
   const pr = await row.boundingBox();
   await swipe(W * .85, W * .2, pr.y + pr.height / 2); check(await page.locator('.dtl').count() === 1, '卡片向左滑打开详解页');
-  await page.keyboard.press('Escape'); await page.waitForTimeout(400); check(await page.locator('.dtl').count() === 0, 'Esc 关闭详解页');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(600); check(await page.locator('.dtl').count() === 0, 'Esc 关闭详解页');
   await swipe(W * .6, W * .45, pr.y + pr.height / 2); check(await page.locator('.dtl').count() === 0, '轻微左滑不打开');
+  // 跟手：滑到一半时详解页贴着手指，下面的页面整体向左错开、压暗；停住再松手按静止处理（回弹关闭），结束后不留位移
+  {
+    const y = pr.y + pr.height / 2, td = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    await td('touchStart', W * .85); for (let i = 1; i <= 10; i++) { await td('touchMove', W * .85 - W * .4 * i / 10); await page.waitForTimeout(16); }
+    const mid = await page.evaluate(() => ({ x: Detail.c?.x, under: $('#view').firstElementChild.style.transform, scrim: +$('.dtl-scrim')?.style.opacity }));
+    check(Math.abs(mid.x - W * .6) < 2 && /translate3d\(-/.test(mid.under) && mid.scrim > .3, `滑动中详解页跟手（x=${Math.round(mid.x)}），下层页面错开并压暗`);
+    await page.waitForTimeout(150); await td('touchEnd'); await page.waitForTimeout(600);
+    check(await page.locator('.dtl, .dtl-scrim').count() === 0, '停住后松手（未过半）回弹关闭');
+    check(await page.evaluate(() => [...$('#view').children, $('.tabbar')].every(e => !e.style.transform)), '关闭后下层页面复位');
+  }
   for (let i = 0; i < 8; i++) { const b = page.locator('.post .rate[data-g="3"]:not(.on)').first(); if (!(await b.count())) break; await b.scrollIntoViewIfNeeded(); await b.click(); await page.waitForTimeout(200); }
   const n = await page.evaluate(() => todayStats().n); check(n > 0, `评分后计入今日新学（${n}）`);
   await page.evaluate(() => document.querySelector('[data-step="practice"]').click()); await page.waitForSelector('.post .opt, .post .tf'); await page.waitForTimeout(400);
