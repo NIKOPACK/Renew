@@ -741,6 +741,32 @@ await run('学习日历月视图', async () => {
   await ctx.close();
 });
 
+await run('分段控件拖动与设置页', async () => {
+  const { page, ctx, errors } = await newPage();
+  await page.evaluate(() => go('settings')); await page.waitForTimeout(700);
+  await page.locator('#s-ret').scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+  const ret = () => page.evaluate(() => plan().retention), sy0 = await page.evaluate(() => scrollY);
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const drag = async (from, to) => {
+    const a = await page.locator(`#s-ret button:has-text("${from}")`).boundingBox(), z = await page.locator(`#s-ret button:has-text("${to}")`).boundingBox(), y = a.y + a.height / 2;
+    await touch('touchStart', a.x + a.width / 2, y);
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', a.x + a.width / 2 + (z.x - a.x) * i / 10, y); await page.waitForTimeout(16); }
+    await touch('touchEnd'); await page.waitForTimeout(500);
+  };
+  const r0 = await ret(), from = r0 === .9 ? '90%' : null;
+  check(from, '默认保持率 90%');
+  await drag('90%', '95%'); check(await ret() === .95, '分段控件向右拖动选中 95%');
+  await drag('95%', '85%'); check(await ret() === .85, '分段控件向左拖动选中 85%');
+  check(await page.locator('.segthumb').count() === 0, '拖动结束后不留滑块');
+  check(Math.abs(await page.evaluate(() => scrollY) - sy0) < 2, '改设置后页面不跳回顶部');
+  check(await page.locator('[data-mr="50"] svg[data-icon="plus"]').count() === 1 && await page.locator('[data-mr="-50"] svg[data-icon="minus"]').count() === 1, '加减按钮使用图标');
+  await page.click('[data-mr="50"]'); await page.waitForTimeout(300);
+  check(await page.evaluate(() => plan().maxReview) === 250, '点加号增加复习上限');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('图标动效', async () => {
   const { page, ctx, errors } = await newPage();
   const iconAnims = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.target?.dataset?.icon).map(a => a.effect.target.dataset.icon));
