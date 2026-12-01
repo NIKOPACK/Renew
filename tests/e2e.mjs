@@ -723,6 +723,24 @@ await run('悬浮会话栏、首页快捷键、问 AI 沉淀飞轮、交互矢�
   await ctx.close();
 });
 
+await run('学习日历月视图', async () => {
+  const { page, ctx, errors } = await newPage();
+  await page.evaluate(() => { const t = dayKey(); S().stats[t] = { n: 3, r: 2, ok: 3, bad: 1, sec: 300 }; S().stats[addDays(t, -40)] = { n: 4, r: 0, ok: 0, bad: 0, sec: 60 }; S().checkins[t] = 1; go('review', {}, { tab: true }); });
+  await page.waitForTimeout(700);
+  const sz = await page.locator('#cal .cd.today').evaluate(e => [e.offsetWidth, e.offsetHeight]);
+  check(sz[0] >= 36 && sz[1] >= 36, `日历每天一格，便于点按（${sz.join('×')}）`);
+  check(await page.locator('#cal .cd.today .ckd').count() === 1, '打卡日有标记');
+  check(await page.locator('#cal [data-cal="1"]').isDisabled(), '当前月不能再往后翻');
+  const m0 = await page.locator('#cal .calh b').textContent();
+  await page.click('#cal [data-cal="-1"]'); await page.waitForTimeout(400);
+  check(await page.locator('#cal .calh b').textContent() !== m0, '点箭头切换到上个月');
+  await page.click('#cal [data-cal="1"]'); await page.waitForTimeout(400);
+  await page.locator('#cal .cd.today').click(); await page.waitForTimeout(500);
+  check(await page.locator('.sheet-h h2').first().textContent() === '今天', '点某一天打开当天记录');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('图标动效', async () => {
   const { page, ctx, errors } = await newPage();
   const iconAnims = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.target?.dataset?.icon).map(a => a.effect.target.dataset.icon));

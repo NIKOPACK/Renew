@@ -8,11 +8,40 @@ function todayModel() {
   const finished = due === 0 && newLeft === 0;
   return { t, due, courses, goal, doneN, finished, wrong: wrongItems().length };
 }
-function heatmap() {
-  const today = dayKey(), st = S().stats, ck = S().checkins; let k = addDays(today, -7 * 17);
-  while ((keyToDate(k).getDay() + 6) % 7 !== 0) k = addDays(k, -1);
-  const cells = []; for (; k <= today; k = addDays(k, 1)) { const s = st[k], n = s ? s.n + s.r : 0, l = !n ? 0 : n < 15 ? 1 : n < 40 ? 2 : n < 80 ? 3 : 4; cells.push(`<i data-day="${k}" data-l="${l}" class="${ck[k] ? 'ck' : ''} ${k === today ? 'today' : ''}" title="${k}：${n} 张"></i>`); }
-  return `<div class="heat">${cells.join('')}</div>`;
+/* 学习日历：按月显示，每天一格，点某天看当天学了什么；左右箭头或左右滑动切换月份 */
+let calYM = '';
+const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`; };
+function calRange() {
+  const cur = dayKey().slice(0, 7), ks = [...Object.keys(S().stats), ...Object.keys(S().checkins)].sort();
+  return { min: ks.length && ks[0].slice(0, 7) < cur ? ks[0].slice(0, 7) : cur, max: cur };
+}
+function monthCal(ym) {
+  const today = dayKey(), { min, max } = calRange(); ym = ym && ym >= min && ym <= max ? ym : max;
+  const [y, m] = ym.split('-').map(Number), st = S().stats, ck = S().checkins;
+  const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7, n = new Date(y, m, 0).getDate();
+  let act = 0; const cells = Array.from({ length: lead }, () => '<span></span>');
+  for (let d = 1; d <= n; d++) {
+    const k = `${ym}-${pad2(d)}`, s = st[k], c = s ? s.n + s.r : 0, l = !c ? 0 : c < 15 ? 1 : c < 40 ? 2 : c < 80 ? 3 : 4; if (c) act++;
+    cells.push(k > today ? `<span class="cd fut"><b>${d}</b></span>`
+      : `<button class="cd${k === today ? ' today' : ''}" data-day="${k}" data-l="${l}" aria-label="${m}月${d}日${c ? `，学了 ${c} 个` : ''}${ck[k] ? '，已打卡' : ''}"><b>${d}</b>${ck[k] ? '<i class="ckd"></i>' : ''}</button>`);
+  }
+  return `<div class="calh"><button class="ibtn" data-cal="-1" aria-label="上个月" ${ym <= min ? 'disabled' : ''}>${ico('back')}</button>
+    <div class="grow"><b>${y === Number(today.slice(0, 4)) ? '' : y + '年'}${m}月</b><span>${act ? `学习 ${act} 天` : '没有学习'}</span></div>
+    <button class="ibtn" data-cal="1" aria-label="下个月" ${ym >= max ? 'disabled' : ''}>${ico('chev')}</button></div>
+  <div class="calw">${['一', '二', '三', '四', '五', '六', '日'].map(w => `<span>${w}</span>`).join('')}</div>
+  <div class="calg" data-ym="${ym}">${cells.join('')}</div>`;
+}
+function bindCal(box) {
+  if (!box) return;
+  const show = (dir) => {
+    const ym = ymAdd($('.calg', box).dataset.ym, dir), { min, max } = calRange(); if (ym < min || ym > max) return;
+    calYM = ym; box.innerHTML = monthCal(ym); Motion.haptic();
+    Motion.anim($('.calg', box), [{ opacity: 0, transform: `translateX(${dir * 28}px)` }, { opacity: 1, transform: 'none' }], { duration: 300, easing: Motion.OUT });
+  };
+  box.addEventListener('click', e => { const b = e.target.closest('[data-cal]'); if (b && !b.disabled) show(+b.dataset.cal); });
+  let x0 = null, y0 = 0;
+  box.addEventListener('touchstart', e => { const t = e.touches[0]; x0 = t.clientX > 28 ? t.clientX : null; y0 = t.clientY; }, { passive: true });
+  box.addEventListener('touchend', e => { if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) show(dx < 0 ? 1 : -1); });
 }
 function planSheet() {
   const body = h(`<div style="display:flex;flex-direction:column;gap:18px"></div>`);

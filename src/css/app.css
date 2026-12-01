@@ -225,14 +225,6 @@ textarea.inp{min-height:120px;line-height:1.65;resize:vertical}
 .week .today .d{box-shadow:0 0 0 2px var(--ink)}
 .week .ckm{height:6px;width:6px;border-radius:50%;background:transparent}
 .week .ckm.on{background:var(--warn)}
-.heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,12px);gap:3px;overflow-x:auto;padding:2px 0 4px}
-.heat i{width:12px;height:12px;border-radius:3px;background:var(--fill-2)}
-.heat i[data-l="1"]{background:color-mix(in srgb,var(--accent) 26%,transparent)}
-.heat i[data-l="2"]{background:color-mix(in srgb,var(--accent) 50%,transparent)}
-.heat i[data-l="3"]{background:color-mix(in srgb,var(--accent) 74%,transparent)}
-.heat i[data-l="4"]{background:var(--accent)}
-.heat i.ck{box-shadow:inset 0 0 0 1.5px var(--warn)}
-.heat i.today{outline:1.5px solid var(--ink);outline-offset:1px}
 
 /* ---------- 课程书架 ---------- */
 .search-field{display:flex;align-items:center;gap:9px;height:44px;padding:0 16px;border-radius:9999px;background:var(--surface);box-shadow:0 0 0 .5px var(--border),var(--rim),var(--e1);color:var(--ink-2);font-size:15.5px;width:100%;text-align:left}
@@ -712,7 +704,7 @@ textarea.inp{min-height:120px;line-height:1.65;resize:vertical}
 #view.enter .fc i,#view.enter .trend i{animation:barup .8s var(--e-out) both;transform-origin:bottom}
 #view.enter .fc .c:nth-child(2) i{animation-delay:.04s}#view.enter .fc .c:nth-child(3) i{animation-delay:.08s}#view.enter .fc .c:nth-child(4) i{animation-delay:.12s}#view.enter .fc .c:nth-child(5) i{animation-delay:.16s}#view.enter .fc .c:nth-child(6) i{animation-delay:.2s}#view.enter .fc .c:nth-child(7) i{animation-delay:.24s}
 @keyframes barup{from{transform:scaleY(0)}}
-#view.enter .heat i{animation:fade .5s both}
+#view.enter .calg .cd{animation:fade .5s both}
 /* 完成 */
 .endc .badge{animation:badgein .6s var(--e-spring) both .1s}
 @keyframes badgein{from{transform:scale(.4);opacity:0}}
@@ -768,7 +760,6 @@ html.native .md,html.native .md *{-webkit-user-select:text;user-select:text}
 .week>div[data-day]{cursor:pointer;border-radius:12px;padding:2px 0;transition:background-color .2s}
 .week>div[data-day]:active{background:var(--fill-2)}
 .week>div.future{opacity:.45}
-.heat i[data-day]{cursor:pointer}
 .kp4{display:grid;grid-template-columns:repeat(4,1fr);background:var(--surface);border-radius:var(--r-lg);padding:16px 0;box-shadow:0 0 0 .5px var(--border),var(--rim),var(--e1)}
 .kp4>div{display:flex;flex-direction:column;align-items:center;gap:4px}
 .kp4>div+div{border-left:.5px solid var(--sep)}
@@ -1070,3 +1061,27 @@ svg.ic{transform-origin:50% 50%}
 .endc .badge.emblem::after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid currentColor;opacity:0;pointer-events:none;animation:embring 1s var(--e-out) .32s}
 @keyframes embin{0%{transform:scale(.3) rotate(-30deg);opacity:0}55%{opacity:1}100%{transform:none;opacity:1}}
 @keyframes embring{0%{transform:scale(.85);opacity:.55}100%{transform:scale(1.9);opacity:0}}
+
+/* 学习日历：月视图，每天一格，便于点按 */
+.cal{padding:12px 12px 14px}
+.calh{display:flex;align-items:center;gap:6px;margin:0 0 8px}
+.calh .grow{display:flex;align-items:baseline;justify-content:center;gap:8px}
+.calh b{font-size:16px;font-weight:600;letter-spacing:-.01em}
+.calh span{font-size:12.5px;color:var(--ink-3)}
+.calh .ibtn{width:38px;height:38px;border-radius:50%}
+.calh .ibtn .ic{width:16px;height:16px}
+.calh .ibtn:disabled{opacity:.25}
+.calw,.calg{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.calw span{text-align:center;font-size:11.5px;color:var(--ink-3);padding:2px 0 4px}
+.cd{position:relative;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--fill-2);color:var(--ink);font-variant-numeric:tabular-nums;transition:transform .18s var(--e-out),background-color .18s}
+.cd b{font-size:14px;font-weight:550}
+.cd:active{transform:scale(.9)}
+.cd[data-l="1"]{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.cd[data-l="2"]{background:color-mix(in srgb,var(--accent) 45%,transparent)}
+.cd[data-l="3"]{background:color-mix(in srgb,var(--accent) 72%,transparent);color:var(--accent-ink)}
+.cd[data-l="4"]{background:var(--accent);color:var(--accent-ink)}
+.cd.today{box-shadow:inset 0 0 0 2px var(--ink)}
+.cd.today b{font-weight:700}
+.cd.fut{background:none;color:var(--ink-3);opacity:.55}
+.cd .ckd{position:absolute;left:50%;bottom:5px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--warn)}
+.cd[data-l="3"] .ckd,.cd[data-l="4"] .ckd{background:#fff}

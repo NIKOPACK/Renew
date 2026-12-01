@@ -236,8 +236,9 @@ function viewReview() {
   <div class="gh"><b>近 30 天</b><span>${act} 天 · ${tot} 个 · ${mins} 分钟</span></div>
   <div class="card card-in">${tot ? `<div class="trend">${days.map(d => `<div class="c ${d.n + d.r ? '' : 'z'}" title="${d.k}：新学 ${d.n}，复习 ${d.r}"><i class="n" style="height:${d.n / mx * 100}%"></i><i class="r" style="height:${d.r / mx * 100}%"></i></div>`).join('')}</div>` : `<div class="trend-empty">${ico('chart')}暂无记录</div>`}</div>
   <div class="gh"><b>学习日历</b><span>${Object.keys(S().checkins).length} 天打卡</span></div>
-  <div class="card card-in">${heatmap()}</div>
+  <div class="card card-in cal" id="cal">${monthCal(calYM)}</div>
   </div></div>`;
+  bindCal($('#cal'));
   $('#rv-go')?.addEventListener('click', () => openReview('review'));
   $('#hist-more')?.addEventListener('click', e => { e.currentTarget.parentElement.classList.add('all'); e.currentTarget.remove(); });
   $$('[data-rk]', v).forEach(b => b.onclick = () => openReview(b.dataset.rk));
