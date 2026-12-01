@@ -1368,6 +1368,30 @@ await run('可交互的函数图像：滑块、读数、提示、旋转体 3D', 
   await ctx.close();
 });
 
+await run('复习知识点时先回想再看要点', async () => {
+  const { page, ctx, errors } = await newPage();
+  await page.evaluate(() => go('settings')); await page.waitForTimeout(500);
+  check(await page.locator('#s-recall[aria-checked="false"]').count() === 1, '「复习知识点时先回想」默认关闭（保持原来直接显示的行为）');
+  await page.click('#s-recall'); await page.waitForTimeout(300);
+  await page.evaluate(() => { const t = Date.now() - 5 * 864e5; for (const it of SECS.get('learn1s1').items) { const s = schedule(null, 3, t); s.due = Date.now() - 1000; setSt(it, s); } saveSrs('learn'); openReview('review', { course: 'learn' }); });
+  await page.waitForTimeout(700);
+  const kp = () => page.evaluate(() => { const e = [...document.querySelectorAll('#feed [data-pk]')].find(e => Feed.posts.get(e.dataset.pk).it.t === 'kp'); const p = Feed.posts.get(e.dataset.pk); return { pk: p.pk, phase: p.phase, keypts: !!e.querySelector('.keypts'), bars: e.querySelectorAll('.rc-bars i').length, rates: e.querySelectorAll('.rate').length, tag: !!e.querySelector('.rvtag'), detail: !!e.querySelector('[data-act="detail"]'), say: Speech.cardText(p) }; });
+  const a = await kp();
+  check(a.phase === 'front' && !a.keypts && a.bars === 4 && !a.rates && !a.detail, '复习时知识点先盖住要点：按要点条数画占位条，没有评分和详解入口');
+  check(a.tag, '复习的卡片带「复习」标记');
+  check(!/艾宾浩斯用自己/.test(a.say), '朗读时不把盖住的要点念出来');
+  await page.click(`[data-pk="${a.pk}"] .pf [data-act="reveal"]`); await page.waitForTimeout(400);
+  const b = await page.evaluate(pk => { const e = document.querySelector(`[data-pk="${pk}"]`); return { keypts: !!e.querySelector('.keypts'), rates: [...e.querySelectorAll('.rate')].map(x => x.innerText.split('\n')[0]).join(' ') }; }, a.pk);
+  check(b.keypts && b.rates === '忘了 模糊 记得 简单', `点「看要点」后显示要点和四档评分（${b.rates}）`);
+  await page.evaluate(() => startSection('learn1s2')); await page.waitForTimeout(600);
+  check(await page.evaluate(() => Feed.posts.get(document.querySelector('#feed [data-pk]').dataset.pk).phase === 'back'), '第一次学的知识点照常直接显示');
+  await page.evaluate(() => go('settings')); await page.waitForTimeout(500); await page.click('#s-recall'); await page.waitForTimeout(300);
+  await page.evaluate(() => openReview('review', { course: 'learn' })); await page.waitForTimeout(600);
+  check(await page.evaluate(() => P().recall !== true) && (await kp()).phase === 'back', '设置里关掉「复习知识点时先回想」后，复习直接显示要点');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('图标动效', async () => {
   const { page, ctx, errors } = await newPage();
   const iconAnims = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.target?.dataset?.icon).map(a => a.effect.target.dataset.icon));

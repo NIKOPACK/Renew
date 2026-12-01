@@ -12,7 +12,7 @@ const Speech = {
     if (it.title) parts.push(it.title);
     const q = it.t === 'cloze' && p.phase !== 'back'
       ? plain(String(it.q || '').replace(/\{\{([\s\S]+?)\}\}/g, '空白'))
-      : this.clean(it.q);
+      : it.t === 'kp' && p.phase === 'front' ? '先回想一下要点' : this.clean(it.q);
     if (q) parts.push(q);
     if ((it.t === 'choice' || it.t === 'multi') && it.o?.length) {
       parts.push(it.o.map((o, i) => `${String.fromCharCode(65 + i)}，${this.clean(o)}`).join('；'));
