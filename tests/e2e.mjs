@@ -953,10 +953,12 @@ await run('学情分析：分析模型、FSRS 参数个性化、PFA', async () =
   // 2) FSRS 个性化：模拟一个记得比默认参数更久的学习者，按 App 的排程复习；拟合后留出卡片上的预测误差更小
   const fs = await page.evaluate(() => {
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const WT = W.map((x, i) => i < 4 ? x * 3 : i === 8 ? x + .4 : x), t0 = Date.now() - 200 * 864e5;
+    // 模拟的时间轴固定在「昨天 0 点」往前 200 天：排程按凌晨 4 点分天，起点随运行时刻变化会让数据集每次不同、结果时过时不过
+    const END = (d => (d.setHours(0, 0, 0, 0), d.getTime() - 864e5))(new Date());
+    const WT = W.map((x, i) => i < 4 ? x * 3 : i === 8 ? x + .4 : x), t0 = END - 200 * 864e5;
     for (let c = 0; c < 400; c++) {
       const id = 'sim' + c; let t = t0 + c * 2e5, st = null, tr = null;
-      for (let k = 0; k < 9 && t < Date.now(); k++) {
+      for (let k = 0; k < 9 && t < END; k++) {
         const y = !tr ? 1 : rnd() < retr((t - tr.last) / 864e5, tr.s) ? 1 : 0, g = !st ? 3 : y ? 3 : 1;
         attAdd({ id, c: 'zsim', s: 'learn1s1', t, m: 'review', g, first: true, ...(st ? { r: retr((t - st.last) / 864e5, st.s) } : {}) });
         st = schedule(st, g, t, W); tr = schedule(tr, g, t, WT); t = Math.max(st.due, t + 864e5) + rnd() * 864e5;
