@@ -78,18 +78,20 @@ function navPlay(type, g) {
     case 'pop': gTop = true; gk = [{ transform: fromX }, { transform: 'translateX(100%)' }]; vk = [{ transform: 'translateX(-26%)', opacity: .55 }, { transform: 'translateX(0)', opacity: 1 }]; if (dx) dur = 320; break;
     case 'up': gk = [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.94)', opacity: .4 }]; vk = [{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }]; dur = 480; break;
     case 'down': gTop = true; gk = [{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }]; vk = [{ transform: 'scale(.94)', opacity: .4 }, { transform: 'scale(1)', opacity: 1 }]; dur = 420; break;
+    case 'tab': { const d = Nav.dir || 1; gTop = true; gk = [{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: `translateX(${-32 * d}px)` }]; vk = [{ opacity: 0, transform: `translateX(${44 * d}px)` }, { opacity: 1, transform: 'translateX(0)' }]; dur = 320; ease = Motion.OUT; break; }
     default: gTop = true; gk = [{ opacity: 1 }, { opacity: 0 }]; vk = [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }]; dur = 260; ease = Motion.OUT;
   }
   g.style.zIndex = gTop ? 6 : 4; v.classList.add('nav-anim'); v.style.zIndex = 5;
   if (type !== 'tab' && type !== 'fade') g.classList.add('shadow');
-  // 切标签 / 原地替换：旧页快速淡出，新页稍晚淡入，两页几乎不重叠（同时半透明叠在一起，文字会糊成一片）
-  const soft = type === 'tab' || type === 'fade';
-  const ga = g.animate(gk, { duration: soft ? 110 : dur, easing: soft ? 'linear' : ease, fill: 'forwards' });
-  const va = v.animate(vk, soft ? { duration: 220, delay: 70, easing: ease, fill: 'backwards' } : { duration: dur, easing: ease });
+  // 原地替换：旧页快速淡出，新页稍晚淡入，两页几乎不重叠（同时半透明叠在一起，文字会糊成一片）
+  const soft = type === 'fade';
+  // 切标签：旧页先快速滑出淡掉，新页稍晚从另一侧滑入，两页几乎不叠在一起
+  const ga = g.animate(gk, type === 'tab' ? { duration: 130, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' } : { duration: soft ? 110 : dur, easing: soft ? 'linear' : ease, fill: 'forwards' });
+  const va = v.animate(vk, type === 'tab' ? { duration: dur, delay: 100, easing: ease, fill: 'backwards' } : soft ? { duration: 220, delay: 70, easing: ease, fill: 'backwards' } : { duration: dur, easing: ease });
   // 新页面的悬浮按钮（fixed，不在 #view 的动画里）跟页面同一条轨迹一起进场；百分比换成像素，因为它们自身不一定是整屏宽高
   const px = k => k.map(f => ({ ...f, transform: f.transform?.replace(/translate([XY])\((-?[\d.]+)%\)/g, (_, a, n) => `translate${a}(${(n / 100 * (a === 'X' ? innerWidth : innerHeight)).toFixed(1)}px)`) }));
-  const fk = soft ? [{ opacity: 0 }, { opacity: 1 }] : px(vk);
-  fixed.forEach(e => Motion.anim(e, fk, { duration: soft ? 220 : dur, delay: soft ? 70 : 0, easing: ease, fill: 'backwards' }));
+  const fk = type === 'fade' ? [{ opacity: 0 }, { opacity: 1 }] : px(vk);
+  fixed.forEach(e => Motion.anim(e, fk, { duration: type === 'tab' ? dur : soft ? 220 : dur, delay: type === 'tab' ? 100 : soft ? 70 : 0, easing: ease, fill: 'backwards' }));
   const done = () => {
     if (Motion.ghost === g) { g.remove(); Motion.ghost = null; } else g.remove();
     if (seq !== Motion.seq) { fixed.forEach(e => e.remove()); return; }

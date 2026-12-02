@@ -64,10 +64,11 @@ function bindDayband(v) {
 }
 function checkIn() { S().checkins[dayKey()] = 1; logEvent('打卡'); saveState(); toast(`打卡成功，已连续 ${streak()} 天`); updateDayband(); $('.endc [data-ck]')?.remove(); Motion.confetti(); }
 
-/* ---- 复习：先看今天要复习什么，再选全部、某门课或某一章 ----
-   全部复习受每日上限约束；按课程、按章复习不受上限（主动选的就让学完）。错题本、收藏也在这里，它们同样是复习 */
-function reviewSheet() {
-  const due = dueItems(), left = reviewLeft(), n = Math.min(due.length, left), wrong = wrongItems().length, star = starItems().length;
+/* ---- 复习页：先看今天要复习什么，再选全部、某门课或某一章 ----
+   全部复习受每日上限约束；按课程、按章复习不受上限（主动选的就让学完）。错题本、收藏也在这里，它们同样是复习。
+   从今日页右上角进入（推入），复习完返回时重新统计 */
+function viewRvhub() {
+  const v = $('#view'), due = dueItems(), left = reviewLeft(), n = Math.min(due.length, left), wrong = wrongItems().length, star = starItems().length;
   const by = new Map(); // 课程 → { n, ch: Map(章 → 数量) }
   for (const it of due) { const sec = SECS.get(it.sec), g = by.get(it.course) || { n: 0, ch: new Map() }; g.n++; g.ch.set(sec.chap, (g.ch.get(sec.chap) || 0) + 1); by.set(it.course, g); }
   const mins = k => Math.max(1, Math.round(k * .4));
@@ -76,21 +77,21 @@ function reviewSheet() {
     return `<div class="rvc"><button class="rowi" data-rvc="${cid}">${courseMark(c)}<span class="grow"><div class="t">${esc(c.title)}</div><div class="m">约 ${mins(g.n)} 分钟</div></span><span class="r num">${g.n}</span>${ico('chev', 'chev')}</button>
       ${chs.length > 1 ? `<div class="rvch">${chs.map(([ch, k]) => `<button class="chip" data-rvch="${ch}">${esc(CHAPS.has(ch) ? chapShort(CHAPS.get(ch)) : '')}<b class="num">${k}</b></button>`).join('')}</div>` : ''}</div>`;
   }).join('');
-  const body = h(`<div class="rvs">
-    <div class="rvh"><div class="grow"><b class="num">${n}</b><span>${n ? `待复习 · 约 ${mins(n)} 分钟` : due.length ? '今天的复习额度已用完' : '今天没有要复习的'}</span></div>${n ? `<button class="btn pri" data-rvall>${ico('play', '', 'fill')}全部复习</button>` : ''}</div>
-    ${courses ? `<div class="gh"><b>按课程</b>${due.length > n ? `<span>每日上限 ${plan().maxReview}，按课程复习不受限</span>` : ''}</div><div class="group icons">${courses}</div>` : ''}
+  v.innerHTML = appbar('复习') + `<div class="wrap"><div class="stack rvs">
+    <div class="rvh"><div class="grow"><b class="num" data-count>${n}</b><span>${n ? `待复习 · 约 ${mins(n)} 分钟` : due.length ? '今天的复习额度已用完' : '今天没有要复习的'}</span></div>${n ? `<button class="btn pri" data-rvall>${ico('play', '', 'fill')}全部复习</button>` : ''}</div>
+    ${courses ? `<div class="gh"><b>课程分类</b>${due.length > n ? `<span>每日上限 ${plan().maxReview}，按课程复习不受限</span>` : ''}</div><div class="group icons">${courses}</div>` : ''}
     <div class="group icons">
       <button class="rowi" data-rvk="wrong"><span class="tico" style="--c:var(--bad)">${tileIco('alert')}</span><span class="grow"><div class="t">错题本</div></span><span class="r num">${wrong}</span>${ico('chev', 'chev')}</button>
       <button class="rowi" data-rvk="star"><span class="tico" style="--c:var(--warn)">${tileIco('star')}</span><span class="grow"><div class="t">收藏</div></span><span class="r num">${star}</span>${ico('chev', 'chev')}</button>
-    </div></div>`);
-  const s = sheet('复习', body), run = f => { s.close(); Motion.haptic(); f(); };
-  body.onclick = e => {
+    </div></div></div>`;
+  $('[data-back]', v).onclick = back;
+  $('.rvs', v).onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.hasAttribute('data-rvall')) run(() => openReview('review'));
-    else if (b.dataset.rvc) run(() => openReview('review', { course: b.dataset.rvc }));
-    else if (b.dataset.rvch) { const ch = CHAPS.get(b.dataset.rvch); run(() => openReview('review', { course: ch.course, chap: ch.id, lab: '复习 ' + chapShort(ch) })); }
-    else if (b.dataset.rvk === 'wrong') { s.close(); go('wrongbook'); }
-    else if (b.dataset.rvk === 'star') { if (!star) return toast('学习时点卡片右上角「…」→ 收藏'); run(() => openReview('star')); }
+    if (b.hasAttribute('data-rvall')) openReview('review');
+    else if (b.dataset.rvc) openReview('review', { course: b.dataset.rvc });
+    else if (b.dataset.rvch) { const ch = CHAPS.get(b.dataset.rvch); openReview('review', { course: ch.course, chap: ch.id, lab: '复习 ' + chapShort(ch) }); }
+    else if (b.dataset.rvk === 'wrong') go('wrongbook');
+    else if (b.dataset.rvk === 'star') star ? openReview('star') : toast('学习时点卡片右上角「…」→ 收藏');
   };
 }
 function viewToday() {
@@ -102,7 +103,7 @@ function viewToday() {
   ${dayBandHTML()}
   ${W.top.length ? '<div class="feed home hws" id="hws"></div>' : ''}<div class="feed home" id="feed"></div><div class="sentinel"></div></div>`;
   bindDayband(v); $('#td-plan').onclick = planSheet; $('#td-home').onclick = homeSheet;
-  $('#td-rv').onclick = reviewSheet;
+  $('#td-rv').onclick = () => go('rvhub');
   const feed = $('#feed'), top = $('#hws');
   if (top) { W.top.forEach(w => top.append(homeWidgetEl(w))); bindHomeWidgets(top); }
   bindHomeWidgets(feed); homeAIKick();
