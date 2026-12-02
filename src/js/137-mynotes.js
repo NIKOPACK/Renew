@@ -105,7 +105,7 @@ function aiWriteSheet({ title, form = '', auto = !form, prompt, actions }) {
 /* ---- 课程「笔记」页的「我的笔记」分页 ---- */
 const noteTabs = (c, s, cur) => { const n = Notes.of(c.id, s?.id).length + cardNotes(c, s).length;
   return `<div class="seg ntab"><button data-ntab="read" aria-pressed="${cur === 'read'}">讲义</button><button data-ntab="mine" aria-pressed="${cur === 'mine'}">我的笔记${n ? ` <span class="n">${n}</span>` : ''}</button></div>`; };
-function bindNoteTabs(v) { $$('[data-ntab]', v).forEach(b => b.onclick = () => { const top = Nav.stack[Nav.stack.length - 1]; if ((top.params.tab || 'read') === b.dataset.ntab) return; top.params = { ...top.params, tab: b.dataset.ntab, jump: undefined }; top.y = 0; render(false); }); }
+function bindNoteTabs(v) { $$('[data-ntab]', v).forEach(b => b.onclick = () => { const top = Nav.stack[Nav.stack.length - 1], cur = top.params.tab || 'read'; if (cur === b.dataset.ntab) return; const dir = b.dataset.ntab === 'mine' ? 1 : -1; top.params = { ...top.params, tab: b.dataset.ntab, jump: undefined }; top.y = 0; render(false); const tb = $('.ntab'); if (tb) { const els = []; for (let n = tb.nextElementSibling; n; n = n.nextElementSibling) els.push(n); Motion.swap(els, dir); } }); }
 function noteCard(n, showCourse) {
   const sec = n.sec && SECS.get(n.sec), k = noteFirstImg(n), sn = noteSnippet(n), c = showCourse && COURSES.get(n.course);
   return `<button class="ncard" data-note="${n.id}"><span class="grow"><b>${esc(n.title.trim() || sn.slice(0, 18) || '无标题笔记')}</b>${sn ? `<p>${esc(sn)}</p>` : ''}<span class="m">${c ? esc(c.title) + ' · ' : ''}${sec ? esc(sec.title) + ' · ' : ''}${fmtWhen(n.updated)}</span></span>${k ? `<span class="nth"><img data-nimg="${esc(k)}" alt=""></span>` : ''}</button>`;
@@ -294,7 +294,7 @@ function viewNotebook() {
   $('#nb-ai').onclick = reflectToday;
   $('#nb-star').onclick = () => starN ? openReview('star') : toast('学习时点卡片右上角「…」→ 收藏');
   $('#nb-bm').onclick = () => { const bc = cs.filter(c => bookmarks(c.id).some(b => ITEMS.has(b.it))); if (!bc.length) return toast('阅读课程笔记时，点知识点右上角的书签图标添加'); if (bc.length === 1) return bookmarkSheet(bc[0]); menuSheet('书签', bc.map(c => ({ icon: 'bookmarks', label: c.title, sub: bookmarks(c.id).length + ' 处', run: () => bookmarkSheet(c) }))); };
-  $$('[data-nbc]', v).forEach(b => b.onclick = () => { nbCourse = b.dataset.nbc; refresh(); });
+  $$('[data-nbc]', v).forEach(b => b.onclick = () => { nbCourse = b.dataset.nbc; refresh(); Motion.rise($$('#view .nlist .ncard, #view .empty').slice(0, 12), { y: 8, d: 260, step: 24 }); });
   $$('[data-note]', v).forEach(b => b.onclick = () => go('note', { id: b.dataset.note }));
   $$('[data-cnote]', v).forEach(b => b.onclick = () => { const x = noteSheet(ITEMS.get(b.dataset.cnote)); if (x) x.onclose = () => setTimeout(refresh, 300); });
   hydrateImgs(v, { imgs: Object.assign({}, ...list.map(n => n.imgs || {})) });

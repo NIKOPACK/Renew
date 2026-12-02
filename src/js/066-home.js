@@ -57,7 +57,16 @@ function dayBandHTML() {
 }
 /* 今天的最后一个内容评完：撒花 */
 function dailyRated() { if (Feed.params !== Daily.pr) return; updateDayband(); const left = Feed.queue.filter(it => !Feed.results.has(it.id)).length; if (!left && !Daily.party) { Daily.party = 1; setTimeout(() => Motion.confetti(), 300); } }
-function updateDayband() { const b = $('#view .dayband'); if (!b || Nav.stack[Nav.stack.length - 1]?.view !== 'today') return; b.outerHTML = dayBandHTML(); bindDayband($('#view')); }
+function updateDayband() {
+  const b = $('#view .dayband'); if (!b || Nav.stack[Nav.stack.length - 1]?.view !== 'today') return;
+  const prevW = $('.db-bar i', b)?.style.width || '0%', prevT = $$('.db-k b', b).map(x => x.textContent), hadCk = !!$('#db-ck', b);
+  b.outerHTML = dayBandHTML();
+  const nb = $('#view .dayband'); bindDayband($('#view'));
+  const bar = $('.db-bar i', nb);
+  if (bar && prevW !== bar.style.width) Motion.anim(bar, [{ width: prevW }, { width: bar.style.width }], { duration: 480, easing: Motion.OUT });
+  $$('.db-k b', nb).forEach((el, i) => { if (prevT[i] != null && prevT[i] !== el.textContent) Motion.pop(el, 1.18); });
+  if (!hadCk && $('#db-ck', nb)) Motion.pop($('#db-ck', nb), 1.06);
+}
 function bindDayband(v) {
   $('#db-open', v).onclick = todaySheet;
   $('#db-ck', v)?.addEventListener('click', checkIn);
@@ -77,7 +86,7 @@ function viewRvhub() {
     return `<div class="rvc"><button class="rowi" data-rvc="${cid}">${courseMark(c)}<span class="grow"><div class="t">${esc(c.title)}</div><div class="m">约 ${mins(g.n)} 分钟</div></span><span class="r num">${g.n}</span>${ico('chev', 'chev')}</button>
       ${chs.length > 1 ? `<div class="rvch">${chs.map(([ch, k]) => `<button class="chip" data-rvch="${ch}">${esc(CHAPS.has(ch) ? chapShort(CHAPS.get(ch)) : '')}<b class="num">${k}</b></button>`).join('')}</div>` : ''}</div>`;
   }).join('');
-  v.innerHTML = appbar('复习') + `<div class="wrap"><div class="stack rvs">
+  v.innerHTML = appbar('复习') + `<div class="wrap wide"><div class="stack rvs">
     <div class="rvh"><div class="grow"><b class="num" data-count>${n}</b><span>${n ? `待复习 · 约 ${mins(n)} 分钟` : due.length ? '今天的复习额度已用完' : '今天没有要复习的'}</span></div>${n ? `<button class="btn pri" data-rvall>${ico('play', '', 'fill')}全部复习</button>` : ''}</div>
     ${courses ? `<div class="gh"><b>课程分类</b>${due.length > n ? `<span>每日上限 ${plan().maxReview}，按课程复习不受限</span>` : ''}</div><div class="group icons">${courses}</div>` : ''}
     <div class="group icons">
@@ -99,7 +108,7 @@ function viewToday() {
   if (!same) { Feed.params = pr; Feed.queue = dailyQueue(Daily.extra); Feed.posts.clear(); Feed.rendered = 0; Feed.results = new Map(); Feed.resKey = 'daily'; }
   else { const have = new Set(Feed.queue.map(it => it.id)); Feed.queue.push(...dailyQueue(Daily.extra).filter(it => !have.has(it.id))); } // 计划调整、新生成的内容接到后面
   const W = homeSlots(), H = homeCfg(); Daily.wfeed = W.feed;
-  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><div class="date">${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}</div><h1>今日</h1></div>${(n => `<button class="round rvb" id="td-rv" aria-label="复习${n ? ` ${n} 个` : ''}">${ico('review')}${n ? `<span class="badge num">${n > 99 ? '99+' : n}</span>` : ''}</button>`)(Math.min(dueItems().length, reviewLeft()))}<button class="round" id="td-home" aria-label="首页内容">${ico('sliders')}</button><button class="round" id="td-plan" aria-label="学习计划">${ico('target')}</button><button class="round" data-go="settings" aria-label="设置">${ico('gear')}</button></header>
+  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><div class="date">${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}</div><h1>今日</h1></div>${(n => `<button class="round rvb${n ? ' has-due' : ''}" id="td-rv" title="复习" aria-label="复习${n ? ` ${n} 个` : ''}">${ico('review')}${n ? `<span class="badge num">${n > 99 ? '99+' : n}</span>` : ''}</button>`)(Math.min(dueItems().length, reviewLeft()))}<button class="round" id="td-home" title="首页内容" aria-label="首页内容">${ico('sliders')}</button><button class="round" id="td-plan" title="学习计划" aria-label="学习计划">${ico('target')}</button><button class="round" data-go="settings" title="设置" aria-label="设置">${ico('gear')}</button></header>
   ${dayBandHTML()}
   ${W.top.length ? '<div class="feed home hws" id="hws"></div>' : ''}<div class="feed home" id="feed"></div><div class="sentinel"></div></div>`;
   bindDayband(v); $('#td-plan').onclick = planSheet; $('#td-home').onclick = homeSheet;

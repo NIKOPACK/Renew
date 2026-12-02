@@ -8,6 +8,7 @@ const Motion = {
   pop(el, s = 1.06) { return this.anim(el, [{ transform: 'scale(1)' }, { transform: `scale(${s})` }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' }); },
   shake(el) { return this.anim(el, [0, -8, 7, -5, 4, -2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 420, easing: 'ease-out' }); },
   rise(els, o = {}) { [...els].filter(Boolean).forEach((el, i) => this.anim(el, [{ opacity: 0, transform: `translateY(${o.y ?? 10}px)` }, { opacity: 1, transform: 'none' }], { duration: o.d ?? 420, delay: (o.delay ?? 0) + i * (o.step ?? 45), easing: this.OUT, fill: 'backwards' })); },
+  swap(els, dir = 1) { const list = els && typeof els[Symbol.iterator] === 'function' ? [...els] : [els]; list.filter(Boolean).forEach(el => this.anim(el, [{ opacity: 0, transform: `translateX(${dir * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: 240, easing: this.OUT })); },
   /* 展开 / 收起 高度动画 */
   expand(el, d = 340) { if (!el || !this.ok()) return; const h = el.offsetHeight, ov = el.style.overflow; el.style.overflow = 'hidden'; const a = this.anim(el, [{ height: '0px', opacity: 0 }, { height: h + 'px', opacity: 1 }], { duration: d }); if (a) a.onfinish = a.oncancel = () => el.style.overflow = ov; else el.style.overflow = ov; },
   collapse(el, done, d = 260) { if (!el || !this.ok()) return done(); el.style.overflow = 'hidden'; const a = this.anim(el, [{ height: el.offsetHeight + 'px', opacity: 1 }, { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px' }], { duration: d }); if (a) a.onfinish = done; else done(); },
@@ -96,7 +97,7 @@ function navPlay(type, g) {
     if (Motion.ghost === g) { g.remove(); Motion.ghost = null; } else g.remove();
     if (seq !== Motion.seq) { fixed.forEach(e => e.remove()); return; }
     v.classList.remove('nav-anim'); v.style.zIndex = '';
-    fixed.forEach(e => { delete e.dataset.navfix; if (!e.isConnected) return; const same = e.id ? $('#view #' + CSS.escape(e.id)) : [...v.children].find(x => x.className === e.className); if (!same) v.append(e); else e.remove(); });
+    fixed.forEach(e => { delete e.dataset.navfix; if (!e.isConnected) return; const same = e.id ? $('#view #' + CSS.escape(e.id)) : [...v.children].find(x => x.className === e.className); if (!same) { e.classList.add('nav-settled'); v.append(e); } else e.remove(); });
   };
   va.onfinish = va.oncancel = done;
 }
@@ -151,7 +152,12 @@ function sheetDrag(api) {
     if (st !== 'drag') { st = null; return; } st = null;
     const vel = dy / Math.max(1, Date.now() - t0);
     if (dy > Math.min(160, sh.offsetHeight * .3) || (vel > .5 && dy > 30)) { Motion.haptic(); api.close(); }
-    else { Motion.anim(sh, [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], { duration: 300 }); sh.style.transform = ''; bg.style.opacity = ''; }
+    else {
+      Motion.anim(sh, [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], { duration: 300 });
+      const ba = Motion.anim(bg, [{ opacity: bg.style.opacity || 1 }, { opacity: 1 }], { duration: 300 });
+      sh.style.transform = '';
+      if (ba) ba.onfinish = ba.oncancel = () => { if (!api.closing) bg.style.opacity = ''; }; else bg.style.opacity = '';
+    }
   };
   sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
 }
@@ -221,11 +227,20 @@ document.addEventListener('click', e => {
 })();
 
 /* ---- 开关：重绘后补上滑动 ---- */
+function toggleSel(t) {
+  if (t.id) return '#' + CSS.escape(t.id);
+  for (const a of ['data-on', 'data-hk', 'data-hon', 'data-hcon']) {
+    const v = t.getAttribute(a);
+    if (v != null) return `.toggle[${a}="${CSS.escape(v)}"]`;
+  }
+  return '';
+}
 document.addEventListener('click', e => {
-  const t = e.target.closest('.toggle'); if (!t || !t.id || !Motion.ok()) return;
-  const was = t.getAttribute('aria-checked') === 'true', id = t.id;
+  const t = e.target.closest('.toggle'); if (!t || !Motion.ok()) return;
+  const sel = toggleSel(t); if (!sel) return;
+  const was = t.getAttribute('aria-checked') === 'true', scope = t.closest('.sheet-wrap') ? '.sheet-wrap ' : t.closest('#view') ? '#view ' : '';
   requestAnimationFrame(() => {
-    const n = document.getElementById(id); if (!n) return; const on = n.getAttribute('aria-checked') === 'true'; if (on === was) return;
+    const n = $(scope + sel) || $(sel); if (!n) return; const on = n.getAttribute('aria-checked') === 'true'; if (on === was) return;
     const bg0 = getComputedStyle(n).backgroundColor;
     try { n.animate([{ transform: `translateX(${was ? 20 : 0}px)` }, { transform: `translateX(${on ? 20 : 0}px)` }], { duration: 340, easing: Motion.SPRING, pseudoElement: '::after' }); } catch {}
     if (n !== t) { try { n.animate([{ backgroundColor: on ? getComputedStyle(document.documentElement).getPropertyValue('--fill') : getComputedStyle(document.documentElement).getPropertyValue('--good') }, { backgroundColor: bg0 }], { duration: 240 }); } catch {} }
@@ -233,10 +248,10 @@ document.addEventListener('click', e => {
   });
 }, true);
 
-/* ---- 折叠块（AI 工具记录）---- */
+/* ---- 折叠块（AI 工具记录、讲义解答、录题解答）---- */
 document.addEventListener('click', e => {
-  const sm = e.target.closest('details.tg > summary'); if (!sm || !Motion.ok()) return;
-  const d = sm.parentElement, body = $('.tgl', d); if (!body) return; e.preventDefault();
+  const sm = e.target.closest('details.tg > summary, .doc details > summary, .cap-x > summary'); if (!sm || !Motion.ok()) return;
+  const d = sm.parentElement, body = $('.tgl, .md', d); if (!body) return; e.preventDefault();
   if (d.open) Motion.collapse(body, () => { d.open = false; body.style.overflow = ''; }, 220);
   else { d.open = true; Motion.expand(body, 300); }
 });

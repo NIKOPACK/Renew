@@ -273,7 +273,7 @@ function homeCardSheet({ card = null, course = '', after } = {}) {
   const read = () => { c.title = $('#hc-title', body).value.trim(); c.course = $('#hc-course', body).value; if ($('#hc-body', body)) c.body = $('#hc-body', body).value; if ($('#hc-date', body)) c.date = $('#hc-date', body).value; if ($('#hc-prompt', body)) c.prompt = $('#hc-prompt', body).value.trim(); };
   body.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.ty) { read(); c.type = b.dataset.ty; draw(); }
+    if (b.dataset.ty) { const T = Object.keys(HC_TYPES), dir = Math.sign(T.indexOf(b.dataset.ty) - T.indexOf(c.type)) || 1; read(); c.type = b.dataset.ty; draw(); Motion.swap($('.hc-var > .field:not([inert])', body), dir); }
     else if (b.dataset.pos) { read(); c.pos = b.dataset.pos; draw(); }
     else if (b.hasAttribute('data-del')) { s.close(); removeHomeCard(card); after?.(); }
     else if (b.hasAttribute('data-ok')) {

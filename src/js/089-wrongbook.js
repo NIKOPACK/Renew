@@ -24,7 +24,7 @@ function viewWrongbook({ course = '', cause = '', tab = 'todo' } = {}) {
   const list = all.filter(it => (!course || it.course === course) && (!cause || (cause === 'none' ? !causeOf(it) : causeOf(it) === cause)));
   const byCause = k => all.filter(it => (!course || it.course === course) && (k === 'none' ? !causeOf(it) : causeOf(it) === k)).length;
   const shown = list.slice(0, top.more ? 400 : 60);
-  v.innerHTML = appbar('', `<button class="ibtn" id="wb-cap" aria-label="录题">${ico('scan')}</button><button class="ibtn" id="wb-more2" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap"><div class="stack">
+  v.innerHTML = appbar('', `<button class="ibtn" id="wb-cap" aria-label="录题">${ico('scan')}</button><button class="ibtn" id="wb-more2" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap wide"><div class="stack">
   <header style="padding:4px 4px 0"><h1 class="phead">错题本</h1></header>
   ${wbTabs(tab)}
   ${(() => { const cc = courses.length > 1 ? [['', '全部'], ...courses.map(c => [c.id, c.title])].map(([id, t]) => `<button class="chip" data-wc="${id}" aria-pressed="${course === id}">${id ? `<i class="cdot" style="--c:${COURSES.get(id).color}"></i>` : ''}${esc(t)}</button>`) : [];
@@ -35,12 +35,12 @@ function viewWrongbook({ course = '', cause = '', tab = 'todo' } = {}) {
     return `<div class="rowi aqr wbr"><span class="tico soft" style="--c:${z ? (lw.by === 'rule' ? 'var(--ink-3)' : 'var(--warn)') : 'var(--bad)'}">${tileIco(z ? z.i : tab === 'won' ? 'trophy' : 'alert')}</span><button class="grow wr-t" data-wi="${it.id}"><div class="t wb-t">${esc(plain(it.title || it.q).slice(0, 40))}</div><div class="m">${esc(SECS.get(it.sec).title)} · ${ico('x')}<span class="num">${s.lapses}</span>${vs ? ` · ${ico('repeat')}<span class="num">${vs}</span>` : ''}${it.src === 'import' ? ` · ${ico('scan')}` : ''}${lw ? ` · ${dayKey(lw.t).slice(5)}` : ''}</div></button><button class="ibtn" data-wm="${it.id}" aria-label="更多">${ico('more')}</button></div>`; }).join('')}${list.length > shown.length ? `<button class="rowi more" id="wb-more"><span class="grow t" style="color:var(--accent)">${list.length - shown.length}</span></button>` : ''}</div>`
     : `<div class="empty">${tileIco(tab === 'won' ? 'trophy' : 'check')}<b>${tab === 'won' ? '暂无已攻克的题' : '没有错题'}</b></div>`}
   </div></div>`;
-  const set = o => { top.params = { course, cause, tab, ...o }; refresh(); };
+  const set = (o, anim) => { top.params = { course, cause, tab, ...o }; refresh(); anim?.(); };
   $('[data-back]', v).onclick = back;
   $('#wb-go')?.addEventListener('click', () => go('session', { kind: 'items', ids: list.map(it => it.id), lab: '错题巩固' }));
-  $$('#wb-tab button', v).forEach(b => b.onclick = () => set({ tab: b.dataset.t, cause: '' }));
-  $$('[data-wc]', v).forEach(b => b.onclick = () => set({ course: b.dataset.wc }));
-  $$('[data-wz]', v).forEach(b => b.onclick = () => set({ cause: cause === b.dataset.wz ? '' : b.dataset.wz }));
+  $$('#wb-tab button', v).forEach(b => b.onclick = () => { const dir = Math.sign(WB_TABS.indexOf(b.dataset.t) - WB_TABS.indexOf(tab)) || 1; set({ tab: b.dataset.t, cause: '' }, () => wbSwap(dir)); });
+  $$('[data-wc]', v).forEach(b => b.onclick = () => set({ course: b.dataset.wc }, wbRise));
+  $$('[data-wz]', v).forEach(b => b.onclick = () => set({ cause: cause === b.dataset.wz ? '' : b.dataset.wz }, wbRise));
   $$('[data-wi]', v).forEach(b => b.onclick = () => go('session', { kind: 'items', ids: [b.dataset.wi], lab: tab === 'won' ? '已攻克' : '错题巩固' }));
   $$('[data-wm]', v).forEach(b => b.onclick = () => wrongMenu(ITEMS.get(b.dataset.wm), tab));
   $('#wb-more')?.addEventListener('click', () => { top.more = 1; refresh(); });
@@ -60,13 +60,16 @@ function exportWrong(list) {
   });
   Files.save(`错题本-${dayKey()}.md`, L.join('\n'), 'text/markdown');
 }
+const WB_TABS = ['todo', 'won', 'ask'];
+const wbSwap = dir => { const tb = $('#wb-tab'); if (!tb) return; const els = []; for (let n = tb.nextElementSibling; n; n = n.nextElementSibling) els.push(n); Motion.swap(els, dir); };
+const wbRise = () => Motion.rise($$('#view .group .rowi, #view .empty').slice(0, 12), { y: 6, d: 240, step: 20 });
 const wbTabs = tab => `<div class="seg" id="wb-tab"><button data-t="todo" aria-pressed="${tab === 'todo'}">${ico('alert')}待巩固</button><button data-t="won" aria-pressed="${tab === 'won'}">${ico('trophy')}已攻克</button><button data-t="ask" aria-pressed="${tab === 'ask'}">${ico('chat')}提问</button></div>`;
 /* 问过的题：卡片上问 AI 和 AI 对话里的学习提问 */
 function viewAsked({ course = '' } = {}) {
   const v = $('#view'), top = Nav.stack[Nav.stack.length - 1], all = askLive().filter(r => !S().hiddenCourses[r.c]).sort((a, b) => b.t - a.t);
   const courses = [...new Set(all.map(r => r.c).filter(id => COURSES.has(id)))].map(id => COURSES.get(id));
   const list = all.filter(r => !course || r.c === course), shown = list.slice(0, top.more ? 500 : 80);
-  v.innerHTML = appbar('', askOn() ? '' : `<span class="pill warn">${ico('eyeoff')}未开启</span>`) + `<div class="wrap"><div class="stack">
+  v.innerHTML = appbar('', askOn() ? '' : `<span class="pill warn">${ico('eyeoff')}未开启</span>`) + `<div class="wrap wide"><div class="stack">
   <header style="padding:4px 4px 0"><h1 class="phead">错题本</h1></header>
   ${wbTabs('ask')}
   ${courses.length > 1 ? `<div class="chips">${[['', '全部'], ...courses.map(c => [c.id, c.title])].map(([id, t]) => `<button class="chip" data-wc="${id}" aria-pressed="${course === id}">${id ? `<i class="cdot" style="--c:${COURSES.get(id).color}"></i>` : ''}${esc(t)}</button>`).join('')}</div>` : ''}
@@ -75,8 +78,8 @@ function viewAsked({ course = '' } = {}) {
     : `<div class="empty">${tileIco('chat')}<b>暂无提问记录</b></div>`}
   </div></div>`;
   $('[data-back]', v).onclick = back;
-  $$('#wb-tab button', v).forEach(b => b.onclick = () => { top.params = { course, tab: b.dataset.t }; refresh(); });
-  $$('[data-wc]', v).forEach(b => b.onclick = () => { top.params = { course: b.dataset.wc, tab: 'ask' }; refresh(); });
+  $$('#wb-tab button', v).forEach(b => b.onclick = () => { const dir = Math.sign(WB_TABS.indexOf(b.dataset.t) - WB_TABS.indexOf('ask')) || 1; top.params = { course, tab: b.dataset.t }; refresh(); wbSwap(dir); });
+  $$('[data-wc]', v).forEach(b => b.onclick = () => { top.params = { course: b.dataset.wc, tab: 'ask' }; refresh(); wbRise(); });
   $('#wb-more')?.addEventListener('click', () => { top.more = 1; refresh(); });
   $$('[data-am]', v).forEach(b => b.onclick = () => askMenu(b.dataset.am, refresh));
   $$('[data-ap]', v).forEach(b => b.onclick = async () => { b.disabled = true; await askToCard(askById(b.dataset.ap)); refresh(); });

@@ -131,14 +131,14 @@ function itemMenu(p) {
     { icon: 'pen', label: '编辑', run: () => itemEditSheet({ it, p }) },
     { icon: 'wand', label: '内容有误', run: () => fixItem(p) },
     { icon: 'list', label: '打开所在小节', run: () => go('section', { id: it.sec }) },
-    { icon: it.builtin ? 'eyeoff' : 'trash', label: it.builtin ? '不再显示' : '删除', cls: 'danger', run: () => { removeItem(it); $(`[data-pk="${p.pk}"]`)?.remove(); toast(it.builtin ? '已隐藏' : '已删除'); } }
+    { icon: it.builtin ? 'eyeoff' : 'trash', label: it.builtin ? '不再显示' : '删除', cls: 'danger', run: () => { removeItem(it); const card = $(`[data-pk="${p.pk}"]`); if (card) Motion.collapse(card, () => card.remove(), 260); toast(it.builtin ? '已隐藏' : '已删除'); } }
   ]);
 }
 function sbarH() { return $('.sfbar') ? 62 : 12; }
 function advance(p) {
   const el = $(`[data-pk="${p.pk}"]`), nx = el?.nextElementSibling; if (!nx) return;
   setTimeout(() => {
-    scrollTo({ top: nx.getBoundingClientRect().top + scrollY - sbarH(), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    scrollTo({ top: nx.getBoundingClientRect().top + scrollY - sbarH(), behavior: Motion.ok() ? 'smooth' : 'auto' });
     if (typeof Speech !== 'undefined' && Speech.auto && nx.dataset.pk) { const np = Feed.posts.get(nx.dataset.pk); if (np) Speech.readCard(np); }
   }, 220);
 }

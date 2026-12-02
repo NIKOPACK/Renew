@@ -25,7 +25,14 @@ const VizView = {
     };
     const r = n => Math.round(n * 10) / 10;
     const raf = requestAnimationFrame(() => set(fit()));
-    const close = () => { cancelAnimationFrame(raf); w.remove(); document.body.classList.remove('vzv-on'); removeEventListener('keydown', key); VizView.cur = null; };
+    let closing = false;
+    const close = () => {
+      if (closing) return; closing = true;
+      cancelAnimationFrame(raf); document.body.classList.remove('vzv-on'); removeEventListener('keydown', key); VizView.cur = null;
+      w.style.pointerEvents = 'none';
+      const a = Motion.anim(w, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.97)' }], { duration: 110, easing: 'ease-in', fill: 'forwards' });
+      if (a) a.onfinish = a.oncancel = () => w.remove(); else w.remove();
+    };
     const key = e => { if (e.key === 'Escape') close(); else if (e.key === '+' || e.key === '=') set(s * 1.25); else if (e.key === '-') set(s / 1.25); };
     addEventListener('keydown', key); VizView.cur = close;
     $('.vzv-bar', w).onclick = e => { const z = e.target.closest('[data-z]')?.dataset.z; if (z === 'close') close(); else if (z === 'in') set(s * 1.4); else if (z === 'out') set(s / 1.4); else if (z === 'fit') set(fit()); };
@@ -54,9 +61,10 @@ const VizView = {
 /* 图示交互：图内挖空（点击翻开）、分步演示（上/下一步）、点开放大查看 */
 function setVizStep(fig, idx) {
   const frs = $$('.vz-fr', fig), n = frs.length; if (!n) return;
-  const i = Math.max(0, Math.min(n - 1, idx));
+  const prevIdx = +(fig.dataset.vsi || 0), i = Math.max(0, Math.min(n - 1, idx));
   fig.dataset.vsi = String(i);
   frs.forEach((f, k) => f.hidden = k !== i);
+  if (i !== prevIdx) Motion.swap(frs[i], Math.sign(i - prevIdx) || 1);
   $$('.vz-dot', fig).forEach((d, k) => d.classList.toggle('on', k === i));
   const sn = $('.vz-sn', fig), st = $('.vz-st', fig), t = frs[i].dataset.ft || '';
   if (sn) sn.textContent = `${i + 1}/${n}`;
@@ -160,7 +168,7 @@ document.addEventListener('input', e => {
 document.addEventListener('click', e => {
   const fig = e.target.closest?.('figure.vz-ip'); if (!fig) return;
   const m = e.target.closest('[data-vm]'), pl = e.target.closest('[data-vplay]');
-  if (m) { const o = VizIP.get(fig); if (o.mode === m.dataset.vm) return; o.mode = m.dataset.vm; $$('[data-vm]', fig).forEach(b => b.setAttribute('aria-pressed', b === m)); fig.classList.toggle('is3d', o.mode === '3d'); VizIP.paint(fig, o); Motion.haptic(); }
+  if (m) { const o = VizIP.get(fig); if (o.mode === m.dataset.vm) return; o.mode = m.dataset.vm; $$('[data-vm]', fig).forEach(b => b.setAttribute('aria-pressed', b === m)); fig.classList.toggle('is3d', o.mode === '3d'); VizIP.paint(fig, o); Motion.anim($('.vz-stage', fig), [{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: Motion.OUT }); Motion.haptic(); }
   else if (pl) { VizIP.togglePlay(fig, +pl.dataset.vplay); Motion.haptic(); }
 });
 addEventListener('resize', () => $$('figure.vz-ip.is3d').forEach(f => VizIP.draw(f)));

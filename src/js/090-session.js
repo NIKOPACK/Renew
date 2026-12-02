@@ -74,7 +74,8 @@ function postFx(el, p, fx, arg) {
     if (ok) Motion.pop($('.opt.ok', el) || $('.verdict', el), 1.035); else { Motion.shake($('.opt.no', el)); Motion.pop($('.opt.ok', el), 1.025); }
     Motion.rise([$('.verdict', el), ...$$('.panel', el), $('.pf', el)], { delay: 120, step: 70 });
   } else if (fx === 'rate') { Motion.haptic(); Motion.pop($('.rate.on', el), 1.07); Motion.rise([$('.rated', el)], { y: -4, d: 300 }); }
-  else if (fx === 'reveal') Motion.rise([$('.keypts', el), ...$$('.panel', el), ...$$('.cz.on .cza', el), $('.pf', el)], { step: 60 });
+  else if (fx === 'reveal') Motion.rise([$('.keypts', el), $('.drow', el), ...$$('.panel', el), ...$$('.cz.on .cza', el), $('.pf', el)], { step: 60 });
+  else if (fx === 'cause') { Motion.pop($('.cz-c.on', el), 1.08); Motion.rise([$('.cz-why', el)], { y: 4, d: 240 }); }
   else if (fx === 'step') { const ss = $$('.steps2 .s', el); Motion.rise([ss[ss.length - 1], $('.concl', el), $('.pf', el)], { step: 60 }); }
   else if (fx === 'cz') Motion.anim($(`.cz[data-i="${arg}"] .cza`, el), [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 380, easing: Motion.SPRING });
   else if (fx === 'pick') Motion.pop($(`.opt[data-i="${arg}"] .k`, el), 1.25);
@@ -129,7 +130,7 @@ function onFeedClick(e) {
   if (act === 'step') { p.step++; rerender(p, 'step'); return; }
   if (act === 'cz') { p.rev.add(+t.dataset.i); Motion.haptic(); rerender(p, 'cz', +t.dataset.i); return; }
   if (act === 'rate') return rate(p, +t.dataset.g, true);
-  if (act === 'cause') { const r = p.att; if (!r) return; const c = t.dataset.c, off = r.cause === c && r.by === 'me'; setCause(r, off ? null : c, 'me'); Motion.haptic(); rerender(p); if (!off && P().autoNext !== false) advance(p); return; }
+  if (act === 'cause') { const r = p.att; if (!r) return; const c = t.dataset.c, off = r.cause === c && r.by === 'me'; setCause(r, off ? null : c, 'me'); Motion.haptic(); rerender(p, off ? null : 'cause'); if (!off && P().autoNext !== false) advance(p); return; }
   if (act === 'cause-ai') return diagnoseCause(p);
   if (act === 'orig') { Files.get(it.img).then(b => b ? imgSheet(URL.createObjectURL(b)) : toast('原图不在这台设备上')); return; }
   if (act === 'ask') return askAI(it, p);

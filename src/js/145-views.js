@@ -27,13 +27,13 @@ function viewLibrary() {
   const tile = c => { const s = courseStats(c), p = pct(s.learned, s.items), done = s.items && !s.remain && s.learned;
     return `<button class="tile press" data-course="${c.id}">${coverHTML(c, done ? `<span class="done">${ico('check')}</span>` : '')}<div class="tm"><b>${s.items ? (s.learned ? p + '%' : '未开始') : s.secs ? '待生成' : '卡片'}</b><span>${s.secs ? s.secs + ' 节' : courseCards(c.id).length + ' 张'}</span></div><div class="pbar"><i style="width:${p}%;background:${c.color}"></i></div></button>`; };
   const newTile = `<button class="tile press" id="newc2"><div class="cover new"><span class="pl">${ico('plus')}</span>新建课程</div></button>`;
-  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><h1>课程</h1></div><button class="round acc" id="newc" aria-label="新建课程">${ico('plus')}</button></header>
+  v.innerHTML = `<div class="wrap wide"><header class="lt"><div class="t"><h1>课程</h1></div><button class="round acc" id="newc" aria-label="新建课程">${ico('plus')}</button></header>
   <div class="stack"><button class="search-field" data-go="search">${ico('search')}搜索知识点、题目</button>
   ${cats.length > 2 ? `<div class="chips">${cats.map(c => `<button class="chip" data-cat="${esc(c)}" aria-pressed="${c === libCat}">${esc(c)}</button>`).join('')}</div>` : ''}
   ${(ents => (ents.length ? ents : [['', []]]).map(([cat, cs], i, a) => `${cat ? `<div class="gh"><b>${esc(cat)}</b><span>${cs.length} 门</span></div>` : ''}<div class="shelf">${cs.map(tile).join('')}${i === a.length - 1 ? newTile : ''}</div>`).join(''))(Object.entries(groups))}
   ${MATS.size ? `<div class="group icons"><button class="rowi" data-go="materials"><span class="tico" style="--c:#6e7582">${tileIco('folder')}</span><span class="grow"><div class="t">全部资料</div><div class="m">${MATS.size} 份${(n => n ? ` · ${n} 份未归类` : '')([...MATS.values()].filter(m => !m.course || !COURSES.has(m.course)).length)}</div></span>${ico('chev', 'chev')}</button></div>` : ''}
   </div></div>`;
-  $$('[data-cat]', v).forEach(b => b.onclick = () => { libCat = b.dataset.cat; refresh(); });
+  $$('[data-cat]', v).forEach(b => b.onclick = () => { libCat = b.dataset.cat; refresh(); Motion.rise($$('#view .shelf .tile'), { y: 8, d: 280, step: 28 }); });
   $$('[data-course]', v).forEach(b => b.onclick = () => go('course', { id: b.dataset.course }));
   $('#newc').onclick = $('#newc2').onclick = newCourseSheet;
 }
@@ -45,7 +45,7 @@ function viewCourse({ id }) {
   const secRow = sec => { const st = secStatus(sec), p = secProg(sec), all = p.kp + p.q, d = p.kpd + p.qd;
     const right = next && next.id === sec.id ? '<span class="pill acc">下一节</span>' : st === 'empty' ? '<span class="pill">待生成</span>' : st === 'external' ? '<span class="pill warn">标记已学</span>' : st === 'skip' ? '<span class="pill">暂不学</span>' : st === 'learning' ? `<span class="r num">${d}/${all}</span>` : st === 'done' ? '' : `<span class="r num">${all}</span>`;
     return `<button class="rowi" data-sec="${sec.id}"><span class="sti" data-s="${st}" style="--p:${pct(d, all)}%">${st === 'done' ? ico('check') : st === 'external' ? ico('sync') : ''}</span><span class="grow"><div class="t">${esc(sec.title)}</div></span>${secMastery(sec).st === 'weak' ? '<span class="wdot" title="薄弱"></span>' : ''}${right}${ico('chev', 'chev')}</button>`; };
-  v.innerHTML = appbar('', `<button class="ibtn" id="cmore" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap"><div class="stack">
+  v.innerHTML = appbar('', `<button class="ibtn" id="cmore" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap wide"><div class="stack">
   <div class="chead">${coverHTML(c)}<div class="grow"><h1>${esc(c.title)}</h1><div class="m cmeta"><span>${ico('list')}${s.secs}</span>${s.due ? `<span class="due">${ico('review')}${s.due}</span>` : ''}<span class="pc">${pct(s.learned, s.items)}%</span>${(() => { const w = courseInsight(c).weak.length; return w ? `<button class="cm-weak" id="cins">${ico('alert')}${w}</button>` : ''; })()}</div><div class="pbar" style="margin-top:8px"><i style="width:${pct(s.learned, s.items)}%;background:${c.color}"></i></div></div></div>
   ${next ? `<button class="btn pri block" id="cont">${ico('play', '', 'fill')}${secStatus(next) === 'learning' ? '继续' : '开始'}：${esc(next.title)}</button>` : `<button class="btn soft block" data-review-course="${c.id}">${ico('review')}复习这门课</button>`}
   <div class="qa4"><button id="cplan"><span class="ib">${tileIco('target')}</span>计划</button><button id="csync"><span class="ib">${tileIco('sync')}</span>同步进度</button><button id="cnotes"><span class="ib">${tileIco('doc')}</span>笔记</button><button id="cmat"><span class="ib">${tileIco('folder')}</span>资料</button></div>
@@ -82,7 +82,7 @@ function viewCourse({ id }) {
 }
 
 /* 课程的「卡片」分支：文字、倒计时、AI 每日，显示在首页 */
-function courseCardsHTML(c) { const cs = courseCards(c.id); return cs.length ? `<div class="group">${cs.map(cardRowHTML).join('')}</div>` : ''; }
+function courseCardsHTML(c) { const cs = courseCards(c.id); return cs.length ? `<div class="group">${cs.map(cardRowHTML).join('')}</div>` : `<div class="card empty-s">${ico('grid')}暂无卡片</div>`; }
 /* ---- 小节 ---- */
 function viewSection({ id }) {
   const sec = SECS.get(id), v = $('#view'); if (!sec) return back();
@@ -96,7 +96,7 @@ function viewSection({ id }) {
     <div style="padding:10px 16px 16px;display:flex;flex-direction:column;gap:6px"><button class="btn pri block" id="start">${ico('play', '', 'fill')}${st === 'todo' ? '开始学习' : st === 'done' ? '重新学习' : learnDone ? '继续练习' : '继续学习'}</button>
     <div class="row" style="justify-content:center;gap:4px">${p.p ? `<button class="btn ghost sm" id="prac">${ico('pen')}练习</button>` : ''}<button class="btn ghost sm" id="snotes">${ico('doc')}笔记</button><button class="btn ghost sm" id="sgen">${ico('wand')}补充</button></div></div></div>`}
   ${st !== 'empty' ? `<div class="gh"><b>知识点</b><span>${p.kpd}/${p.kp}</span><button class="link" data-new="kp">${ico('plus')}新建</button></div>` : ''}${kps.length ? `<div class="group" style="--sepl:36px">${kps.map(it => `<div><button class="rowi" data-kp="${it.id}"><span class="dotst ${kpDot(it)}"></span><span class="grow"><div class="t">${esc(it.title || '知识点')}${it.imp >= 2 ? '<span class="badge-hot" title="高频"></span>' : ''}</div><div class="kprev">${esc(plain(it.q).slice(0, 80))}</div></span>${ico('chev', 'chev')}</button></div>`).join('')}</div>` : ''}
-  ${st !== 'empty' ? `<div class="gh"><b>练习</b><span>${p.qd}/${p.q}</span><button class="link" data-new="choice">${ico('plus')}新建</button></div>` : ''}${qs.length ? `<div class="group" style="--sepl:36px">${qs.map(it => { const s = getSt(it), lw = s?.lapses && !s.cl ? lastWrong(it.id) : null; return `<div class="qrow"><button class="rowi" data-q="${it.id}"><span class="dotst ${!s ? '' : s.lr === 1 ? 'n' : 'y'}"></span><span class="grow"><div class="m" style="margin:0 0 2px;color:var(--warn);font-weight:600">${TYPE_LABEL[it.t]}${lw?.cause && CAUSE[lw.cause] ? `<span class="qcause" title="${CAUSE[lw.cause].l}">${ico(CAUSE[lw.cause].i)}${CAUSE[lw.cause].l}</span>` : ''}${it.src === 'variant' ? `<span class="qcause src">${ico('repeat')}变式</span>` : ''}</div><div class="t" style="font-size:15px">${esc(plain(it.title || it.q).slice(0, 70))}</div></span>${ico('chev', 'chev')}</button><button class="ibtn qed" data-edit="${it.id}" aria-label="编辑">${ico('pen')}</button></div>`; }).join('')}</div>` : ''}
+  ${st !== 'empty' ? `<div class="gh"><b>练习</b><span>${p.qd}/${p.q}</span><button class="link" data-new="choice">${ico('plus')}新建</button></div>` : ''}${qs.length ? `<div class="group" style="--sepl:36px">${qs.map(it => { const s = getSt(it), lw = s?.lapses && !s.cl ? lastWrong(it.id) : null; return `<div class="qrow"><button class="rowi" data-q="${it.id}"><span class="dotst ${!s ? '' : s.lr === 1 ? 'n' : 'y'}"></span><span class="grow"><div class="m" style="margin:0 0 2px;color:var(--warn);font-weight:600">${TYPE_LABEL[it.t]}${lw?.cause && CAUSE[lw.cause] ? `<span class="qcause" title="${CAUSE[lw.cause].l}">${ico(CAUSE[lw.cause].i)}${CAUSE[lw.cause].l}</span>` : ''}${it.src === 'variant' ? `<span class="qcause src">${ico('repeat')}变式</span>` : ''}</div><div class="t" style="font-size:15px">${esc(plain(it.title || it.q).slice(0, 70))}</div></span></button><button class="ibtn qed" data-edit="${it.id}" aria-label="编辑">${ico('pen')}</button></div>`; }).join('')}</div>` : ''}
   </div></div>`;
   $('[data-back]', v).onclick = back;
   $('#start')?.addEventListener('click', () => startSection(id));
@@ -260,7 +260,7 @@ function viewReview() {
   const max = Math.max(1, ...fc.map(x => x.n)), days0 = Object.values(S().stats).filter(x => x && x.n + x.r > 0).length;
   const days = []; for (let i = 29; i >= 0; i--) { const k = addDays(today, -i), s = S().stats[k]; days.push({ k, n: s?.n || 0, r: s?.r || 0, sec: s?.sec || 0 }); }
   const mx = Math.max(1, ...days.map(d => d.n + d.r)), tot = days.reduce((a, d) => a + d.n + d.r, 0), act = days.filter(d => d.n + d.r).length, mins = Math.round(days.reduce((a, d) => a + d.sec, 0) / 60);
-  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><h1>学习记录</h1></div></header><div class="stack">
+  v.innerHTML = `<div class="wrap wide"><header class="lt"><div class="t"><h1>学习记录</h1></div></header><div class="stack">
   <div class="rstats"><div><b class="num" data-count>${learned}</b><span>已学</span></div><div><b class="num" data-count>${mastered}</b><span>牢固</span></div><div><b class="num" data-count>${days0}</b><span>学习天数</span></div></div>
   <div class="group icons">
     <button class="rowi" data-rk="wrong"><span class="tico" style="--c:var(--bad)">${tileIco('alert')}</span><span class="grow"><div class="t">错题本</div></span><span class="r num">${wrong.length}</span>${ico('chev', 'chev')}</button>
@@ -276,7 +276,7 @@ function viewReview() {
   <div class="card card-in">${true ? `<div class="fc${fc.some(x => x.n) ? '' : ' empty'}">${fc.map((x, i) => `<div class="c ${i === 0 ? 't' : ''} ${x.n ? '' : 'z'}"><b>${x.n}</b><i style="height:${x.n / max * 72}px"></i><span>${i === 0 ? '今天' : WEEK[keyToDate(x.k).getDay()]}</span></div>`).join('')}</div>` : ''}</div>
   </div></div>`;
   bindCal($('#cal'));
-  $('#hist-more')?.addEventListener('click', e => { e.currentTarget.parentElement.classList.add('all'); e.currentTarget.remove(); });
+  $('#hist-more')?.addEventListener('click', e => { const g = e.currentTarget.parentElement; g.classList.add('all'); e.currentTarget.remove(); Motion.rise($$('.rowi', g).slice(5), { y: 6, d: 260, step: 22 }); });
   $$('[data-rk]', v).forEach(b => b.onclick = () => b.dataset.rk === 'wrong' ? go('wrongbook') : openReview(b.dataset.rk));
   $('#rv-ins', v)?.addEventListener('click', () => go('insight'));
 }
@@ -296,7 +296,7 @@ function viewCourseMats({ id }) {
   const js = jobs().filter(j => j.course === id), linked = new Set(js.map(j => j.mat));
   const list = [...MATS.values()].filter(m => m.course === id || linked.has(m.id)).sort((a, b) => b.createdAt - a.createdAt);
   const loose = [...MATS.values()].filter(m => !m.course || !COURSES.has(m.course));
-  v.innerHTML = appbar('', (loose.length ? `<button class="ibtn" id="cm-add" aria-label="从未归类资料添加">${ico('plus')}</button>` : '')) + `<div class="wrap"><div class="stack">
+  v.innerHTML = appbar('', (loose.length ? `<button class="ibtn" id="cm-add" aria-label="从未归类资料添加">${ico('plus')}</button>` : '')) + `<div class="wrap wide"><div class="stack">
   <header style="padding:4px 4px 0"><div class="eyebrow" style="color:${c.color}">${esc(c.title)}</div><h1 class="phead">资料</h1></header>
   ${importBox(id)}
   ${js.length ? `<div class="gh"><b>整理任务</b></div><div class="group">${js.map(jobCard).join('')}</div>` : ''}
@@ -328,7 +328,7 @@ function viewMaterials() {
   const v = $('#view'), list = [...MATS.values()].sort((a, b) => b.createdAt - a.createdAt), js = jobs();
   const by = new Map(); for (const m of list) { const k = m.course && COURSES.has(m.course) ? m.course : ''; (by.get(k) || by.set(k, []).get(k)).push(m); }
   const groups = [...shownCourses().filter(c => by.has(c.id)).map(c => [c, by.get(c.id)]), ...(by.has('') ? [[null, by.get('')]] : [])];
-  v.innerHTML = appbar('全部资料') + `<div class="wrap"><div class="stack">
+  v.innerHTML = appbar('全部资料') + `<div class="wrap wide"><div class="stack">
   ${importBox('')}
   ${js.length ? `<div class="gh"><b>整理任务</b></div><div class="group">${js.map(jobCard).join('')}</div>` : ''}
   ${groups.length ? groups.map(([c, ms]) => `<div class="gh">${c ? `<b>${esc(c.title)}</b><button class="link" data-cm="${c.id}">课程资料</button>` : `<b>未归类</b><span>导入后选择所属课程</span>`}</div><div class="group" style="--sepl:64px">${ms.map(matRow).join('')}</div>`).join('')

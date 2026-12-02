@@ -224,7 +224,7 @@ const Viz = (() => {
           const overlap = refBoxes.some(([ax0, ay0, ax1, ay1]) => bx0 - 4 <= ax1 && bx1 + 4 >= ax0 && y - 9 <= ay1 && y + 9 >= ay0) ? 100 : 0;
           return hits + overlap;
         };
-        const vy = [T + 12, T + 28, T + ph - 16].reduce((best, y) => score(y) < score(best) ? y : best);
+        const vy = [T + 12, T + 28, T + ph * .42, T + ph * .62, T + ph - 30, T + ph - 14].reduce((best, y) => score(y) < score(best) ? y : best);
         refLabels += label(lx, vy, r.name, { a: al, cls: 'vz-rlb', fs: 11 });
         refBoxes.push([bx0, vy - 7, bx1, vy + 7]);
         refPts.push([bx0, vy], [bx0 + w / 2, vy], [bx1, vy]);

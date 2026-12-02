@@ -18,7 +18,7 @@ const Detail = {
   html(p, k) {
     const it = p.it, sec = SECS.get(it.sec), c = COURSES.get(it.course);
     const spk = typeof Speech !== 'undefined' && Speech.ok ? `<button class="ibtn" data-d="speak" aria-label="朗读">${ico('speaker')}</button>` : '';
-    return `<div class="dtl" role="dialog" aria-label="${k === 'd' ? '详解' : '详细解答'}">
+    return `<div class="dtl" role="dialog" aria-modal="true" aria-label="${k === 'd' ? '详解' : '详细解答'}">
       <div class="dtl-bar"><button class="fbtn" data-d="back" aria-label="返回">${ico('back')}</button><span class="grow"></span><div class="fpill">${spk}<button class="ibtn" data-d="ask" aria-label="问 AI">${ico('spark')}</button></div></div>
       <div class="dtl-sc" tabindex="-1"><div class="dtl-in">
         <div class="dtl-k"><i class="cdot" style="--c:${c.color}"></i><span>${esc(sec.title)}</span></div>

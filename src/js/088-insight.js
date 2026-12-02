@@ -18,20 +18,23 @@ const mTag = st => `<span class="mtag"><i style="background:${st === 'none' ? 'v
 const INS_TABS = [['map', '概览', 'insight'], ['mem', '记忆', 'hourglass'], ['prog', '进步', 'chart']];
 function viewInsight({ course, tab = 'map', all = false } = {}) {
   const v = $('#view'), list = shownCourses().map(courseInsight).filter(x => x.rows.length || x.n || askStats(x.c.id).sec.size || forgetForecast(x.c, 0).n);
-  if (!list.length) { v.innerHTML = appbar('学情') + `<div class="wrap"><div class="empty">${tileIco('insight')}<b>还没有作答记录</b></div></div>`; $('[data-back]', v).onclick = back; return; }
+  if (!list.length) { v.innerHTML = appbar('学情') + `<div class="wrap wide"><div class="empty">${tileIco('insight')}<b>还没有作答记录</b></div></div>`; $('[data-back]', v).onclick = back; return; }
   if (!INS_TABS.some(t => t[0] === tab)) tab = 'map';
   const cur = list.find(x => x.c.id === course) || list[0], c = cur.c, top = Nav.stack[Nav.stack.length - 1]; top.params = { course: c.id, tab, all };
   const fix = fixList(c, cur), body = tab === 'mem' ? memTab(c) : tab === 'prog' ? progTab(c) : mapTab(c, cur, fix, all);
-  v.innerHTML = appbar('') + `<div class="wrap"><div class="stack">
+  v.innerHTML = appbar('') + `<div class="wrap wide"><div class="stack">
   <header style="padding:4px 4px 0"><div class="eyebrow" style="color:${c.color}">学情</div><h1 class="phead">${esc(c.title)}</h1></header>
   ${list.length > 1 ? `<div class="chips">${list.map(x => `<button class="chip" data-ic="${x.c.id}" aria-pressed="${x.c.id === c.id}"><i class="cdot" style="--c:${x.c.color}"></i>${esc(x.c.title)}</button>`).join('')}</div>` : ''}
   <div class="seg" id="in-tab">${INS_TABS.map(([k, l, i]) => `<button data-t="${k}" aria-pressed="${tab === k}">${ico(i)}${l}</button>`).join('')}</div>
   ${body}
   </div></div>`;
-  const set = o => { top.params = { course: c.id, tab, all, ...o }; Nav.fx = null; refresh(); };
+  const set = (o, anim) => { top.params = { course: c.id, tab, all, ...o }; Nav.fx = null; refresh(); anim?.(); };
   $('[data-back]', v).onclick = back;
-  $$('[data-ic]', v).forEach(b => b.onclick = () => set({ course: b.dataset.ic, all: false }));
-  $$('#in-tab button', v).forEach(b => b.onclick = () => set({ tab: b.dataset.t }));
+  $$('[data-ic]', v).forEach(b => b.onclick = () => set({ course: b.dataset.ic, all: false }, () => { const st = $('#view .stack'); if (st) { st.classList.add('sub-anim'); Motion.rise([...st.children].slice(2), { y: 8, d: 280, step: 30 }); } }));
+  $$('#in-tab button', v).forEach(b => b.onclick = () => {
+    const dir = Math.sign(INS_TABS.findIndex(t => t[0] === b.dataset.t) - INS_TABS.findIndex(t => t[0] === tab)) || 1;
+    set({ tab: b.dataset.t }, () => { const tb = $('#in-tab'); if (!tb) return; const els = []; for (let n = tb.nextElementSibling; n; n = n.nextElementSibling) els.push(n); tb.parentElement.classList.add('sub-anim'); Motion.swap(els, dir); });
+  });
   $$('[data-fx]', v).forEach(b => b.onclick = () => practiceWeak(fix[+b.dataset.fx], '补弱'));
   $$('[data-fo]', v).forEach(b => b.onclick = () => secSheet(fixSec(fix[+b.dataset.fo])));
   $('#in-all')?.addEventListener('click', () => set({ all: !all }));

@@ -56,7 +56,7 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null } = {}) {
     else if (b.dataset.tf) { read(); f.tf = b.dataset.tf === '1'; draw(); }
     else if (b.hasAttribute('data-del')) {
       if (!await confirmBox(it.builtin ? '不再显示这张卡片' : '删除这张卡片', it.builtin ? '可以在设置里恢复。' : '删除后不能恢复，复习记录也会一起删除。', it.builtin ? '不再显示' : '删除', true)) return;
-      removeItem(it); saveState(); s.close(); if (p) $(`[data-pk="${p.pk}"]`)?.remove(); else refresh(); toast(it.builtin ? '已隐藏' : '已删除');
+      removeItem(it); saveState(); s.close(); const card = p && $(`[data-pk="${p.pk}"]`); if (card) Motion.collapse(card, () => card.remove(), 260); else if (!p) refresh(); toast(it.builtin ? '已隐藏' : '已删除');
     } else if (b.hasAttribute('data-save')) {
       read(); const fields = build(); if (typeof fields === 'string') return toast(fields);
       if (!it) { const nid = `${f.sid}-m${Date.now().toString(36)}`; saveItems(f.sid, [{ id: nid, ...fields }]); logEvent(`新建${TYPE_LABEL[fields.t]}：${plain(fields.title || fields.q).slice(0, 20)}`); }
@@ -93,7 +93,18 @@ function orderSheet(title, groups, save) {
   };
   body.onclick = e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
-    if (b.dataset.mv) { const [gi, i, d] = b.dataset.mv.split(':').map(Number), l = G[gi].list; [l[i], l[i + d]] = [l[i + d], l[i]]; Motion.haptic?.(); draw(); const nb = $(`[data-mv="${gi}:${i + d}:${d}"]`, body); (nb && !nb.disabled ? nb : $(`[data-mv="${gi}:${i + d}:${-d}"]`, body))?.focus(); }
+    if (b.dataset.mv) {
+      const [gi, i, d] = b.dataset.mv.split(':').map(Number), l = G[gi].list;
+      const rows0 = $$('.ordrow', $$('.group', body)[gi]), yA = rows0[i]?.getBoundingClientRect().top, yB = rows0[i + d]?.getBoundingClientRect().top;
+      [l[i], l[i + d]] = [l[i + d], l[i]]; Motion.haptic?.(); draw();
+      const rows1 = $$('.ordrow', $$('.group', body)[gi]);
+      if (yA != null && yB != null) {
+        const flip = (el, y0) => { const dy = y0 - el.getBoundingClientRect().top; if (dy) Motion.anim(el, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 220, easing: Motion.E }); };
+        if (rows1[i + d]) flip(rows1[i + d], yA);
+        if (rows1[i]) flip(rows1[i], yB);
+      }
+      const nb = $(`[data-mv="${gi}:${i + d}:${d}"]`, body); (nb && !nb.disabled ? nb : $(`[data-mv="${gi}:${i + d}:${-d}"]`, body))?.focus();
+    }
     else if (b.hasAttribute('data-osave')) { save(G.map(g => g.list.map(x => x.id))); s.close(); toast('顺序已保存'); }
   };
   draw(); const s = sheet(title, body);

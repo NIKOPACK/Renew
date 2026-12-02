@@ -1,14 +1,17 @@
 /* ============ 弹层 ============ */
+let sheetSeq = 0;
 function sheet(title, body) {
-  const w = h(`<div class="sheet-wrap"><div class="sheet-bg"></div><section class="sheet" role="dialog" aria-modal="true"><div class="grab"></div><header class="sheet-h"><h2></h2><button class="ibtn" data-close aria-label="关闭">${ico('close')}</button></header><div class="sheet-b"></div></section></div>`);
+  const tid = 'sh-t-' + (++sheetSeq), prevFocus = document.activeElement;
+  const w = h(`<div class="sheet-wrap"><div class="sheet-bg"></div><section class="sheet" role="dialog" aria-modal="true" aria-labelledby="${tid}"><div class="grab"></div><header class="sheet-h"><h2 id="${tid}"></h2><button class="ibtn" data-close aria-label="关闭">${ico('close')}</button></header><div class="sheet-b"></div></section></div>`);
   $('h2', w).textContent = title;
   const b = $('.sheet-b', w); if (typeof body === 'string') b.innerHTML = body; else if (body) b.append(body);
   const api = { el: w, body: b, onclose: null, closing: false, close() {
     if (api.closing) return; api.closing = true; w.style.pointerEvents = 'none';
     const sh = $('.sheet', w), from = sh.style.transform || 'translateY(0)';
+    const finish = () => { w.remove(); if (prevFocus?.isConnected && !$('.sheet-wrap')) prevFocus.focus?.({ preventScroll: true }); };
     const a = Motion.anim(sh, [{ transform: from }, { transform: 'translateY(100%)' }], { duration: 280, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' });
     Motion.anim($('.sheet-bg', w), [{ opacity: getComputedStyle($('.sheet-bg', w)).opacity }, { opacity: 0 }], { duration: 280, fill: 'forwards' });
-    if (a) a.onfinish = () => w.remove(); else w.remove();
+    if (a) a.onfinish = finish; else finish();
     api.onclose?.();
   } };
   $('.sheet-bg', w).onclick = () => api.close(); $('[data-close]', w).onclick = () => api.close();
