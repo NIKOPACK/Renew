@@ -1446,3 +1446,19 @@ svg.ic{transform-origin:50% 50%}
 .ch-nt{fill:var(--ink-2)}
 .ch-nt.s{fill:var(--ink);font-weight:600;font-size:12px}
 .ch-gd{stroke:var(--ink-3);stroke-width:1;opacity:.6}
+
+/* 底部标签栏中间的 AI：强调色圆形按钮，略高出标签栏，外圈一道底色把它和标签栏分开 */
+.tabbar button.tab-ai{overflow:visible}
+.tabbar .tab-ai .aic{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;transform:translateY(-14px);
+  background:var(--accent-deep);color:var(--accent-ink);box-shadow:0 0 0 4px var(--bg),inset 0 1px 0 rgba(255,255,255,.18),0 6px 16px color-mix(in srgb,var(--accent) 32%,transparent);transition:transform .2s var(--e-out),filter .18s}
+.tabbar .tab-ai .aic .ic{width:25px;height:25px}
+.tabbar .tab-ai:active .aic{transform:translateY(-14px) scale(.92);filter:brightness(.95)}
+.tabbar .tab-ai:active .ic{transform:none}
+.tabbar .tab-ai:focus-visible{outline:none}
+.tabbar .tab-ai:focus-visible .aic{box-shadow:0 0 0 4px var(--bg),0 0 0 6px var(--accent-ring)}
+@media (min-width:900px){
+  .tabbar button.tab-ai,.tabbar button.tab-ai:hover{background:none;box-shadow:none}
+  .tabbar .tab-ai .aic{width:44px;height:44px;transform:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 3px 10px color-mix(in srgb,var(--accent) 28%,transparent)}
+  .tabbar .tab-ai .aic .ic{width:21px;height:21px}
+  .tabbar .tab-ai:active .aic{transform:scale(.92)}
+}

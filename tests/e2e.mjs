@@ -408,7 +408,7 @@ await run('首页学习流、笔记标签页、资料归入课程', async () => 
   const { page, ctx, errors } = await newPage();
   let st = await page.evaluate(() => ({ kind: Feed.params?.kind, q: Feed.queue.length, posts: $$('#feed .post[data-pk]').length, tabs: $$('.tabbar [data-tab]').map(b => b.dataset.tab).join() }));
   check(st.kind === 'daily' && st.q > 0 && st.posts > 0, `首页直接是学习流（${st.q} 个内容）`);
-  check(st.tabs === 'today,library,notebook,review,ai', '标签栏：今日 课程 笔记 记录 AI（资料不再单独占一栏）');
+  check(st.tabs === 'today,library,ai,notebook,review', '标签栏：今日 课程 AI 笔记 记录（AI 在中间，资料不再单独占一栏）');
   await page.locator('#feed .post .rate[data-g="3"]').first().click(); await page.waitForTimeout(400);
   check(await page.evaluate(() => /^1/.test($('.dayband .db-k b').textContent)), '在首页评分后今日进度立即更新');
   check(await page.evaluate(() => { const it = [...ITEMS.values()].find(i => i.t === 'kp' && getSt(i)), keep = Feed.params; Feed.params = { kind: 'review' }; const el = makePost(it); Feed.params = keep; return !!$('.keypts', el) && !$('[data-act="reveal"]', el) && $$('.rate', el).length === 4; }), '复习知识点：直接显示内容，不需要「回忆后展开」');

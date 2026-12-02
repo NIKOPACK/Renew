@@ -1,11 +1,12 @@
 /* ============ 导航 ============ */
 const Nav = { stack: [], tab: 'today' };
-const TAB_META = { today: ['home', '今日'], library: ['book', '课程'], notebook: ['notebook', '笔记'], review: ['calendar', '记录'], ai: ['spark', 'AI'] };
+/* AI 放在中间、做成圆形按钮：它从底部整屏升起（和其它标签的左右切换不同），更像一个「动作」而不是并列的页面 */
+const TAB_META = { today: ['home', '今日'], library: ['book', '课程'], ai: ['spark', 'AI'], notebook: ['notebook', '笔记'], review: ['calendar', '记录'] };
 function renderTabbar() {
   const due = Math.min(dueItems().length, reviewLeft());
   $$('.tabbar button').forEach(b => {
     const [i, l] = TAB_META[b.dataset.tab];
-    b.innerHTML = `${ico(i, '', b.dataset.tab === Nav.tab ? 'fill' : '')}<span>${l}</span>`;
+    b.innerHTML = b.dataset.tab === 'ai' ? `<span class="aic">${ico(i, '', 'fill')}</span>` : `${ico(i, '', b.dataset.tab === Nav.tab ? 'fill' : '')}<span>${l}</span>`;
     b.dataset.tip = l;
     b.setAttribute('aria-label', l);
     b.dataset.tab === Nav.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
