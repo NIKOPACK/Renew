@@ -1368,6 +1368,19 @@ await run('可交互的函数图像：滑块、读数、提示、旋转体 3D', 
   await ctx.close();
 });
 
+await run('添加卡片：切换类型时弹层高度不变', async () => {
+  const { page, ctx, errors } = await newPage();
+  await page.evaluate(() => homeCardSheet()); await page.waitForTimeout(600);
+  const geo = () => page.evaluate(() => { const r = $('.sheet').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height), Math.round($('.sheet [data-ok]').getBoundingClientRect().top)].join(','); });
+  const g = [];
+  for (const t of ['text', 'count', 'ai', 'text']) { await page.click(`.sheet [data-ty="${t}"]`); await page.waitForTimeout(400); g.push(await geo()); if (t === 'text' && g.length === 1) await page.fill('#hc-body', '本周目标'); }
+  check(new Set(g).size === 1, `文字 / 倒计时 / AI 每日之间切换，弹层位置和高度不变（${g[0]}）`);
+  check(await page.inputValue('#hc-body') === '本周目标', '切换类型后再切回来，已填的内容还在');
+  check(await page.evaluate(() => [...document.querySelectorAll('.hc-var [inert] textarea, .hc-var [inert] input')].every(e => { e.focus(); return document.activeElement !== e; })), '隐藏类型的输入框不能获得焦点');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('主动回忆：复习时先回忆再显示要点', async () => {
   const { page, ctx, errors } = await newPage();
   await page.evaluate(() => go('settings')); await page.waitForTimeout(500);

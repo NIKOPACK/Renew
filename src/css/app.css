@@ -1387,3 +1387,8 @@ svg.ic{transform-origin:50% 50%}
 .more::after{content:"";position:absolute;inset:-8px -6px}
 #sst{min-height:32px;display:inline-flex;align-items:center}
 .card input[type=range],.group input[type=range],#t-fs{min-height:32px}
+
+/* 添加卡片：各类型的输入框叠在同一格，高度取最高的那个，切换类型时弹层不跳动 */
+.hc-var{display:grid;align-items:start}
+.hc-var>.field{grid-area:1/1}
+.hc-var>[inert]{visibility:hidden}

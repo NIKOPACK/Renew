@@ -214,12 +214,15 @@ function homeCardSheet({ card = null, course = '', after } = {}) {
   const cs = shownCourses(); if (!cs.length && !card) { toast('先新建一门课程'); return newCourseSheet(); }
   const c = card ? { ...card } : { type: 'text', title: '', body: '', date: '', prompt: '', pos: 'top', on: true, course: COURSES.has(course) ? course : (activeCourses()[0] || cs[0]).id };
   const body = h(`<div style="display:flex;flex-direction:column;gap:14px"></div>`);
+  /* 三种类型的输入框叠放在同一格里（只显示当前类型的），区域高度始终取最高的那个：切换类型时弹层高度不变，不会上下跳 */
   const draw = () => {
     body.innerHTML = `<div class="seg" role="group">${Object.entries(HC_TYPES).map(([k, [i, l]]) => `<button data-ty="${k}" aria-pressed="${c.type === k}">${ico(i)}${l}</button>`).join('')}</div>
       <label class="field"><span>标题</span><input class="inp" id="hc-title" maxlength="40" placeholder="${c.type === 'count' ? '期末考试' : c.type === 'ai' ? '每日一句' : '本周目标'}" value="${esc(c.title)}"></label>
-      ${c.type === 'text' ? `<label class="field"><span>内容</span><textarea class="inp" id="hc-body" rows="5" maxlength="4000" placeholder="支持 Markdown 和公式">${esc(c.body)}</textarea></label>` : ''}
-      ${c.type === 'count' ? `<label class="field"><span>日期</span><input class="inp" id="hc-date" type="date" value="${esc(c.date)}"></label>` : ''}
-      ${c.type === 'ai' ? `<label class="field"><span>每天让 AI 写什么</span><textarea class="inp" id="hc-prompt" rows="3" maxlength="500" placeholder="一句英文名言，附中文翻译">${esc(c.prompt)}</textarea></label>` : ''}
+      <div class="hc-var">${[
+        ['text', `<span>内容</span><textarea class="inp" id="hc-body" rows="5" maxlength="4000" placeholder="支持 Markdown 和公式">${esc(c.body)}</textarea>`],
+        ['count', `<span>日期</span><input class="inp" id="hc-date" type="date" value="${esc(c.date)}">`],
+        ['ai', `<span>每天让 AI 写什么</span><textarea class="inp" id="hc-prompt" rows="5" maxlength="500" placeholder="一句英文名言，附中文翻译">${esc(c.prompt)}</textarea>`]
+      ].map(([k, f]) => `<label class="field" data-v="${k}"${c.type === k ? '' : ' inert aria-hidden="true"'}>${f}</label>`).join('')}</div>
       <label class="field"><span>所属课程</span><select class="inp" id="hc-course">${[...COURSES.values()].filter(x => x.id === c.course || !S().hiddenCourses[x.id]).map(x => `<option value="${x.id}" ${x.id === c.course ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select></label>
       <div class="field"><span>位置</span><div class="seg" role="group"><button data-pos="top" aria-pressed="${c.pos === 'top'}">${ico('pin')}置顶</button><button data-pos="feed" aria-pressed="${c.pos === 'feed'}">${ico('layers')}穿插在学习流</button></div></div>
       <div class="acts">${card ? `<button class="btn danger" data-del>${ico('trash')}删除</button>` : ''}<button class="btn pri" data-ok>${ico('check')}保存</button></div>`;
