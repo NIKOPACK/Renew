@@ -160,10 +160,10 @@ function postHTML(p) {
   const note = S().notes?.[it.id] ? panel('noteOpen', '我的笔记', 'edit', S().notes[it.id], p.noteOpen) : '';
   if (it.t === 'kp') {
     body = `<h3 class="pt">${esc(it.title || '知识点')}</h3>`;
-    if (p.phase === 'front') { // 复习：先回想。按要点条数画出占位条，提示要想起几条
+    if (p.phase === 'front') { // 主动回忆：复习时先遮住要点，按要点条数画出占位条，提示需要回忆的条数
       const n = String(it.q || '').split('\n').filter(l => /^\s*(?:[-*•]|\d+[.)、])\s+/.test(l)).length;
-      body += `<div class="recall" data-act="reveal" role="button" aria-label="看要点"><div class="rc-bars">${Array.from({ length: Math.min(6, n || 3) }, (_, i) => `<i style="width:${[92, 76, 84, 64, 80, 70][i]}%"></i>`).join('')}</div><div class="rc-t">${ico('brain')}${n ? `回想 ${n} 条要点` : '先回想要点'}</div></div>`;
-      foot = `<button class="btn pri block" data-act="reveal">${ico('eye')}看要点</button>`;
+      body += `<div class="recall" data-act="reveal" role="button" aria-label="显示要点"><div class="rc-bars">${Array.from({ length: Math.min(6, n || 3) }, (_, i) => `<i style="width:${[92, 76, 84, 64, 80, 70][i]}%"></i>`).join('')}</div><div class="rc-t">${ico('brain')}${n ? `回忆 ${n} 条要点` : '回忆要点'}</div></div>`;
+      foot = `<button class="btn pri block" data-act="reveal">${ico('eye')}显示要点</button>`;
     }
     else { body += `<div class="keypts md">${md(it.q)}</div>` + (it.d ? detailRow(p, 'd') : (AI.ok ? `<button class="btn soft sm" style="margin-top:14px" data-act="gen-d">${ico('wand')}AI 生成详解</button>` : '')); foot = rateBar(p, p.review ? 4 : 3); }
   } else if (it.t === 'choice' || it.t === 'multi') {
@@ -396,7 +396,7 @@ function viewSettings() {
   <div class="card card-in" style="display:flex;flex-direction:column;gap:14px">${typoControls()}<button class="btn ghost sm" id="t-reset" style="align-self:center">恢复默认</button></div>
   ${Platform.aiConfigurable ? aiSettingsGroup() : ''}${Platform.notify ? reminderGroup() : ''}
   <div class="gh"><b>外观</b></div>
-  <div class="group">${segRow('s-theme', '主题', [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色'], ['eye', '护眼']], p.theme)}${segRow('s-feed', '学习时的滚动', [['flow', '连续滚动'], ['snap', '一屏一张']], p.feed === 'snap' ? 'snap' : 'flow')}<div class="rowi"><span class="grow"><div class="t">评分后翻到下一张</div></span><button class="toggle" role="switch" id="s-auto" aria-checked="${p.autoNext !== false}" aria-label="评分后翻到下一张"></button></div><div class="rowi"><span class="grow"><div class="t">复习知识点时先回想</div></span><button class="toggle" role="switch" id="s-recall" aria-checked="${p.recall === true}" aria-label="复习知识点时先回想"></button></div><button class="rowi" id="s-ins"><span class="grow"><div class="t">学情分析</div></span>${ico('chev', 'chev')}</button><div class="rowi"><span class="grow"><div class="t">界面动效</div></span><button class="toggle" role="switch" id="s-motion" aria-checked="${p.motion !== false}" aria-label="界面动效"></button></div><div class="rowi"><span class="grow"><div class="t">触感反馈</div></span><button class="toggle" role="switch" id="s-hap" aria-checked="${p.haptic !== false}" aria-label="触感反馈"></button></div></div>
+  <div class="group">${segRow('s-theme', '主题', [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色'], ['eye', '护眼']], p.theme)}${segRow('s-feed', '学习时的滚动', [['flow', '连续滚动'], ['snap', '一屏一张']], p.feed === 'snap' ? 'snap' : 'flow')}<div class="rowi"><span class="grow"><div class="t">评分后翻到下一张</div></span><button class="toggle" role="switch" id="s-auto" aria-checked="${p.autoNext !== false}" aria-label="评分后翻到下一张"></button></div><div class="rowi"><span class="grow"><div class="t">主动回忆</div></span><button class="toggle" role="switch" id="s-recall" aria-checked="${p.recall === true}" aria-label="主动回忆"></button></div><button class="rowi" id="s-ins"><span class="grow"><div class="t">学情分析</div></span>${ico('chev', 'chev')}</button><div class="rowi"><span class="grow"><div class="t">界面动效</div></span><button class="toggle" role="switch" id="s-motion" aria-checked="${p.motion !== false}" aria-label="界面动效"></button></div><div class="rowi"><span class="grow"><div class="t">触感反馈</div></span><button class="toggle" role="switch" id="s-hap" aria-checked="${p.haptic !== false}" aria-label="触感反馈"></button></div></div>
   <div class="gh"><b>首页</b></div>
   <div class="group icons"><button class="rowi" id="s-home"><span class="tico">${tileIco('sliders')}</span><span class="grow"><div class="t">首页内容</div></span>${ico('chev', 'chev')}</button></div>
   <div class="gh"><b>复习</b></div>

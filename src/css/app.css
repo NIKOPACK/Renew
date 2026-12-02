@@ -1369,7 +1369,7 @@ svg.ic{transform-origin:50% 50%}
 .ordn{width:22px;text-align:center;color:var(--ink-3);font-size:13px;flex:none}
 .ordrow .ibtn:disabled{opacity:.25}
 
-/* ---------- 复习时先回想：知识点要点先盖住，占位条表示要想起几条 ---------- */
+/* ---------- 主动回忆：复习时先遮住知识点要点，占位条表示需要回忆的条数 ---------- */
 .recall{margin-top:4px;padding:14px 14px 12px;border-radius:var(--r-md);background:var(--fill-2);box-shadow:inset 0 0 0 .5px var(--sep);cursor:pointer;-webkit-tap-highlight-color:transparent}
 .recall .rc-bars{display:flex;flex-direction:column;gap:11px}
 .recall .rc-bars i{display:block;height:10px;border-radius:5px;background:var(--fill);position:relative;overflow:hidden}

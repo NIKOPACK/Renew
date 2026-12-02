@@ -57,7 +57,7 @@ function makePost(it) {
   const pk = 'p' + (++Feed.seq), st = getSt(it), pr = Feed.params;
   const review = !!st && pr.kind !== 'section' && pr.kind !== 'star';
   const p = { pk, it, review, phase: 'front', picks: new Set(), pick: null, rev: new Set(), step: 0, g: null, snap: undefined, requeued: false, auto: null, open: false, sol: false, made: Date.now(), t0: 0, att: null };
-  // 知识点默认直接显示；设置里打开「复习知识点时先回想」后，复习时先盖住要点，让学生先在心里回想再看（主动回忆比重读记得牢，评分也更准）
+  // 知识点默认直接显示；设置里打开「主动回忆」后，复习时先遮住要点，让学生先回忆再查看（主动回忆比重读记得牢，评分也更准）
   if (it.t === 'kp') p.phase = review && P().recall === true ? 'front' : 'back';
   Feed.posts.set(pk, p);
   const el = h(`<article class="post" data-pk="${pk}"></article>`); el.innerHTML = postHTML(p); watchPost(el); return Motion.reveal(el);
