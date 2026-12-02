@@ -103,3 +103,12 @@ function ruleCause(it, rec) {
 }
 /* 最近一次「没记住」：答错，或评了「忘了」 */
 const lastFail = id => { const l = attOf(id); for (let i = l.length - 1; i >= 0; i--) if (l[i].ok === false || l[i].g === 1) return l[i]; return null; };
+/* 清空学习记录：记忆状态、作答和提问记录、每日统计与小节明细、打卡，以及由这些记录算出来的东西（个性化参数、学情报告）。
+   课程内容、笔记、收藏、隐藏和设置都保留 */
+function clearLearningRecords() {
+  for (const k of Store.keys('srs/')) Store.put(k, { c: {} });
+  for (const pre of ['att/', 'ask/']) for (const k of Store.keys(pre)) Store.drop(k);
+  attReset(); Ask.list = null; Ask.ver++;
+  const pl = plan(); delete pl.fit; delete pl.fsrsW;
+  Object.assign(S(), { sec: {}, cur: {}, stats: {}, checkins: {}, hist: {}, reports: {} });
+}

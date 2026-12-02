@@ -46,32 +46,39 @@ const dailyPr = () => { if (!Daily.pr || Daily.day !== dayKey()) { Daily.pr = { 
 function dayBandHTML() {
   const M = todayModel(), sk = streak(), ck = S().checkins[dayKey()];
   const nGoal = M.courses.reduce((s, x) => s + (x.sec ? Math.max(x.pace, x.done) : x.done), 0), rGoal = M.t.r + M.due;
-  const all = nGoal + rGoal, done = M.t.n + M.t.r, canCheck = !ck && (M.finished || M.doneN >= 20) && M.doneN > 0;
+  const all = nGoal + rGoal, done = M.t.n + M.t.r;
   const H = homeCfg();
   return `<div class="dayband"><button class="db-main" id="db-open" aria-label="今日任务与统计">
       ${H.learn ? `<span class="db-k" title="新学">${ico('layers', '', 'fill')}<b class="num">${M.t.n}<small>/${nGoal}</small></b></span>` : ''}
       ${H.review ? `<span class="db-k" title="复习">${ico('review', '', 'fill')}<b class="num">${M.t.r}<small>/${rGoal}</small></b></span>` : ''}
       <span class="db-k fire${sk ? ' lit' : ''}" title="连续打卡">${ico('flame', '', 'fill')}<b class="num">${sk}</b></span>
       ${ico('chev', 'chev')}<span class="db-bar"><i style="width:${all ? Math.min(100, done / all * 100) : done ? 100 : 0}%"></i></span></button>
-    ${ck ? `<span class="db-ck on">${ico('check')}已打卡</span>` : canCheck ? `<button class="db-ck" id="db-ck">${ico('calendar')}打卡</button>` : ''}</div>`;
+    ${ck ? `<span class="db-ck on">${ico('check')}已打卡</span>` : ''}</div>`;
 }
-/* 今天的最后一个内容评完：撒花 */
-function dailyRated() { if (Feed.params !== Daily.pr) return; updateDayband(); const left = Feed.queue.filter(it => !Feed.results.has(it.id)).length; if (!left && !Daily.party) { Daily.party = 1; setTimeout(() => Motion.confetti(), 300); } }
+/* 打卡不用手点：今天的任务做完，或已学满 20 张，就自动打卡（忘了点会断掉连续天数，挫败感很强） */
+const CHECKIN_N = 20;
+function checkInReady() { const M = todayModel(); return !S().checkins[dayKey()] && M.doneN > 0 && (M.finished || M.doneN >= CHECKIN_N); }
+function autoCheckIn() { if (!checkInReady()) return false; checkIn(); return true; }
+/* 每评完一张（不论在首页、复习还是小节里学）：够了就自动打卡；首页今天的最后一个内容评完：撒花 */
+function dailyRated() {
+  const auto = autoCheckIn(); if (Feed.params !== Daily.pr) return; updateDayband();
+  const left = Feed.queue.filter(it => !Feed.results.has(it.id)).length;
+  if (!left && !Daily.party) { Daily.party = 1; if (!auto) setTimeout(() => Motion.confetti(), 300); } // 刚自动打卡时已撒过花
+}
 function updateDayband() {
   const b = $('#view .dayband'); if (!b || Nav.stack[Nav.stack.length - 1]?.view !== 'today') return;
-  const prevW = $('.db-bar i', b)?.style.width || '0%', prevT = $$('.db-k b', b).map(x => x.textContent), hadCk = !!$('#db-ck', b);
+  const prevW = $('.db-bar i', b)?.style.width || '0%', prevT = $$('.db-k b', b).map(x => x.textContent), hadCk = !!$('.db-ck', b);
   b.outerHTML = dayBandHTML();
   const nb = $('#view .dayband'); bindDayband($('#view'));
   const bar = $('.db-bar i', nb);
   if (bar && prevW !== bar.style.width) Motion.anim(bar, [{ width: prevW }, { width: bar.style.width }], { duration: 480, easing: Motion.OUT });
   $$('.db-k b', nb).forEach((el, i) => { if (prevT[i] != null && prevT[i] !== el.textContent) Motion.pop(el, 1.18); });
-  if (!hadCk && $('#db-ck', nb)) Motion.pop($('#db-ck', nb), 1.06);
+  if (!hadCk && $('.db-ck', nb)) Motion.pop($('.db-ck', nb), 1.06);
 }
 function bindDayband(v) {
   $('#db-open', v).onclick = todaySheet;
-  $('#db-ck', v)?.addEventListener('click', checkIn);
 }
-function checkIn() { S().checkins[dayKey()] = 1; logEvent('打卡'); saveState(); toast(`打卡成功，已连续 ${streak()} 天`); updateDayband(); $('.endc [data-ck]')?.remove(); Motion.confetti(); }
+function checkIn() { S().checkins[dayKey()] = 1; logEvent('打卡'); saveState(); toast(`今天的目标完成了，已自动打卡 · 连续 ${streak()} 天`); updateDayband(); Motion.confetti(); }
 
 /* ---- 复习页：先看今天要复习什么，再选全部、某门课或某一章 ----
    全部复习受每日上限约束；按课程、按章复习不受上限（主动选的就让学完）。错题本、收藏也在这里，它们同样是复习。
@@ -135,7 +142,7 @@ function startCard() {
 }
 /* 今日学习流刷完 */
 function dailyEndCard() {
-  const M = todayModel(), ck = S().checkins[dayKey()], H = homeCfg();
+  const M = todayModel(), H = homeCfg();
   if (!Feed.queue.length && !H.learn && !H.review) { const el = h(`<div class="endc slim"><button class="btn ghost sm" data-hcfg>${ico('sliders')}首页内容</button></div>`); $('[data-hcfg]', el).onclick = homeSheet; return el; } // 首页只放了自己的卡片
   const el = h(`<article class="post"><div class="endc"></div></article>`), box = $('.endc', el);
   const empty = M.courses.find(x => x.sec && secStatus(x.sec) === 'empty'), more = M.courses.some(x => freshItems(x.c, 1).length);
@@ -143,11 +150,10 @@ function dailyEndCard() {
     <div class="kp3"><div><b>${M.t.n}</b><span>${ico('layers')}新学</span></div><div><b>${M.t.r}</b><span>${ico('review')}复习</span></div><div><b>${M.t.ok + M.t.bad ? Math.round(M.t.ok / (M.t.ok + M.t.bad) * 100) + '%' : '—'}</b><span>${ico('check')}正确率</span></div></div>
     ${empty ? `<div class="group menu" style="margin-bottom:14px"><button data-gen="${empty.sec.id}">${ico('wand')}<span class="grow">${esc(empty.c.title)}：${esc(empty.sec.title)}<small>${ico('wand')}生成内容</small></span></button></div>` : ''}
     ${todayWrongLine()}
-    <div class="acts">${!ck && M.doneN ? `<button class="btn pri" data-ck>${ico('calendar')}打卡</button>` : ''}${more ? `<button class="btn ${!ck && M.doneN ? '' : 'pri'}" data-more>${ico('plus')}再学一些</button>` : ''}${M.wrong ? `<button class="btn" data-wrong>${ico('alert')}错题 ${M.wrong}</button>` : ''}<button class="btn ghost" data-reflect-day>${ico('edit')}写笔记</button></div>`;
+    <div class="acts">${more ? `<button class="btn pri" data-more>${ico('plus')}再学一些</button>` : ''}${M.wrong ? `<button class="btn" data-wrong>${ico('alert')}错题 ${M.wrong}</button>` : ''}<button class="btn ghost" data-reflect-day>${ico('edit')}写笔记</button></div>`;
   box.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.hasAttribute('data-ck')) checkIn();
-    else if (b.dataset.gen) genSheet({ sid: b.dataset.gen });
+    if (b.dataset.gen) genSheet({ sid: b.dataset.gen });
     else if (b.hasAttribute('data-wrong')) openReview('wrong');
     else if (b.hasAttribute('data-more')) {
       Daily.extra += 8; const have = new Set(Feed.queue.map(it => it.id)), add = dailyQueue(Daily.extra).filter(it => !have.has(it.id));
@@ -161,7 +167,7 @@ function dailyEndCard() {
 }
 /* 「今日」弹层：原首页的任务清单、打卡、本周 */
 function todaySheet() {
-  const M = todayModel(), ck = S().checkins[dayKey()], sk = streak(), canCheck = !ck && (M.finished || M.doneN >= 20) && M.doneN > 0;
+  const M = todayModel(), ck = S().checkins[dayKey()], sk = streak(), ckGoal = Math.max(1, Math.min(M.goal, CHECKIN_N));
   const nGoal = M.courses.reduce((s, x) => s + (x.sec ? Math.max(x.pace, x.done) : x.done), 0), rGoal = M.t.r + M.due;
   const task = (done, title, sub, attrs, right = '') => `<button class="rowi ${done ? 'done' : ''}" ${attrs}><span class="chk ${done ? 'on' : ''}">${ico('check')}</span><span class="grow"><div class="t">${title}</div>${sub ? `<div class="m">${sub}</div>` : ''}</span>${right}${ico('chev', 'chev')}</button>`;
   const rows = [task(M.due === 0, '复习', '', 'data-rv="review"', M.due ? `<span class="r num">${M.due}</span>` : '')];
@@ -174,7 +180,7 @@ function todaySheet() {
       <div><span class="rb">${ring(rGoal ? M.t.r / rGoal : 0, 46, 3.6, 'var(--good)')}${ico('review', '', 'fill')}</span><b>${M.t.r}<small>/${rGoal}</small></b><span>复习</span></div>
       <div><span class="rb">${ring(Math.min(1, sk / 7), 46, 3.6, 'var(--warn)')}${ico('flame', '', 'fill')}</span><b>${sk}<small> 天</small></b><span>连续打卡</span></div></div>
     <div class="gh" style="margin-top:4px"><b>今日任务</b><button class="link" data-plan>计划</button></div><div class="group">${rows.join('')}</div>
-    ${ck ? `<button class="btn soft block" disabled>${ico('check')}今日已打卡</button>` : `<button class="btn ${canCheck ? 'pri' : ''} block" data-ck ${canCheck ? '' : 'disabled'}>${ico('calendar')}打卡${canCheck ? '' : ` · ${M.doneN}/${Math.max(M.goal, 1)}`}</button>`}
+    <div class="ckline${ck ? ' on' : ''}">${ck ? `${ico('check')}今日已打卡` : `${ico('calendar')}完成今天的任务后自动打卡 · ${Math.min(M.doneN, ckGoal)}/${ckGoal}`}</div>
     <div class="gh"><b>本周</b><button class="link" data-stats>学习记录</button></div>
     <div class="week">${days.map(x => `<div class="${x.k === today ? 'today' : ''} ${x.future ? 'future' : ''}" ${x.future ? '' : `data-wday="${x.k}" role="button" tabindex="0"`}><span>${WEEK[keyToDate(x.k).getDay()]}</span><span class="d" data-l="${x.l}">${keyToDate(x.k).getDate()}</span><span class="ckm ${x.ck ? 'on' : ''}"></span></div>`).join('')}</div>`);
   s.body.onclick = e => {
@@ -184,7 +190,6 @@ function todaySheet() {
     else if (b.dataset.sec) run(() => startSection(b.dataset.sec));
     else if (b.dataset.course) run(() => go('course', { id: b.dataset.course }));
     else if (b.hasAttribute('data-plan')) run(planSheet);
-    else if (b.hasAttribute('data-ck')) run(checkIn);
     else if (b.hasAttribute('data-stats')) run(() => go('review', {}, { tab: true }));
     else if (b.dataset.wday) run(() => daySheet(b.dataset.wday));
   };

@@ -418,12 +418,13 @@ await run('首页学习流、笔记标签页、资料归入课程', async () => 
   check(st.kind && st.rated === 1 && Math.abs(st.y - y0) < 80, `切换标签后回到首页：保留已刷内容和位置（${y0}→${st.y}）`);
   // 刷完今天的内容
   for (let i = 0; i < 40; i++) {
-    const done = await page.evaluate(() => !!$('#feed .endc')); if (done) break;
+    const done = await page.evaluate(() => !!$('#feed .endc') && Feed.queue.every(it => Feed.results.has(it.id))); if (done) break; // 结束卡在内容全部渲染后就出现，要真的评完才算刷完
     await page.evaluate(() => { const p = [...Feed.posts.values()].find(p => p.g == null); if (p) rate(p, 3); else moreFeed(); });
     await page.waitForTimeout(60);
   }
   await page.evaluate(() => $('#feed .endc')?.scrollIntoView()); await page.waitForTimeout(500); await shot(page, 'home-end');
-  check(await page.evaluate(() => /完成/.test($('#feed .endc h3').textContent) && !!$('#feed .endc [data-ck]')), '刷完后：完成卡片 + 打卡');
+  check(await page.evaluate(() => /完成/.test($('#feed .endc h3').textContent) && !$('#feed .endc [data-ck]')), '刷完后：完成卡片，不再需要手点打卡');
+  check(await page.evaluate(() => !!S().checkins[dayKey()] && !!$('#view .db-ck.on') && !$('#db-ck')), '完成今天的任务后自动打卡，今日条显示「已打卡」');
   const more = await page.evaluate(() => !!$('#feed .endc [data-more]'));
   if (more) { const q0 = await page.evaluate(() => Feed.queue.length); await page.click('#feed .endc [data-more]'); await page.waitForTimeout(400); check(await page.evaluate(q => Feed.queue.length > q && !!$('#feed .post .rate:not(.on)'), q0), '「再学一些」接着往下刷'); }
   await page.evaluate(() => scrollTo(0, 0)); await page.click('#db-open'); await page.waitForSelector('.sheet .stat3');
@@ -1485,6 +1486,42 @@ await run('主动回忆：复习时先回忆再显示要点', async () => {
   await page.evaluate(() => go('settings')); await page.waitForTimeout(500); await page.click('#s-recall'); await page.waitForTimeout(300);
   await page.evaluate(() => openReview('review', { course: 'learn' })); await page.waitForTimeout(600);
   check(await page.evaluate(() => P().recall !== true) && (await kp()).phase === 'back', '设置里关闭「主动回忆」后，复习直接显示要点');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('设置精简、搜索笔记、清空记录', async () => {
+  const { page, ctx, errors } = await newPage();
+  await page.evaluate(() => go('settings')); await page.waitForTimeout(500);
+  check(await page.evaluate(() => !$('#view input[type=range]') && !$('#view .preview') && /阅读排版/.test($('#s-typo').textContent)), '设置页不再摊开排版滑块，只留「阅读排版」一行');
+  check(await page.evaluate(() => { const g = $$('#view .gh').find(x => x.textContent.trim() === '复习'); return !!g && !!g.nextElementSibling.querySelector('#s-recall'); }), '「主动回忆」放在「复习」分组');
+  await page.click('#s-typo'); await page.waitForSelector('.sheet #t-fs');
+  check(await page.evaluate(() => !!$('.sheet .preview') && !!$('.sheet #t-reset')), '「阅读排版」弹层：预览 + 滑块 + 恢复默认');
+  await page.evaluate(() => { const i = $('.sheet #t-fs'); i.value = 22; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); }); await page.waitForTimeout(100);
+  check(await page.evaluate(() => P().fs === 22 && $('.sheet #o-fs').textContent === '22px'), '拖动字号立即生效');
+  await page.click('.sheet #t-reset'); await page.waitForTimeout(100);
+  check(await page.evaluate(() => P().fs === 17 && $('.sheet #t-fs').value === '17'), '恢复默认：滑块跟着复位');
+  await page.click('.sheet [data-close]'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => /17px/.test($('#s-typo').textContent)), '关掉弹层后设置页显示当前字号');
+  // 搜索：我的笔记和卡片笔记也能搜到
+  await page.evaluate(() => { Notes.create({ course: 'learn', sec: 'learn1s1', title: '间隔效应的心得', body: '分散练习比集中练习记得牢，这就是独角兽法则。' }); const it = SECS.get('learn1s2').items[0]; (S().notes ||= {})[it.id] = '我的记法：麒麟口诀'; saveState(); searchQ = ''; go('search'); });
+  await page.waitForSelector('#sq'); await page.fill('#sq', '独角兽'); await page.waitForTimeout(200);
+  check(await page.evaluate(() => $$('#sr [data-note]').length === 1 && /我的笔记/.test($('#sr [data-note]').textContent) && !!$('#sr mark')), '搜索能搜到我的笔记正文');
+  await page.fill('#sq', '麒麟口诀'); await page.waitForTimeout(200);
+  check(await page.evaluate(() => $$('#sr [data-it]').length === 1 && /卡片笔记/.test($('#sr [data-it]').textContent)), '搜索能搜到卡片上写的笔记');
+  await page.click('#sr [data-it]'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => Nav.stack.at(-1).view === 'session'), '点卡片结果打开那张卡片');
+  await page.evaluate(() => { searchQ = ''; go('search'); }); await page.waitForSelector('#sq'); await page.fill('#sq', '独角兽'); await page.waitForTimeout(200);
+  await page.click('#sr [data-note]'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => Nav.stack.at(-1).view === 'note'), '点笔记结果打开笔记');
+  // 清空学习记录：作答、提问记录和每日明细一起清掉，课程和笔记保留
+  await page.evaluate(() => { const it = SECS.get('learn1s1').items[0]; setSt(it, schedule(null, 3, Date.now())); saveSrs('learn'); attAdd({ id: it.id, c: 'learn', s: 'learn1s1', t: Date.now(), m: 'learn', g: 3 }); askAdd({ id: 'q1', t: Date.now(), src: 'chat', q: '测试', c: 'learn' }); S().hist = { [dayKey()]: { learn1s1: [1, 0, 0, 0] } }; S().reports = { learn: { at: 1, findings: [] } }; plan().fit = { at: 1 }; saveState(); go('settings'); });
+  await page.waitForTimeout(500);
+  check(await page.evaluate(() => attAll().length > 0 && askAll().length > 0), '清空前有作答和提问记录');
+  await page.click('#s-reset'); await page.waitForTimeout(400); await page.click('.sheet .acts [data-v="1"]'); await page.waitForTimeout(500);
+  const z = await page.evaluate(() => ({ att: Store.keys('att/').length, ask: Store.keys('ask/').length, attN: attAll().length, askN: askAll().length, hist: Object.keys(S().hist || {}).length, rep: Object.keys(S().reports || {}).length, fit: !!plan().fit, srs: Object.keys(Store.get('srs/learn')?.c || {}).length, notes: Notes.all().length, course: COURSES.has('learn') }));
+  check(!z.att && !z.ask && !z.attN && !z.askN && !z.hist && !z.rep && !z.fit && !z.srs, `清空后不留作答、提问、每日明细、学情报告和拟合参数（${JSON.stringify(z)}）`);
+  check(z.notes === 1 && z.course, '课程和笔记保留');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
