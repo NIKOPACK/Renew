@@ -978,7 +978,9 @@ await run('学情分析：分析模型、FSRS 参数个性化、PFA', async () =
     const f = fitPfa('learn'); return { few: few.ok === false, n: f.n, ll0: f.ll0, ll1: f.ll1, ok: f.ok };
   });
   check(pf.few && pf.n >= 500 && pf.ll0 > 0 && pf.ll1 > 0, `PFA：数据不足不启用；500 次作答时 PFA ${pf.ll1?.toFixed(3)} vs 掌握度基线 ${pf.ll0?.toFixed(3)}（${pf.ok ? '启用' : '不启用'}）`);
-  await page.evaluate(() => insightSettingsSheet()); await page.waitForSelector('#in-refit');
+  await page.evaluate(() => insightSettingsSheet()); await page.waitForSelector('#in-adv');
+  check(await page.evaluate(() => !$('#in-adv').open), '个性化参数和预测准确度默认收在「高级」里');
+  await page.click('#in-adv summary'); await page.waitForSelector('#in-refit', { state: 'visible' });
   await page.waitForTimeout(800); await page.locator('#in-refit').scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'insight-models'); // 数据变多后，页面显示后会在后台重新计算并刷新
   check(await page.locator('#in-fsrs').count() === 1, '设置「学情分析」里显示个性化状态和开关'); await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
@@ -1260,9 +1262,11 @@ await run('分段控件拖动与设置页', async () => {
   await drag('95%', '85%'); check(await ret() === .85, '分段控件向左拖动选中 85%');
   check(await page.locator('.segthumb').count() === 0, '拖动结束后不留滑块');
   check(Math.abs(await page.evaluate(() => scrollY) - sy0) < 2, '改设置后页面不跳回顶部');
-  check(await page.locator('[data-mr="50"] svg[data-icon="plus"]').count() === 1 && await page.locator('[data-mr="-50"] svg[data-icon="minus"]').count() === 1, '加减按钮使用图标');
-  await page.click('[data-mr="50"]'); await page.waitForTimeout(300);
-  check(await page.evaluate(() => plan().maxReview) === 250, '点加号增加复习上限');
+  check(await page.locator('#view [data-mr], #view #s-ext').count() === 0, '复习上限只在学习计划里调，设置页不再重复');
+  await page.evaluate(() => planSheet()); await page.waitForSelector('.sheet [data-mstep]');
+  check(await page.locator('.sheet [data-mstep][data-d="1"] svg[data-icon="plus"]').count() === 1 && await page.locator('.sheet [data-mstep][data-d="-1"] svg[data-icon="minus"]').count() === 1, '加减按钮使用图标');
+  await page.click('.sheet [data-mstep][data-d="1"]'); await page.waitForTimeout(300);
+  check(await page.evaluate(() => plan().maxReview) === 250, '学习计划里点加号增加复习上限');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });

@@ -27,7 +27,9 @@ function viewInsight({ course, tab = 'map', all = false } = {}) {
   ${list.length > 1 ? `<div class="chips">${list.map(x => `<button class="chip" data-ic="${x.c.id}" aria-pressed="${x.c.id === c.id}"><i class="cdot" style="--c:${x.c.color}"></i>${esc(x.c.title)}</button>`).join('')}</div>` : ''}
   <div class="seg" id="in-tab">${INS_TABS.map(([k, l, i]) => `<button data-t="${k}" aria-pressed="${tab === k}">${ico(i)}${l}</button>`).join('')}</div>
   ${body}
+  ${(n => n ? `<div class="group"><button class="rowi" id="in-asks"><span class="grow"><div class="t">${ico('chat')}提问记录</div></span><span class="r num">${n}</span>${ico('chev', 'chev')}</button></div>` : '')(askLive().filter(r => r.c === c.id).length)}
   </div></div>`;
+  $('#in-asks', v)?.addEventListener('click', () => go('wrongbook', { tab: 'ask', course: c.id }));
   const set = (o, anim) => { top.params = { course: c.id, tab, all, ...o }; Nav.fx = null; refresh(); anim?.(); };
   $('[data-back]', v).onclick = back;
   $$('[data-ic]', v).forEach(b => b.onclick = () => set({ course: b.dataset.ic, all: false }, () => { const st = $('#view .stack'); if (st) { st.classList.add('sub-anim'); Motion.rise([...st.children].slice(2), { y: 8, d: 280, step: 30 }); } }));
@@ -163,12 +165,13 @@ function calibrationCard(cal) {
 const dueText = st => !st?.due ? '' : st.due <= Date.now() ? '已到期，可以复习' : fmtIvl(st.due - Date.now()) + '后复习';
 /* 设置里的「学情分析」：开关、按你的记录调整的模型、预测准确度（偏技术的内容都放在这里） */
 function insightSettingsSheet() {
-  const body = h(`<div style="display:flex;flex-direction:column;gap:14px"></div>`), p = P();
+  const body = h(`<div style="display:flex;flex-direction:column;gap:14px"></div>`), p = P(); let open = false;
   const draw = () => {
     const fit = fitNow(), cs = shownCourses().filter(c => calibration(c.id).n >= 200);
     body.innerHTML = `<div class="group"><div class="rowi"><span class="grow"><div class="t">记录向 AI 的提问</div></span><button class="toggle" role="switch" id="s-ask" aria-checked="${p.askLog !== false}" aria-label="记录向 AI 的提问"></button></div><div class="rowi"><span class="grow"><div class="t">答错后由 AI 分析错因</div></span><button class="toggle" role="switch" id="s-diag" aria-checked="${!!p.autoDiag}" aria-label="答错后由 AI 分析错因"></button></div></div>
-    ${modelCard(fit, shownCourses()[0]?.id)}
-    ${cs.map(c => calibrationCard(calibration(c.id)).replace('<b>预测准确度</b>', `<b>预测准确度 · ${esc(c.title)}</b>`)).join('')}`;
+    <details class="adv" id="in-adv"${open ? ' open' : ''}><summary>高级：个性化复习参数与预测准确度</summary><div class="adv-b">${modelCard(fit, shownCourses()[0]?.id)}
+    ${cs.map(c => calibrationCard(calibration(c.id)).replace('<b>预测准确度</b>', `<b>预测准确度 · ${esc(c.title)}</b>`)).join('')}</div></details>`;
+    $('#in-adv', body).ontoggle = e => { open = e.target.open; };
     $('#s-ask', body).onclick = () => { p.askLog = p.askLog === false; savePrefs(); draw(); };
     $('#s-diag', body).onclick = () => { if (!p.autoDiag && !AI.A) return AI.require(); p.autoDiag = !p.autoDiag; savePrefs(); draw(); };
     $('#in-fsrs', body)?.addEventListener('click', () => { const pl = plan(); pl.fsrsOff = !pl.fsrsOff; refreshModels(true); draw(); toast(pl.fsrsOff ? '已恢复默认复习参数' : '已按你的记录调整'); });
