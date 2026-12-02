@@ -258,9 +258,9 @@ await run('笔记：阅读进度与书签；课程资料页；复习间隔显示
   await page.evaluate(() => go('notes', { course: 'learn' })); await page.waitForSelector('[data-bm]'); await page.waitForTimeout(400);
   const ids = await page.evaluate(() => $$('#view article[data-it]').map(a => a.dataset.it));
   await page.click(`[data-bm="${ids[3]}"]`); await page.waitForTimeout(300);
-  check(await page.evaluate(id => bookmarks('learn').some(b => b.it === id), ids[3]), '添加书签');
+  check(await page.evaluate(id => !!S().stars[id] && !!$(`[data-bm="${id}"].on`), ids[3]), '讲义里点星标：收藏这张卡（书签已并入收藏）');
   await page.click(`[data-bm="${ids[3]}"]`); await page.waitForTimeout(200);
-  check(await page.evaluate(() => bookmarks('learn').length) === 0, '再次点击取消书签（不会重复触发）');
+  check(await page.evaluate(() => courseStars(COURSES.get('learn')).length) === 0, '再次点击取消收藏（不会重复触发）');
   await page.click(`[data-bm="${ids[5]}"]`);
   await page.evaluate(id => document.getElementById('a-' + id).scrollIntoView(), ids[8]); await page.waitForTimeout(1300);
   const saved = await page.evaluate(() => S().reading?.learn?.it);
@@ -270,9 +270,9 @@ await run('笔记：阅读进度与书签；课程资料页；复习间隔显示
   const vis = await page.evaluate(id => { const r = document.getElementById('a-' + id).getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0 && scrollY > 200; }, saved);
   check(vis, '重新打开时回到上次读到的位置');
   await page.click('#nt-bms'); await page.waitForSelector('.sheet [data-go-it]'); await shot(page, 'bookmarks');
-  check(await page.locator('.sheet [data-go-it]').count() === 2, '书签列表：上次读到 + 1 个书签');
+  check(await page.locator('.sheet [data-go-it]').count() === 2 && await page.evaluate(() => starItems().length) === 1, '收藏列表：上次读到 + 1 个收藏，复习页的收藏里也有它');
   await page.locator('.sheet [data-go-it]').nth(1).click(); await page.waitForTimeout(800);
-  check(await page.evaluate(id => Math.abs(document.getElementById('a-' + id).getBoundingClientRect().top - 76) < 40, ids[5]), '点书签跳到对应位置');
+  check(await page.evaluate(id => Math.abs(document.getElementById('a-' + id).getBoundingClientRect().top - 76) < 40, ids[5]), '点收藏跳到对应位置');
   await page.evaluate(() => go('course', { id: 'learn' })); await page.waitForTimeout(600); await page.click('#cmat'); await page.waitForTimeout(600);
   check(await page.evaluate(() => Nav.stack.at(-1).view) === 'cmats' && await page.locator('#view .empty').count() === 1, '课程资料页：没有资料时为空');
   await page.evaluate(() => go('section', { id: 'learn1s2' })); await page.waitForTimeout(500); await page.click('#start'); await page.waitForSelector('.post .rate');
@@ -433,7 +433,7 @@ await run('首页学习流、笔记标签页、资料归入课程', async () => 
   // 笔记标签页
   await page.evaluate(() => { const n = Notes.create({ course: 'learn', sec: 'learn1s1', title: '遗忘曲线的启发', body: '复习要趁早。' }); });
   await page.click('.tabbar [data-tab="notebook"]'); await page.waitForTimeout(600); await shot(page, 'notebook');
-  check(await page.evaluate(() => $('.lt h1').textContent === '笔记' && $$('.nb3 button').length === 3 && /遗忘曲线的启发/.test($('.ncard').textContent) && /学习的科学/.test($('.ncard .m').textContent)), '笔记页：快捷入口 + 所有课程的笔记（标出课程）');
+  check(await page.evaluate(() => $('.lt h1').textContent === '笔记' && $$('.nb3 button').length === 1 && !$('#nb-star') && !$('#nb-bm') && /遗忘曲线的启发/.test($('.ncard').textContent) && /学习的科学/.test($('.ncard .m').textContent)), '笔记页：只放笔记（收藏在复习页）+ 所有课程的笔记（标出课程）');
   await page.click('.ncard'); await page.waitForTimeout(500);
   check(await page.evaluate(() => Nav.stack.at(-1).view === 'note' && Nav.tab === 'notebook'), '从笔记页打开笔记');
   // 资料归入课程
@@ -1526,6 +1526,14 @@ await run('设置精简、搜索笔记、清空记录', async () => {
   const z = await page.evaluate(() => ({ att: Store.keys('att/').length, ask: Store.keys('ask/').length, attN: attAll().length, askN: askAll().length, hist: Object.keys(S().hist || {}).length, rep: Object.keys(S().reports || {}).length, fit: !!plan().fit, srs: Object.keys(Store.get('srs/learn')?.c || {}).length, notes: Notes.all().length, course: COURSES.has('learn') }));
   check(!z.att && !z.ask && !z.attN && !z.askN && !z.hist && !z.rep && !z.fit && !z.srs, `清空后不留作答、提问、每日明细、学情报告和拟合参数（${JSON.stringify(z)}）`);
   check(z.notes === 1 && z.course, '课程和笔记保留');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('旧数据迁移：书签并入收藏', async () => {
+  const { page, ctx, errors } = await newPage();
+  const r = await page.evaluate(() => { const ids = SECS.get('learn1s1').items.slice(0, 2).map(it => it.id); const m = { stars: { [ids[1]]: 1 }, bookmarks: { learn: [{ it: ids[0], sec: 'learn1s1', at: 1 }, { it: ids[1], sec: 'learn1s1', at: 2 }] } }; const changed = migrateState(m); return { changed, stars: Object.keys(m.stars).sort().join(), want: ids.slice().sort().join(), bm: 'bookmarks' in m, again: migrateState(m) }; });
+  check(r.changed && r.stars === r.want && !r.bm && !r.again, `旧的书签转成收藏，不重复，迁移只做一次（${JSON.stringify(r)}）`);
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });

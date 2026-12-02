@@ -279,12 +279,9 @@ function viewNotebook() {
   const withN = cs.filter(c => all.some(n => n.course === c.id) || cardNotes(c).length);
   if (nbCourse && !withN.some(c => c.id === nbCourse)) nbCourse = '';
   const list = all.filter(n => !nbCourse || n.course === nbCourse), cards = (nbCourse ? [COURSES.get(nbCourse)] : withN).flatMap(c => cardNotes(c));
-  const bmN = cs.reduce((s, c) => s + bookmarks(c.id).filter(b => ITEMS.has(b.it)).length, 0), starN = starItems().length;
   v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><h1>笔记</h1></div><button class="round acc" id="nb-new" aria-label="写笔记">${ico('edit')}</button></header>
   <div class="stack">
-  <div class="nb3"><button id="nb-ai"><span class="ib" style="--c:var(--accent)">${tileIco('spark')}</span><b>AI 帮我写</b><span class="nb-go">${ico('chev', 'chev')}</span></button>
-    <button id="nb-star"><span class="ib" style="--c:var(--warn)">${tileIco('star')}</span><b>收藏</b><span class="n num">${starN}</span></button>
-    <button id="nb-bm"><span class="ib" style="--c:var(--good)">${tileIco('bookmarks')}</span><b>书签</b><span class="n num">${bmN}</span></button></div>
+  <div class="nb3 one"><button id="nb-ai"><span class="ib" style="--c:var(--accent)">${tileIco('spark')}</span><b>AI 帮我写今天的学习笔记</b><span class="nb-go">${ico('chev', 'chev')}</span></button></div>
   ${withN.length > 1 ? `<div class="chips">${[['', '全部'], ...withN.map(c => [c.id, c.title])].map(([id, l]) => `<button class="chip" data-nbc="${id}" aria-pressed="${nbCourse === id}">${esc(l)}</button>`).join('')}</div>` : ''}
   ${list.length ? `<div class="nlist">${list.map(n => noteCard(n, !nbCourse)).join('')}</div>` : ''}
   ${cards.length ? `<div class="gh"><b>卡片笔记</b><span>${cards.length}</span></div><div class="group">${cards.map(it => `<button class="rowi" data-cnote="${it.id}"><span class="grow"><div class="t">${esc(plain(it.title || it.q).slice(0, 40))}</div><div class="m">${esc(COURSES.get(it.course).title)} · ${esc(plain(S().notes[it.id]).slice(0, 50))}</div></span>${ico('chev', 'chev')}</button>`).join('')}</div>` : ''}
@@ -292,8 +289,6 @@ function viewNotebook() {
   </div></div>`;
   $('#nb-new').onclick = () => nbCourse ? newNote({ course: nbCourse }) : pickCourse('选择科目', c => newNote({ course: c.id }));
   $('#nb-ai').onclick = reflectToday;
-  $('#nb-star').onclick = () => starN ? openReview('star') : toast('学习时点卡片右上角「…」→ 收藏');
-  $('#nb-bm').onclick = () => { const bc = cs.filter(c => bookmarks(c.id).some(b => ITEMS.has(b.it))); if (!bc.length) return toast('阅读讲义时，点知识点右上角的书签图标添加'); if (bc.length === 1) return bookmarkSheet(bc[0]); menuSheet('书签', bc.map(c => ({ icon: 'bookmarks', label: c.title, sub: bookmarks(c.id).length + ' 处', run: () => bookmarkSheet(c) }))); };
   $$('[data-nbc]', v).forEach(b => b.onclick = () => { nbCourse = b.dataset.nbc; refresh(); Motion.rise($$('#view .nlist .ncard, #view .empty').slice(0, 12), { y: 8, d: 260, step: 24 }); });
   $$('[data-note]', v).forEach(b => b.onclick = () => go('note', { id: b.dataset.note }));
   $$('[data-cnote]', v).forEach(b => b.onclick = () => { const x = noteSheet(ITEMS.get(b.dataset.cnote)); if (x) x.onclose = () => setTimeout(refresh, 300); });

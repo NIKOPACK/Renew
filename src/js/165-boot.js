@@ -4,7 +4,7 @@ async function boot() {
   const aiP = AI.init(), fP = Files.ready = Files.init();
   await Store.init();
   if (!Store.docs['app/state']) Store.docs['app/state'] = defaultState();
-  else { const d = defaultState(), m = Store.docs['app/state']; for (const k in d) if (m[k] == null) m[k] = d[k]; for (const k in d.plan) if (m.plan[k] == null) m.plan[k] = d.plan[k]; }
+  else { const d = defaultState(), m = Store.docs['app/state']; for (const k in d) if (m[k] == null) m[k] = d[k]; for (const k in d.plan) if (m.plan[k] == null) m.plan[k] = d.plan[k]; if (migrateState(m)) saveState(); }
   Store.docs['app/prefs'] = { ...DEFAULT_PREFS, ...(Store.docs['app/prefs'] || {}) };
   applyPrefs();
   try { await loadContent(); }
