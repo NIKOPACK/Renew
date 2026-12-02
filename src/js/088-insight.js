@@ -85,12 +85,19 @@ function secSheet(sec) {
 function memTab(c) {
   const F = forgetForecast(c), pc = v => Math.round(v * 100) + '%';
   if (!F.n) return `<div class="card empty-s">${ico('clock')}还没有学过的卡片</div>`;
-  const at = d => F.days[Math.min(Math.max(0, d), F.D)], minLo = Math.min(...F.days.map(p => p.lo)), y0 = Math.max(0, Math.min(F.target - .1, Math.floor(minLo * 10) / 10));
+  const at = d => F.days[Math.min(Math.max(0, d), F.D)], band = F.n >= 5;
+  // 纵轴：从数据最低处往下取整到 20% 的整数倍（最多从 0 开始），每 20% 一条细网格线
+  const minY = Math.min(...F.days.map(p => band ? p.lo : p.mean), F.target), y0 = Math.max(0, Math.floor((minY - .04) * 5) / 5);
+  const yTicks = []; for (let y = y0; y <= 1.0001; y += .2) yTicks.push([+y.toFixed(2), pc(y)]);
   const d7 = F.exam != null && F.exam > 0 && F.exam < 7 ? F.exam : 7, xt = [[0, '今天'], ...[7, 14].filter(d => d < F.D - 3).map(d => [d, d + '天']), [F.D, F.D + '天']];
-  const chart = chartLine({ label: `未复习情况下，未来 ${F.D} 天的预计记忆保持率`, x0: 0, x1: F.D, y0, y1: 1,
-    yTicks: [[y0, pc(y0)], [1, '100%']], xTicks: xt,
-    bands: F.n >= 5 ? [{ pts: F.days.map(p => [p.d, p.lo, p.hi]), color: 'var(--mm)' }] : [], lines: [{ pts: F.days.map(p => [p.d, p.mean]), color: 'var(--mm)' }],
-    dots: [{ x: 0, y: F.days[0].mean, color: 'var(--mm)' }], hrefs: [{ y: F.target, label: '目标 ' + pc(F.target) }], vrefs: F.exam != null && F.exam > 0 ? [{ x: F.exam, label: '考试' }] : [],
+  const end = F.days[F.D], cross = F.days.find(p => p.d > 0 && p.mean < F.target), C = 'var(--mm)';
+  const chart = chartLine({ label: `未复习情况下，未来 ${F.D} 天的预计记忆保持率`, x0: 0, x1: F.D, y0, y1: 1, yTicks, xTicks: xt, padR: 40,
+    bands: band ? [{ pts: F.days.map(p => [p.d, p.lo, p.hi]), color: C }] : [], areas: band ? [] : [{ pts: F.days.map(p => [p.d, p.mean]), color: C }],
+    lines: [{ pts: F.days.map(p => [p.d, p.mean]), color: C }],
+    dots: [{ x: 0, y: F.days[0].mean, color: C }, ...(cross && F.days[0].mean >= F.target ? [{ x: cross.d, y: cross.mean, color: C, hollow: true }] : []), { x: F.D, y: end.mean, color: C }],
+    notes: [{ x: F.D, y: end.mean, text: pc(end.mean), dx: 8, dy: 4, strong: true }, ...(cross && F.days[0].mean >= F.target ? [{ x: cross.d, y: y0, text: `第 ${cross.d} 天低于目标`, dx: 6, dy: -7 }] : [])],
+    hrefs: [{ y: F.target, label: '目标 ' + pc(F.target) }], vrefs: F.exam != null && F.exam > 0 ? [{ x: F.exam, label: '考试' }] : [],
+    guides: cross && F.days[0].mean >= F.target ? [{ x: cross.d, y: cross.mean }] : [],
     snap: F.days.map(p => p.d), tip: d => { const p = at(d); return [[pc(p.mean), `${d ? d + ' 天后' : '今天'}预计保持率`], [String(p.below), '张低于目标']]; } });
   return `<div class="card mem-head"><b class="num">${at(d7).below}</b><span>${F.exam != null && d7 === F.exam ? '考试当天' : '7 天后'}低于目标记忆率的卡片<small>按未复习估算 · 共 ${F.n} 张</small></span></div>
   <div class="card card-in">${chart}</div>
@@ -122,7 +129,12 @@ function memorySheet(it) {
   const dots = [...T.pts.filter(p => p.r == null && p.t >= x0 - 1e3).map(p => ({ x: X(p.t), y: 1, color: 'var(--mm)', hollow: true })), ...T.pts.filter(p => p.r != null && p.t >= x0).map(p => ({ x: X(p.t), y: p.r, color: p.ok ? 'var(--mg)' : 'var(--mw)' }))];
   const snap = [...new Set([...T.pts.filter(p => p.t >= x0).map(p => X(p.t)), X(T.now), ...Array.from({ length: Math.ceil(D) + 1 }, (_, i) => i).filter(d => d % Math.max(1, Math.round(D / 24)) === 0)])].sort((a, b) => a - b);
   const md = t => { const d = new Date(t - CUT); return `${d.getMonth() + 1}/${d.getDate()}`; };
-  const chart = chartLine({ label: '这张卡的记忆曲线', x0: 0, x1: D, y0: 0, y1: 1, yTicks: [[0, '0'], [.5, '50%'], [1, '100%']], xTicks: [[0, md(x0)], [X(T.now), '今天'], [D, md(T.to)]].filter(([x], i, a) => i === 1 || Math.abs(x - a[1][0]) > D * .2),
+  // 纵轴从曲线最低处往下取整到 20% 的整数倍开始，每 20% 一条细网格线；预测曲线的终点写出数值
+  const ys = [...past, ...fut].filter(Boolean).map(p => p[1]).concat(dots.map(d => d.y), target), y0 = Math.max(0, Math.floor((Math.min(...ys) - .04) * 5) / 5);
+  const yTicks = []; for (let y = y0; y <= 1.0001; y += .2) yTicks.push([+y.toFixed(2), pc(y)]);
+  const last = (fut.length ? fut : past.filter(Boolean)).at(-1);
+  const chart = chartLine({ label: '这张卡的记忆曲线', x0: 0, x1: D, y0, y1: 1, yTicks, padR: 40,
+    notes: last ? [{ x: last[0], y: last[1], text: pc(last[1]), dx: 8, dy: 4, strong: true }] : [], xTicks: [[0, md(x0)], [X(T.now), '今天'], [D, md(T.to)]].filter(([x], i, a) => i === 1 || Math.abs(x - a[1][0]) > D * .2),
     lines: [{ pts: past, color: 'var(--mm)' }, { pts: fut, color: 'var(--mm)', op: .4 }], dots, hrefs: [{ y: target, label: '目标 ' + pc(target) }], vrefs: [{ x: X(T.now), label: '' }],
     snap, tip: x => { const t = x0 + x * DAY, p = T.pts.find(q => Math.abs(X(q.t) - x) < 1e-6), r = rAt(t); return [[r == null ? '—' : pc(r), `${md(t)}${t > T.now ? '（预测）' : ''} 回忆概率`], ...(p ? [[p.ok ? '答对' : '答错', p.r != null ? `复习前约 ${pc(p.r)}` : '首次学习']] : [])]; } });
   const st = T.st, body = h(`<div style="display:flex;flex-direction:column;gap:12px"><div class="small" style="margin:0"><b>${esc(plain(it.title || it.q).slice(0, 40))}</b></div>${chart}

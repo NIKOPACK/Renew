@@ -1441,3 +1441,8 @@ svg.ic{transform-origin:50% 50%}
 .rvch{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 12px 60px;margin-top:-4px}
 .rvch .chip{height:28px;padding:0 10px;font-size:12.5px;gap:5px}
 .rvch .chip b{font-weight:600;color:var(--accent)}
+
+/* 图表上的少量直接标注：终点数值用正文色加粗，其余用次要色 */
+.ch-nt{fill:var(--ink-2)}
+.ch-nt.s{fill:var(--ink);font-weight:600;font-size:12px}
+.ch-gd{stroke:var(--ink-3);stroke-width:1;opacity:.6}
