@@ -13,10 +13,15 @@ function bindTypo(root) {
   $('#t-wrap', root).onchange = e => { p.wrapCode = e.target.checked; applyPrefs(); savePrefs(); };
 }
 const SAMPLE = '**香农定理**：$C = W\\log_2(1 + S/N)$，其中 $W$ 为带宽。\n$$\\mathrm{EAT} = 0.9\\times120 + 0.1\\times220 = 130\\ \\text{ns}$$\n| 算法 | 平均时间 | 稳定 |\n|---|---|---|\n| 快速排序 | $O(n\\log n)$ | 否 |\n| 归并排序 | $O(n\\log n)$ | 是 |\n```\nwhile (x < n/2) x = 2 * x;\n```';
-function typoSheet() {
-  const body = h(`<div style="display:flex;flex-direction:column;gap:14px">${typoControls()}</div>`);
-  sheet('阅读排版', body); bindTypo(body);
+/* 阅读排版弹层：学习时、讲义里点 Aa 打开；设置里打开时多一张预览卡和「恢复默认」 */
+function typoSheet(full) {
+  const prev = full === true ? `<div class="preview"><article class="post"><div class="pin"><div class="ph"><span class="ptype">知识点</span></div><h3 class="pt">时延、公式与表格</h3><div class="md">${md(SAMPLE)}</div></div></article></div>` : '';
+  const body = h(`<div style="display:flex;flex-direction:column;gap:14px">${prev}<div id="t-box" style="display:flex;flex-direction:column;gap:14px">${typoControls()}</div>${full === true ? '<button class="btn ghost sm" id="t-reset" style="align-self:center">恢复默认</button>' : ''}</div>`);
+  const s = sheet('阅读排版', body), box = $('#t-box', body); bindTypo(box);
+  $('#t-reset', body)?.addEventListener('click', () => { const p = P(); for (const k of ['fs', 'lh', 'math', 'code', 'tbl', 'pgap', 'pad', 'font', 'wrapCode']) p[k] = DEFAULT_PREFS[k]; applyPrefs(); savePrefs(); box.innerHTML = typoControls(); bindTypo(box); });
+  return s;
 }
+const typoSummary = () => { const p = P(); return `${p.fs}px · ${FONTS[p.font]?.label || ''}`; };
 async function exportData() {
   const blobs = {};
   for (const n of Notes.all()) for (const ref of Object.values(n.imgs || {})) {

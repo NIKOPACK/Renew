@@ -48,7 +48,7 @@ function viewCourse({ id }) {
   v.innerHTML = appbar('', `<button class="ibtn" id="cmore" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap wide"><div class="stack">
   <div class="chead">${coverHTML(c)}<div class="grow"><h1>${esc(c.title)}</h1><div class="m cmeta"><span>${ico('list')}${s.secs}</span>${s.due ? `<span class="due">${ico('review')}${s.due}</span>` : ''}<span class="pc">${pct(s.learned, s.items)}%</span>${(() => { const w = courseInsight(c).weak.length; return w ? `<button class="cm-weak" id="cins">${ico('alert')}${w}</button>` : ''; })()}</div><div class="pbar" style="margin-top:8px"><i style="width:${pct(s.learned, s.items)}%;background:${c.color}"></i></div></div></div>
   ${next ? `<button class="btn pri block" id="cont">${ico('play', '', 'fill')}${secStatus(next) === 'learning' ? '继续' : '开始'}：${esc(next.title)}</button>` : `<button class="btn soft block" data-review-course="${c.id}">${ico('review')}复习这门课</button>`}
-  <div class="qa4"><button id="cplan"><span class="ib">${tileIco('target')}</span>计划</button><button id="csync"><span class="ib">${tileIco('sync')}</span>同步进度</button><button id="cnotes"><span class="ib">${tileIco('doc')}</span>笔记</button><button id="cmat"><span class="ib">${tileIco('folder')}</span>资料</button></div>
+  <div class="qa4"><button id="cplan"><span class="ib">${tileIco('target')}</span>计划</button><button id="csync"><span class="ib">${tileIco('sync')}</span>同步进度</button><button id="cnotes"><span class="ib">${tileIco('doc')}</span>讲义</button><button id="cmat"><span class="ib">${tileIco('folder')}</span>资料</button></div>
   ${s.emptySecs ? `<div class="group"><button class="rowi" id="cgen"><span class="grow"><div class="t" style="color:var(--accent)">AI 生成 ${s.emptySecs} 个空小节</div></span>${ico('chev', 'chev')}</button></div>` : ''}
   ${c.chapters.map(ch => { const done = ch.sections.filter(x => ['done', 'external'].includes(secStatus(x))).length; return `<div class="gh" id="ch-${ch.id}"><b>${esc(ch.title)}</b><span class="num">${done}/${ch.sections.length}</span></div><div class="group" style="--sepl:50px">${ch.sections.map(secRow).join('')}</div>`; }).join('')}
   <div class="gh" id="ccards"><b>${ico('grid', 'brico')}卡片</b>${courseCards(c.id).length > 1 ? `<button class="link" id="ccord">${ico('list')}排序</button>` : ''}<button class="link" id="ccadd">${ico('plus')}添加</button><button class="link" id="ccai">${ico('spark')}AI</button></div>
@@ -94,7 +94,7 @@ function viewSection({ id }) {
   ${st === 'empty' ? `<div class="card card-in" style="display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center;padding:28px 18px"><span class="round acc" style="width:56px;height:56px">${ico('wand', '', 'duo')}</span><b style="font-size:18px">这一节还没有内容</b>${sec.points.length ? `<span class="small">${sec.points.map(esc).join(' · ')}</span>` : ''}<button class="btn pri block" id="egen">${ico('wand')}生成本节内容</button><div class="row" style="justify-content:center;gap:4px"><button class="btn ghost" id="enew">${ico('pen')}手动新建</button><button class="btn ghost" id="eimp">导入卡片文本</button></div></div>`
     : `<div class="card"><div class="steps3">${step(learnDone ? 'done' : 'cur', 1, '学习', `${p.ld}/${p.l}`)}<span class="ln"></span>${step(learnDone && p.p && !pracDone ? 'cur' : p.p && pracDone ? 'done' : '', 2, '练习', `${p.pd}/${p.p}`)}<span class="ln"></span>${step(allDone ? 'done' : '', 3, '小结', allDone ? '完成' : '—')}</div>
     <div style="padding:10px 16px 16px;display:flex;flex-direction:column;gap:6px"><button class="btn pri block" id="start">${ico('play', '', 'fill')}${st === 'todo' ? '开始学习' : st === 'done' ? '重新学习' : learnDone ? '继续练习' : '继续学习'}</button>
-    <div class="row" style="justify-content:center;gap:4px">${p.p ? `<button class="btn ghost sm" id="prac">${ico('pen')}练习</button>` : ''}<button class="btn ghost sm" id="snotes">${ico('doc')}笔记</button><button class="btn ghost sm" id="sgen">${ico('wand')}补充</button></div></div></div>`}
+    <div class="row" style="justify-content:center;gap:4px">${p.p ? `<button class="btn ghost sm" id="prac">${ico('pen')}练习</button>` : ''}<button class="btn ghost sm" id="snotes">${ico('doc')}讲义</button><button class="btn ghost sm" id="sgen">${ico('wand')}补充</button></div></div></div>`}
   ${st !== 'empty' ? `<div class="gh"><b>知识点</b><span>${p.kpd}/${p.kp}</span><button class="link" data-new="kp">${ico('plus')}新建</button></div>` : ''}${kps.length ? `<div class="group" style="--sepl:36px">${kps.map(it => `<div><button class="rowi" data-kp="${it.id}"><span class="dotst ${kpDot(it)}"></span><span class="grow"><div class="t">${esc(it.title || '知识点')}${it.imp >= 2 ? '<span class="badge-hot" title="高频"></span>' : ''}</div><div class="kprev">${esc(plain(it.q).slice(0, 80))}</div></span>${ico('chev', 'chev')}</button></div>`).join('')}</div>` : ''}
   ${st !== 'empty' ? `<div class="gh"><b>练习</b><span>${p.qd}/${p.q}</span><button class="link" data-new="choice">${ico('plus')}新建</button></div>` : ''}${qs.length ? `<div class="group" style="--sepl:36px">${qs.map(it => { const s = getSt(it), lw = s?.lapses && !s.cl ? lastWrong(it.id) : null; return `<div class="qrow"><button class="rowi" data-q="${it.id}"><span class="dotst ${!s ? '' : s.lr === 1 ? 'n' : 'y'}"></span><span class="grow"><div class="m" style="margin:0 0 2px;color:var(--warn);font-weight:600">${TYPE_LABEL[it.t]}${lw?.cause && CAUSE[lw.cause] ? `<span class="qcause" title="${CAUSE[lw.cause].l}">${ico(CAUSE[lw.cause].i)}${CAUSE[lw.cause].l}</span>` : ''}${it.src === 'variant' ? `<span class="qcause src">${ico('repeat')}变式</span>` : ''}</div><div class="t" style="font-size:15px">${esc(plain(it.title || it.q).slice(0, 70))}</div></span></button><button class="ibtn qed" data-edit="${it.id}" aria-label="编辑">${ico('pen')}</button></div>`; }).join('')}</div>` : ''}
   </div></div>`;
@@ -123,7 +123,7 @@ function viewSection({ id }) {
     { icon: 'pen', label: '新建题目', run: () => itemEditSheet({ sid: id, type: 'choice' }) },
     { icon: 'list', label: '调整顺序', run: () => secOrderSheet(id) },
     { icon: 'upload', label: '导入卡片文本', run: () => importSheet(id) },
-    { icon: 'doc', label: '本节笔记', run: () => go('notes', { course: c.id, sec: id }) },
+    { icon: 'doc', label: '本节讲义', run: () => go('notes', { course: c.id, sec: id }) },
     { icon: 'edit', label: '写本节笔记', run: () => newNote({ course: c.id, sec: id, ai: true }) },
     { icon: 'download', label: '导出本节', run: () => exportSheet(c, sec) },
     { icon: 'review', label: '复习本节', run: () => openReview('section-review', { sid: id }) },
@@ -388,16 +388,13 @@ function viewSettings() {
   const v = $('#view'), p = P(), pl = plan(), hiddenN = Object.keys(S().hidden).length, hc = Object.keys(S().hiddenCourses);
   const segRow = (id, label, opts, cur) => `<div class="rowi" style="flex-direction:column;align-items:stretch;gap:8px"><div class="m" style="margin:0">${label}</div><div class="seg" id="${id}">${opts.map(([k, l]) => `<button data-v="${k}" aria-pressed="${cur == k}">${l}</button>`).join('')}</div></div>`;
   v.innerHTML = appbar('设置') + `<div class="wrap"><div class="stack">
-  <div class="gh"><b>阅读排版</b></div>
-  <div class="preview"><article class="post"><div class="pin"><div class="ph"><span class="ptype">知识点</span></div><h3 class="pt">时延、公式与表格</h3><div class="md">${md(SAMPLE)}</div></div></article></div>
-  <div class="card card-in" style="display:flex;flex-direction:column;gap:14px">${typoControls()}<button class="btn ghost sm" id="t-reset" style="align-self:center">恢复默认</button></div>
   ${Platform.aiConfigurable ? aiSettingsGroup() : ''}${Platform.notify ? reminderGroup() : ''}
   <div class="gh"><b>外观</b></div>
-  <div class="group">${segRow('s-theme', '主题', [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色'], ['eye', '护眼']], p.theme)}${segRow('s-feed', '学习时的滚动', [['flow', '连续滚动'], ['snap', '一屏一张']], p.feed === 'snap' ? 'snap' : 'flow')}<div class="rowi"><span class="grow"><div class="t">评分后翻到下一张</div></span><button class="toggle" role="switch" id="s-auto" aria-checked="${p.autoNext !== false}" aria-label="评分后翻到下一张"></button></div><div class="rowi"><span class="grow"><div class="t">主动回忆</div></span><button class="toggle" role="switch" id="s-recall" aria-checked="${p.recall === true}" aria-label="主动回忆"></button></div><button class="rowi" id="s-ins"><span class="grow"><div class="t">学情分析</div></span>${ico('chev', 'chev')}</button><div class="rowi"><span class="grow"><div class="t">界面动效</div></span><button class="toggle" role="switch" id="s-motion" aria-checked="${p.motion !== false}" aria-label="界面动效"></button></div><div class="rowi"><span class="grow"><div class="t">触感反馈</div></span><button class="toggle" role="switch" id="s-hap" aria-checked="${p.haptic !== false}" aria-label="触感反馈"></button></div></div>
+  <div class="group">${segRow('s-theme', '主题', [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色'], ['eye', '护眼']], p.theme)}<button class="rowi" id="s-typo"><span class="grow"><div class="t">阅读排版</div></span><span class="r">${esc(typoSummary())}</span>${ico('chev', 'chev')}</button>${segRow('s-feed', '学习时的滚动', [['flow', '连续滚动'], ['snap', '一屏一张']], p.feed === 'snap' ? 'snap' : 'flow')}<div class="rowi"><span class="grow"><div class="t">评分后翻到下一张</div></span><button class="toggle" role="switch" id="s-auto" aria-checked="${p.autoNext !== false}" aria-label="评分后翻到下一张"></button></div><button class="rowi" id="s-ins"><span class="grow"><div class="t">学情分析</div></span>${ico('chev', 'chev')}</button><div class="rowi"><span class="grow"><div class="t">界面动效</div></span><button class="toggle" role="switch" id="s-motion" aria-checked="${p.motion !== false}" aria-label="界面动效"></button></div><div class="rowi"><span class="grow"><div class="t">触感反馈</div></span><button class="toggle" role="switch" id="s-hap" aria-checked="${p.haptic !== false}" aria-label="触感反馈"></button></div></div>
   <div class="gh"><b>首页</b></div>
   <div class="group icons"><button class="rowi" id="s-home"><span class="tico">${tileIco('sliders')}</span><span class="grow"><div class="t">首页内容</div></span>${ico('chev', 'chev')}</button></div>
   <div class="gh"><b>复习</b></div>
-  <div class="group">${segRow('s-ret', '目标记忆保持率', [[.85, '85%'], [.9, '90%'], [.93, '93%'], [.95, '95%']], pl.retention)}
+  <div class="group">${segRow('s-ret', '目标记忆保持率', [[.85, '85%'], [.9, '90%'], [.93, '93%'], [.95, '95%']], pl.retention)}<div class="rowi"><span class="grow"><div class="t">主动回忆</div><div class="m">复习知识点时先遮住要点，想一想再看</div></span><button class="toggle" role="switch" id="s-recall" aria-checked="${p.recall === true}" aria-label="主动回忆"></button></div>
     <div class="rowi"><span class="grow"><div class="t">每天复习上限</div></span><div class="stepper"><button data-mr="-50" aria-label="减少">${ico('minus')}</button><input id="s-mr" inputmode="numeric" value="${pl.maxReview}"><button data-mr="50" aria-label="增加">${ico('plus')}</button></div></div>
     <div class="rowi"><span class="grow"><div class="t">标记已学每天放入</div></span><div class="stepper"><button data-e="-5" aria-label="减少">${ico('minus')}</button><input id="s-ext" inputmode="numeric" value="${pl.extPerDay}"><button data-e="5" aria-label="增加">${ico('plus')}</button></div></div></div>
   <div class="gh"><b>数据</b></div>
@@ -412,10 +409,9 @@ function viewSettings() {
   <div class="gf">温新 ${APP_VERSION} · 开源软件（MIT）· github.com/NIKOPACK/Renew</div>
   </div></div>`;
   $('[data-back]', v).onclick = back; $('#s-home', v).onclick = homeSheet;
-  bindTypo(v);
+  $('#s-typo').onclick = () => { const s = typoSheet(true), prev = s.onclose; s.onclose = () => { prev?.(); refresh(); }; };
   if (Platform.aiConfigurable) bindAiSettingsGroup(v);
   if (Platform.notify) bindReminderGroup(v);
-  $('#t-reset').onclick = () => { Object.assign(P(), { fs: 17, lh: 1.75, math: 1, code: .88, tbl: .92, pgap: .7, pad: 18, font: 'system', wrapCode: false }); applyPrefs(); savePrefs(); refresh(); };
   $$('#s-theme button').forEach(b => b.onclick = () => { p.theme = b.dataset.v; applyPrefs(); savePrefs(); refresh(); });
   $$('#s-feed button').forEach(b => b.onclick = () => { p.feed = b.dataset.v; applyPrefs(); savePrefs(); refresh(); });
   $('#s-auto').onclick = () => { p.autoNext = p.autoNext === false; savePrefs(); refresh(); };
@@ -432,8 +428,7 @@ function viewSettings() {
   $('#s-unhide')?.addEventListener('click', () => { S().hidden = {}; saveState(); refresh(); toast('已恢复'); });
   $('#s-unhidec')?.addEventListener('click', () => { S().hiddenCourses = {}; saveState(); refresh(); toast('已恢复'); });
   $('#s-reset').onclick = async () => {
-    if (!await confirmBox('清空学习记录', '会删除所有复习记录、小节状态、打卡和统计。建议先导出备份。', '清空', true)) return;
-    for (const k of Store.keys('srs/')) Store.put(k, { c: {} });
-    Object.assign(S(), { sec: {}, cur: {}, stats: {}, checkins: {} }); logEvent('清空学习记录'); saveState(); toast('已清空'); refresh();
+    if (!await confirmBox('清空学习记录', '会删除所有复习记录、作答和提问记录、小节状态、打卡和统计。建议先导出备份。', '清空', true)) return;
+    clearLearningRecords(); logEvent('清空学习记录'); saveState(); toast('已清空'); refresh();
   };
 }
