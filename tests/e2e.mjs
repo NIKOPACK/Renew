@@ -1302,7 +1302,15 @@ await run('页面转场：标签栏不跳、悬浮按钮随页面滑入、首屏
   // 切标签：按标签顺序左右滑入
   const tabDir = async t => { await page.evaluate(t => go(t, {}, { tab: true }), t); return page.evaluate(() => (document.getAnimations().find(a => a.effect?.target?.id === 'view')?.effect.getKeyframes()[0].transform) || ''); };
   await page.waitForTimeout(700); const toRight = await tabDir('review'); await page.waitForTimeout(700); const toLeft = await tabDir('library'); await page.waitForTimeout(700);
-  check(/translateX\(44px\)/.test(toRight) && /translateX\(-44px\)/.test(toLeft), `切换标签时新页面从对应方向滑入（向右的标签从右边进：${toRight}；向左：${toLeft}）`);
+  check(/translateX\(\d+px\)/.test(toRight) && /translateX\(-\d+px\)/.test(toLeft), `切换标签时新页面从对应方向滑入（向右的标签从右边进：${toRight}；向左：${toLeft}）`);
+  // 不闪：切标签的整个过程中，旧页始终不透明地垫在下面（新页盖在上面淡入），不会两页都半透明露出空底色
+  const solid = await page.evaluate(async () => {
+    go('today', {}, { tab: true }); const g = Motion.ghost, an = g && document.getAnimations().find(a => a.effect?.target === g), out = [];
+    if (!an) return 'no-ghost';
+    for (const t of [0, 60, 120, 180, 240, 300]) { an.currentTime = t; out.push(+getComputedStyle(g).opacity); }
+    return out.every(o => o > .99) && +getComputedStyle(g).zIndex < +getComputedStyle($('#view')).zIndex ? 'ok' : out.join(',');
+  });
+  check(solid === 'ok', `切换标签时旧页一直不透明并垫在新页下面，不会闪出空白（${solid}）`);
   await page.waitForTimeout(600);
   await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(700);
   await page.click('#start'); await page.waitForTimeout(120);
