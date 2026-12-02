@@ -69,10 +69,11 @@ function viewToday() {
   if (!same) { Feed.params = pr; Feed.queue = dailyQueue(Daily.extra); Feed.posts.clear(); Feed.rendered = 0; Feed.results = new Map(); Feed.resKey = 'daily'; }
   else { const have = new Set(Feed.queue.map(it => it.id)); Feed.queue.push(...dailyQueue(Daily.extra).filter(it => !have.has(it.id))); } // 计划调整、新生成的内容接到后面
   const W = homeSlots(), H = homeCfg(); Daily.wfeed = W.feed;
-  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><div class="date">${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}</div><h1>今日</h1></div><button class="round" id="td-home" aria-label="首页内容">${ico('sliders')}</button><button class="round" id="td-plan" aria-label="学习计划">${ico('target')}</button><button class="round" data-go="settings" aria-label="设置">${ico('gear')}</button></header>
+  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><div class="date">${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}</div><h1>今日</h1></div>${(n => `<button class="round rvb" id="td-rv" aria-label="复习${n ? ` ${n} 个` : ''}">${ico('review')}${n ? `<span class="badge num">${n > 99 ? '99+' : n}</span>` : ''}</button>`)(Math.min(dueItems().length, reviewLeft()))}<button class="round" id="td-home" aria-label="首页内容">${ico('sliders')}</button><button class="round" id="td-plan" aria-label="学习计划">${ico('target')}</button><button class="round" data-go="settings" aria-label="设置">${ico('gear')}</button></header>
   ${dayBandHTML()}
   ${W.top.length ? '<div class="feed home hws" id="hws"></div>' : ''}<div class="feed home" id="feed"></div><div class="sentinel"></div></div>`;
   bindDayband(v); $('#td-plan').onclick = planSheet; $('#td-home').onclick = homeSheet;
+  $('#td-rv').onclick = () => Math.min(dueItems().length, reviewLeft()) ? openReview('review') : toast(dueItems().length ? '今天的复习额度已用完' : '今天没有要复习的');
   const feed = $('#feed'), top = $('#hws');
   if (top) { W.top.forEach(w => top.append(homeWidgetEl(w))); bindHomeWidgets(top); }
   bindHomeWidgets(feed); homeAIKick();

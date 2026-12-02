@@ -1419,3 +1419,12 @@ svg.ic{transform-origin:50% 50%}
 .ncs-o.pri .ic{color:var(--accent-ink)}
 .ncs-o b{font-weight:600}
 .ncs-o:active{transform:scale(.97)}
+
+/* 今日页的复习入口：右上角圆按钮，带待复习数量 */
+.round.rvb{position:relative}
+.round.rvb .badge{position:absolute;top:-5px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9999px;background:var(--bad);color:#fff;font-size:11px;font-weight:600;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+/* 学习记录页顶部：三个统计数 */
+.rstats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:16px 8px;border-radius:var(--r-lg);background:var(--surface);box-shadow:0 0 0 .5px var(--border),var(--rim),var(--e1)}
+.rstats>div{display:flex;flex-direction:column;align-items:center;gap:4px}
+.rstats b{font-size:30px;font-weight:650;letter-spacing:-.02em;line-height:1.1}
+.rstats span{font-size:12.5px;color:var(--ink-2)}

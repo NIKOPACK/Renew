@@ -251,37 +251,34 @@ function summaryCard(pr) {
 }
 
 /* ---- 复习 ---- */
+/* 学习记录：学了多少、哪天学的、错题收藏学情的入口；复习的入口在今日页右上角 */
 function viewReview() {
-  const v = $('#view'), due = dueItems(), wrong = wrongItems(), star = starItems(), left = reviewLeft(), today = dayKey(), fc = [];
+  const v = $('#view'), wrong = wrongItems(), star = starItems(), today = dayKey(), fc = [];
   for (let i = 0; i < 7; i++) fc.push({ k: addDays(today, i), n: 0 });
   let learned = 0, mastered = 0;
   for (const it of ITEMS.values()) { const s = getSt(it); if (!s || !visible(it)) continue; learned++; if (s.ivl >= 21) mastered++; const k = dayKey(Math.max(s.due, Date.now())); const f = fc.find(x => x.k === k); if (f) f.n++; }
-  const max = Math.max(1, ...fc.map(x => x.n)), dueN = Math.min(due.length, left);
-  const byCourse = {}; due.slice(0, left).forEach(it => byCourse[it.course] = (byCourse[it.course] || 0) + 1);
+  const max = Math.max(1, ...fc.map(x => x.n)), days0 = Object.values(S().stats).filter(x => x && x.n + x.r > 0).length;
   const days = []; for (let i = 29; i >= 0; i--) { const k = addDays(today, -i), s = S().stats[k]; days.push({ k, n: s?.n || 0, r: s?.r || 0, sec: s?.sec || 0 }); }
   const mx = Math.max(1, ...days.map(d => d.n + d.r)), tot = days.reduce((a, d) => a + d.n + d.r, 0), act = days.filter(d => d.n + d.r).length, mins = Math.round(days.reduce((a, d) => a + d.sec, 0) / 60);
   v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><h1>学习记录</h1></div></header><div class="stack">
-  <div class="dueh"><div class="grow"><div class="big" data-count>${dueN}</div><div class="lab">${dueN ? `${ico('clock')}约 ${Math.max(1, Math.round(dueN * .4))} 分钟` : due.length ? '额度已用完' : '已清空'}</div></div>${dueN ? `<button class="play" id="rv-go" aria-label="开始复习" style="width:56px;height:56px">${ico('play', '', 'fill')}</button>` : due.length ? '' : `<span class="okb">${ico('check')}</span>`}</div>
+  <div class="rstats"><div><b class="num" data-count>${learned}</b><span>已学</span></div><div><b class="num" data-count>${mastered}</b><span>牢固</span></div><div><b class="num" data-count>${days0}</b><span>学习天数</span></div></div>
   <div class="group icons">
     <button class="rowi" data-rk="wrong"><span class="tico" style="--c:var(--bad)">${tileIco('alert')}</span><span class="grow"><div class="t">错题本</div></span><span class="r num">${wrong.length}</span>${ico('chev', 'chev')}</button>
     <button class="rowi" data-rk="star"><span class="tico" style="--c:var(--warn)">${tileIco('star')}</span><span class="grow"><div class="t">收藏</div></span><span class="r num">${star.length}</span>${ico('chev', 'chev')}</button>
     ${insightRow()}
   </div>
-  ${Object.keys(byCourse).length > 1 ? `<div class="gh"><b>按课程</b></div><div class="group icons">${Object.entries(byCourse).map(([cid, n]) => { const c = COURSES.get(cid); return `<button class="rowi" data-rc="${cid}">${courseMark(c)}<span class="grow"><div class="t">${esc(c.title)}</div></span><span class="r num">${n}</span>${ico('chev', 'chev')}</button>`; }).join('')}</div>` : ''}
   ${historyGroup()}
-  <div class="gh"><b>未来 7 天</b><span>已学 ${learned} · 牢固 ${mastered}</span></div>
-  <div class="card card-in">${true ? `<div class="fc${fc.some(x => x.n) ? '' : ' empty'}">${fc.map((x, i) => `<div class="c ${i === 0 ? 't' : ''} ${x.n ? '' : 'z'}"><b>${x.n}</b><i style="height:${x.n / max * 72}px"></i><span>${i === 0 ? '今天' : WEEK[keyToDate(x.k).getDay()]}</span></div>`).join('')}</div>` : ''}</div>
   <div class="gh"><b>近 30 天</b><span>${act} 天 · ${tot} 个 · ${mins} 分钟</span></div>
   <div class="card card-in">${tot ? `<div class="trend">${days.map(d => `<div class="c ${d.n + d.r ? '' : 'z'}" title="${d.k}：新学 ${d.n}，复习 ${d.r}"><i class="n" style="height:${d.n / mx * 100}%"></i><i class="r" style="height:${d.r / mx * 100}%"></i></div>`).join('')}</div>` : `<div class="trend-empty">${ico('chart')}暂无记录</div>`}</div>
   <div class="gh"><b>学习日历</b><span>${Object.keys(S().checkins).length} 天打卡</span></div>
   <div class="card card-in cal" id="cal">${monthCal(calYM)}</div>
+  <div class="gh"><b>未来 7 天复习</b></div>
+  <div class="card card-in">${true ? `<div class="fc${fc.some(x => x.n) ? '' : ' empty'}">${fc.map((x, i) => `<div class="c ${i === 0 ? 't' : ''} ${x.n ? '' : 'z'}"><b>${x.n}</b><i style="height:${x.n / max * 72}px"></i><span>${i === 0 ? '今天' : WEEK[keyToDate(x.k).getDay()]}</span></div>`).join('')}</div>` : ''}</div>
   </div></div>`;
   bindCal($('#cal'));
-  $('#rv-go')?.addEventListener('click', () => openReview('review'));
   $('#hist-more')?.addEventListener('click', e => { e.currentTarget.parentElement.classList.add('all'); e.currentTarget.remove(); });
   $$('[data-rk]', v).forEach(b => b.onclick = () => b.dataset.rk === 'wrong' ? go('wrongbook') : openReview(b.dataset.rk));
   $('#rv-ins', v)?.addEventListener('click', () => go('insight'));
-  $$('[data-rc]', v).forEach(b => b.onclick = () => openReview('review', { course: b.dataset.rc }));
 }
 
 /* ---- 资料 ---- */

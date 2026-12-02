@@ -5,7 +5,7 @@ function renderTabbar() {
   const due = Math.min(dueItems().length, reviewLeft());
   $$('.tabbar button').forEach(b => {
     const [i, l] = TAB_META[b.dataset.tab];
-    b.innerHTML = `${ico(i, '', b.dataset.tab === Nav.tab ? 'fill' : '')}<span>${l}</span>${b.dataset.tab === 'review' && due ? `<span class="badge">${due > 99 ? '99+' : due}</span>` : ''}`;
+    b.innerHTML = `${ico(i, '', b.dataset.tab === Nav.tab ? 'fill' : '')}<span>${l}</span>`;
     b.dataset.tip = l;
     b.setAttribute('aria-label', l);
     b.dataset.tab === Nav.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
