@@ -1,4 +1,4 @@
-/* ============ 我的笔记：自己写的感悟与总结（AI 帮写、润色、扩写、提炼要点、配图） ============ */
+/* ============ 我的笔记：自己写的感悟与总结（AI 帮写、润色、扩写、提炼要点；插入本机图片） ============ */
 /* 每篇笔记一个文档 note/<id>：{ id, course, sec, title, body(Markdown), imgs: { key: 文件引用 }, created, updated }
    正文里用单独一行 ![说明](img:key) 引用配图；图片文件存在本机文件区（claude.ai 中存云端文件区）。 */
 const Notes = {
@@ -146,7 +146,7 @@ function viewNote({ id }) {
   const mode = top.params.mode || (top.params.fresh || !n.body.trim() ? 'edit' : 'read');
   const sec = n.sec && SECS.get(n.sec);
   const link = `<button class="nlink" id="ne-sec">${c ? courseMark(c) : ''}<span>${esc(c?.title || '')}${sec ? ' · ' + esc(sec.title) : ' · 关联小节'}</span>${ico('down')}</button>`;
-  const tools = [['draft', 'spark', '帮我写'], ['polish', 'wand', '润色'], ['expand', 'grow', '扩写'], ['points', 'listck', '提炼要点'], ['art', 'image', 'AI 配图'], ['pic', 'imgadd', '插入图片']];
+  const tools = [['draft', 'spark', '帮我写'], ['polish', 'wand', '润色'], ['expand', 'grow', '扩写'], ['points', 'listck', '提炼要点'], ['pic', 'imgadd', '插入图片']];
   v.innerHTML = appbar('', `<button class="ibtn" id="ne-mode" aria-label="${mode === 'edit' ? '预览' : '编辑'}">${ico(mode === 'edit' ? 'eye' : 'edit')}</button><button class="ibtn" id="ne-more" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap"><div class="stack ned" style="padding-top:6px">
   ${link}
   ${mode === 'edit' ? `<input class="ntitle" id="ne-title" placeholder="标题" maxlength="80" value="${esc(n.title)}">
@@ -198,7 +198,6 @@ function viewNote({ id }) {
     points: () => { if (!n.body.trim()) return toast('笔记还是空的');
       aiWriteSheet({ title: '提炼要点', prompt: () => `把下面这篇学习笔记提炼成 3~6 条要点，每条一句话，用 Markdown 列表输出，第一行写「**要点**」。只输出这些内容。\n\n${n.body.replace(new RegExp(IMG_MARK.source, 'gm'), '')}`,
         actions: [{ label: '放到末尾', run: t => append(t) }, { label: '放到开头', pri: true, run: t => insertAt(0, t) }] }); },
-    art: async () => { const cfg = await needImg(() => T.art()); if (cfg) noteArtSheet(n, cfg, putImage); },
     pic: () => { const i = h('<input type="file" accept="image/*" hidden>'); document.body.append(i); i.onchange = async () => { const f = i.files[0]; i.remove(); if (f) putImage({ blob: f }); }; i.click(); }
   };
   $$('[data-tool]', v).forEach(b => b.onclick = () => T[b.dataset.tool]());
@@ -220,43 +219,6 @@ ${noteCtx(n)}`;
       if (!n.title.trim()) { const m = t.match(/^#{1,3}\s+(.+)$/m); n.title = m ? m[1].trim().slice(0, 40) : `${secs[0]?.title || c?.title || ''} 笔记`.trim(); t = m && t.indexOf(m[0]) < 4 ? t.replace(m[0], '').trim() : t; }
       done(t, x.turns.flatMap(u => u.blobs || []));
     } }] });
-}
-/* AI 配图：画面描述（可让 AI 根据笔记写）→ 图片模型生成 → 插入 */
-function noteArtSheet(n, cfg, insert) {
-  const STY = { flat: ['扁平插画', '简洁扁平插画风格，柔和配色'], hand: ['手绘涂鸦', '手绘涂鸦风格，像笔记本上的钢笔线稿加淡彩'], water: ['水彩', '清新水彩画风格'], diag: ['概念示意', '清晰的概念示意图风格，白色背景，图形化表达'] };
-  let sty = 'flat', size = cfg.size || '1024x1024', res = null, busy = null;
-  const body = h(`<div style="display:flex;flex-direction:column;gap:12px">
-    <label class="field"><span>画什么</span><textarea class="inp" id="na-p" style="min-height:90px" placeholder="画面内容"></textarea></label>
-    ${AI.ok ? `<button class="btn sm soft" id="na-ai" style="align-self:flex-start">${ico('spark')}根据笔记写画面描述</button>` : ''}
-    <div class="field"><span>风格</span><div class="chips" id="na-s">${Object.entries(STY).map(([k, [l]]) => `<button class="chip" data-s="${k}" aria-pressed="${k === sty}">${l}</button>`).join('')}</div></div>
-    <div class="field"><span>尺寸</span><div class="seg" id="na-z">${IMG_SIZES.map(([v, l]) => `<button data-v="${v}" aria-pressed="${v === size}">${l}</button>`).join('')}</div></div>
-    <div id="na-prev" class="nprev" hidden></div><div id="na-msg" class="small" style="min-height:1.2em"></div>
-    <div class="acts" id="na-acts"></div>
-    <span class="mchip">${ico('image')}${esc(cfg.model)}</span></div>`);
-  const s = sheet('AI 配图', body), pt = $('#na-p', body), msg = t => $('#na-msg', body).innerHTML = t;
-  const acts = () => { $('#na-acts', body).innerHTML = busy ? `<button class="btn" data-a="stop">${ico('stop')}停止</button>` : res ? `<button class="btn" data-a="gen">${ico('sync')}重新生成</button><button class="btn pri" data-a="ins">插入笔记</button>` : `<button class="btn pri" data-a="gen">${ico('image')}生成图片</button>`; };
-  $$('#na-s [data-s]', body).forEach(b => b.onclick = () => { sty = b.dataset.s; $$('#na-s [data-s]', body).forEach(x => x.setAttribute('aria-pressed', x === b)); });
-  $$('#na-z [data-v]', body).forEach(b => b.onclick = () => { size = b.dataset.v; $$('#na-z [data-v]', body).forEach(x => x.setAttribute('aria-pressed', x === b)); });
-  $('#na-ai', body)?.addEventListener('click', async e => {
-    const b = e.currentTarget; b.disabled = true; msg('<span class="spin"></span> 正在构思画面…');
-    try { const { text } = await AI.fn(`根据下面这篇学习笔记，写一段给 AI 绘图用的中文画面描述（60~120 字）：一张适合放在笔记里的插图，用具体的画面或比喻表现笔记的核心概念。只写画面内容，不要写风格，画面中不要出现文字。只输出描述本身。\n\n标题：${n.title}\n${n.body.replace(new RegExp(IMG_MARK.source, 'gm'), '').slice(0, 2500) || noteCtx(n).slice(0, 1500)}`, { cache: false }); pt.value = cleanAI(text).replace(/^["“]|["”]$/g, ''); msg(''); }
-    catch (err) { msg(`<span style="color:var(--bad)">${esc(AI.err(err))}</span>`); }
-    b.disabled = false;
-  });
-  $('#na-acts', body).onclick = async e => {
-    const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
-    if (a === 'stop') { busy?.abort(); return; }
-    if (a === 'ins') { s.close(); insert(res); return; }
-    const desc = pt.value.trim(); if (!desc) { msg('先写下想画的内容'); pt.focus(); return; }
-    busy = new AbortController(); acts(); msg('<span class="spin"></span> 正在生成，通常需要 10~60 秒…');
-    try {
-      res = await ImageClient.generate(cfg, `${desc}。${STY[sty][1]}，画面中不要出现任何文字。`, { size, signal: busy.signal });
-      const pv = $('#na-prev', body); pv.hidden = false; pv.innerHTML = `<img src="${esc(res.blob ? URL.createObjectURL(res.blob) : res.url)}" alt="生成的配图">`; msg(res.blob ? '' : '这个服务只返回临时链接，图片可能在几小时后失效'); Motion.haptic('ok');
-    } catch (err) { msg(err?.code === 'cancelled' || busy?.signal.aborted ? '已停止' : `<span style="color:var(--bad)">${esc(AI.err(err))}</span>`); }
-    busy = null; acts();
-  };
-  s.onclose = () => busy?.abort();
-  acts(); setTimeout(() => pt.focus(), 300);
 }
 
 /* ============ 「笔记」标签页：所有课程的笔记、书签、收藏 ============ */

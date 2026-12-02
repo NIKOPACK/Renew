@@ -306,20 +306,14 @@ await run('学习记录：按天查看与学习历史', async () => {
   await ctx.close();
 });
 
-await run('模型配置（对话 + 图片）与我的笔记', async () => {
-  const { page, ctx, errors } = await newPage(); const reqs = [], imgReqs = []; await mockAI(page, reqs);
+await run('模型配置与我的笔记', async () => {
+  const { page, ctx, errors } = await newPage(); const reqs = []; await mockAI(page, reqs);
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-  await page.route('https://open.bigmodel.cn/**', r => { const req = r.request(); imgReqs.push({ url: req.url(), body: req.postDataJSON?.(), auth: req.headers().authorization }); return r.fulfill({ json: { data: [{ url: 'https://img.example.com/a.png' }] }, headers: { 'access-control-allow-origin': '*' } }); });
-  await page.route('https://img.example.com/**', r => r.fulfill({ body: PNG, headers: { 'content-type': 'image/png', 'access-control-allow-origin': '*' } }));
-  await page.evaluate(() => go('settings')); await page.waitForSelector('#s-img');
-  check(await page.evaluate(() => /AI 服务/.test($('#s-ai').textContent) && /图片模型/.test($('#s-img').textContent) && !$('#s-model') && !$('#s-eff')), '设置页：未配置时只有 AI 服务、图片模型两项');
-  await page.click('#s-img'); await page.waitForSelector('#im-key');
-  await page.click('.imp [data-p="glm"]'); await page.fill('#im-key', 'img-key'); await shot(page, 'img-config');
-  await page.click('#im-test'); await page.waitForFunction(() => /生成成功/.test($('#im-msg').textContent), null, { timeout: 10000 });
-  check(await page.evaluate(() => $('#im-prev img')?.src.startsWith('blob:')), '图片模型：测试生成并显示预览');
-  check(imgReqs[0]?.url.endsWith('/images/generations') && imgReqs[0].body.model === 'cogview-4' && imgReqs[0].auth === 'Bearer img-key', '图片模型：OpenAI 兼容接口 + 用户的 Key');
-  await page.click('#im-save'); await page.waitForTimeout(500);
-  check(await page.evaluate(() => /智谱 CogView · cogview-4/.test($('#s-img').textContent)), '保存后设置页显示图片模型');
+  await page.evaluate(() => { localStorage.setItem(LS + 'imgcfg', JSON.stringify({ provider: 'glm', key: 'old-key', model: 'cogview-4' })); });
+  await page.reload(); await page.waitForSelector('.dayband'); await page.waitForTimeout(300);
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem(LS + 'imgcfg')) === null), '图片模型已去掉：旧版本存在本机的图片模型 Key 被清掉');
+  await page.evaluate(() => go('settings')); await page.waitForSelector('#s-ai');
+  check(await page.evaluate(() => /AI 服务/.test($('#s-ai').textContent) && !$('#s-img') && !$('#s-model') && !$('#s-eff')), '设置页：没有图片模型；未配置时不显示对话模型和思考强度');
   await page.evaluate(async () => { await Platform.aiConfig.set({ provider: 'deepseek', kind: 'openai', key: 'sk-test', model: 'deepseek-chat', base: 'https://api.deepseek.com' }); await AI.reload(); });
 
   // 从小节菜单写感悟：AI 帮我写
@@ -350,13 +344,12 @@ await run('模型配置（对话 + 图片）与我的笔记', async () => {
   await page.click('[data-tool="polish"]'); await page.waitForSelector('.aiacts [data-a="0"]', { timeout: 10000 });
   await page.click('.aiacts [data-a="0"]'); await page.waitForTimeout(400);
   check(await page.evaluate(() => $('#ne-body').value.trim() === '这门课共 2 章。'), '润色：替换原文');
-  // AI 配图
-  await page.click('[data-tool="art"]'); await page.waitForSelector('#na-p'); await page.fill('#na-p', '一张卡片在时间轴上反复出现');
-  await page.click('#na-acts [data-a="gen"]'); await page.waitForSelector('#na-acts [data-a="ins"]', { timeout: 10000 }); await shot(page, 'note-art');
-  check(/卡片在时间轴上/.test(imgReqs.at(-1).body.prompt) && /不要出现任何文字/.test(imgReqs.at(-1).body.prompt), '配图：画面描述 + 风格要求');
-  await page.click('#na-acts [data-a="ins"]'); await page.waitForTimeout(900);
+  // 插入本机图片（AI 配图已去掉）
+  check(await page.evaluate(() => !$('[data-tool="art"]') && !!$('[data-tool="pic"]')), '笔记工具里没有 AI 配图，保留插入图片');
+  const [fcPic] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-tool="pic"]')]);
+  await fcPic.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG }); await page.waitForTimeout(900);
   n = await page.evaluate(async () => { const n = Notes.get(Nav.stack.at(-1).params.id), k = Object.keys(n.imgs).at(-1); const b = k && await Files.get(n.imgs[k]); return { k, marker: new RegExp('\\(img:' + k + '\\)').test(n.body), size: b?.size || 0, thumbs: $$('.nimgs .nth').length }; });
-  check(n.k && n.marker && n.size > 0 && n.thumbs === 2, '配图：图片存入本机文件区并插入正文');
+  check(n.k && n.marker && n.size > 0 && n.thumbs === 2, '插入的图片存入本机文件区并插入正文');
   await page.click('#ne-mode'); await page.waitForTimeout(700); await shot(page, 'note-read');
   check(await page.evaluate(() => !!$('.nread .nfig img')?.src.startsWith('blob:') && /这门课共 2 章/.test($('.nread .md').textContent)), '预览：渲染正文和配图');
   // 我的笔记列表
