@@ -1,5 +1,5 @@
 /* ============ 状态推导 ============ */
-const SEC_LABEL = { todo: '未开始', learning: '学习中', done: '已学完', external: '别处已学', skip: '暂不学', empty: '待生成' };
+const SEC_LABEL = { todo: '未开始', learning: '学习中', done: '已学完', external: '标记已学', skip: '暂不学', empty: '待生成' };
 function secStatus(sec) {
   const o = S().sec[sec.id]; if (o === 'external' || o === 'skip') return o;
   const items = coreItems(sec); if (!items.length) return 'empty';

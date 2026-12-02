@@ -69,16 +69,16 @@ function aiTools(msg, redraw) {
       execute: async ({ card_id, cause, note }, { signal }) => { const it = ITEMS.get(String(card_id)), lw = it && lastWrong(it.id); if (!lw) throw new Error('这张卡片没有答错记录'); if (!CAUSE[cause]) throw new Error('错因不对'); if (!await perm('修改错因', `${plain(it.title || it.q).slice(0, 20)} → ${CAUSE[cause].l}${note ? '：' + note : ''}`, signal)) return '用户拒绝了'; setCause(lw, cause, 'me', note ? String(note).slice(0, 40) : undefined); return '已修改'; } },
     { name: 'get_daily_stats', description: '最近 N 天（默认 14）每天的新学数、复习数、正确数、错误数、学习分钟数，以及是否打卡。', inputSchema: { type: 'object', properties: { days: { type: 'number' } } },
       execute: ({ days }) => { const n = Math.max(1, Math.min(60, +days || 14)), l = line(`查看最近 ${n} 天`), out = []; for (let i = n - 1; i >= 0; i--) { const k = addDays(dayKey(), -i), s = S().stats[k]; out.push(`${k} 新${s?.n || 0} 复${s?.r || 0} 对${s?.ok || 0} 错${s?.bad || 0} ${Math.round((s?.sec || 0) / 60)}分钟${S().checkins[k] ? ' 已打卡' : ''}`); } done(l); return out.join('\n'); } },
-    { name: 'mark_learned_upto', description: '用户已在别处学到某一节时调用：把该课程从开头到这一节（含）所有未学的小节标为"别处已学"，内容分散进入之后几天的复习。会先请用户确认，返回执行结果。', inputSchema: { type: 'object', properties: { section_id: { type: 'string' } }, required: ['section_id'] },
+    { name: 'mark_learned_upto', description: '用户已在别处学到某一节时调用：把该课程从开头到这一节（含）所有未学的小节标为"标记已学"，内容分散进入之后几天的复习。会先请用户确认，返回执行结果。', inputSchema: { type: 'object', properties: { section_id: { type: 'string' } }, required: ['section_id'] },
       execute: async ({ section_id }, { signal }) => {
         const sec = SECS.get(String(section_id)); if (!sec) throw new Error('没有这个小节 id，请先用 get_course_outline 查');
         const c = COURSES.get(sec.course), all = courseSecs(c), upto = all.slice(0, all.indexOf(sec) + 1).filter(s => ['todo', 'learning'].includes(secStatus(s)));
         const k = upto.reduce((a, s) => a + secItems(s).filter(it => !getSt(it)).length, 0);
         if (!upto.length) return '这些小节都已学过或已标记，无需操作';
-        if (!await perm('标记学习进度', `「${c.title}」从开头到「${sec.title}」共 ${upto.length} 节标为别处已学，${k} 个内容分散进入复习`, signal)) return '用户拒绝了';
+        if (!await perm('标记学习进度', `「${c.title}」从开头到「${sec.title}」共 ${upto.length} 节标记为已学，${k} 个内容分散进入复习`, signal)) return '用户拒绝了';
         const n = setUpto(sec.id); logEvent(`AI：${c.title} 学到 ${sec.title}`); saveState(); return `已完成：${upto.length} 节，${n} 个内容进入复习`;
       } },
-    { name: 'set_section_status', description: '修改若干小节的状态：external=别处已学（进入复习），todo=恢复为未学，skip=暂不学。会先请用户确认。', inputSchema: { type: 'object', properties: { section_ids: { type: 'array', items: { type: 'string' } }, status: { type: 'string', enum: ['external', 'todo', 'skip'] } }, required: ['section_ids', 'status'] },
+    { name: 'set_section_status', description: '修改若干小节的状态：external=标记已学（进入复习），todo=恢复为未学，skip=暂不学。会先请用户确认。', inputSchema: { type: 'object', properties: { section_ids: { type: 'array', items: { type: 'string' } }, status: { type: 'string', enum: ['external', 'todo', 'skip'] } }, required: ['section_ids', 'status'] },
       execute: async ({ section_ids, status }, { signal }) => {
         const ids = [].concat(section_ids || []).map(String).filter(id => SECS.has(id)), to = String(status); if (!ids.length || !['external', 'todo', 'skip'].includes(to)) throw new Error('参数不对');
         if (!await perm('修改小节状态', `${ids.map(id => SECS.get(id).title).join('、')} → ${SEC_LABEL[to]}`, signal)) return '用户拒绝了';

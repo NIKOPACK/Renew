@@ -6,7 +6,7 @@ function syncSheet(c) {
   const s = sheet('我已经学到…', body);
   $$('[data-upto]', body).forEach(b => b.onclick = async () => {
     const sec = SECS.get(b.dataset.upto);
-    if (!await confirmBox('同步进度', `把「${c.title}」从开头到「${sec.title}」中未学的小节标记为别处已学？`, '同步')) return;
+    if (!await confirmBox('同步进度', `把「${c.title}」从开头到「${sec.title}」中未学的小节标记为已学？`, '同步')) return;
     const n = setUpto(sec.id); logEvent(`同步进度：${c.title} 学到 ${sec.title}`); saveState(); s.close(); refresh(); toast(`已同步，${n} 个内容进入复习安排`);
   });
 }

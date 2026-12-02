@@ -14,8 +14,8 @@ const SYNC_RULES = `你是学习 App 里的学习规划助手。App 里有多门
 
 只输出一个 JSON 对象：{"reply":"给用户的中文回复，150 字以内，可以给具体建议","actions":[...]}
 可用 action（只在用户明确提出或强烈暗示时给出；不确定就在 reply 里追问，actions 留空）：
-- {"op":"upto","section":"ds3s2"}  用户在别处已经学到这一节（含之前所有未学小节），都标为"别处已学"并进入复习
-- {"op":"status","sections":["ds2s1"],"to":"external"}  to 取值：external=别处已学；todo=未学；skip=暂不学
+- {"op":"upto","section":"ds3s2"}  用户在别处已经学到这一节（含之前所有未学小节），都标为"标记已学"并进入复习
+- {"op":"status","sections":["ds2s1"],"to":"external"}  to 取值：external=标记已学；todo=未学；skip=暂不学
 - {"op":"pace","course":"ds","value":15}  这门课每天新学数量（知识点和练习都算）
 - {"op":"target","course":"ds","value":"2027-06-30"}  这门课的目标完成日期
 - {"op":"active","courses":["ds","co"]}  加入今日流程的课程（其他课程移出）
