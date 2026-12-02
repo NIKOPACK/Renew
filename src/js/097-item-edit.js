@@ -119,10 +119,3 @@ function secOrderSheet(sid) {
     applySecOrder(sec); refresh();
   });
 }
-function cardOrderSheet(cid, after) {
-  const cs = courseCards(cid);
-  orderSheet('调整卡片顺序', [{ list: cs.map(c => ({ id: c.id, label: c.title || plain(c.body || c.prompt).slice(0, 30) || HC_TYPES[c.type][1], sub: HC_TYPES[c.type][1] })) }], ([ids]) => {
-    const H = homeCfg(), mine = ids.map(id => H.cards.find(c => c.id === id)).filter(Boolean); let k = 0;
-    H.cards = H.cards.map(c => c.course === cid ? mine[k++] || c : c); saveState(); after?.();
-  });
-}

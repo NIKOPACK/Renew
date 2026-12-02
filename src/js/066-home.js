@@ -115,14 +115,14 @@ function viewToday() {
   if (!same) { Feed.params = pr; Feed.queue = dailyQueue(Daily.extra); Feed.posts.clear(); Feed.rendered = 0; Feed.results = new Map(); Feed.resKey = 'daily'; }
   else { const have = new Set(Feed.queue.map(it => it.id)); Feed.queue.push(...dailyQueue(Daily.extra).filter(it => !have.has(it.id))); } // 计划调整、新生成的内容接到后面
   const W = homeSlots(), H = homeCfg(); Daily.wfeed = W.feed;
-  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><div class="date">${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}</div><h1>今日</h1></div>${(n => `<button class="round rvb${n ? ' has-due' : ''}" id="td-rv" title="复习" aria-label="复习${n ? ` ${n} 个` : ''}">${ico('review')}${n ? `<span class="badge num">${n > 99 ? '99+' : n}</span>` : ''}</button>`)(Math.min(dueItems().length, reviewLeft()))}<button class="round" id="td-home" title="首页内容" aria-label="首页内容">${ico('sliders')}</button><button class="round" id="td-plan" title="学习计划" aria-label="学习计划">${ico('target')}</button><button class="round" data-go="settings" title="设置" aria-label="设置">${ico('gear')}</button></header>
+  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><div class="date">${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}</div><h1>今日</h1></div>${(n => `<button class="round rvb${n ? ' has-due' : ''}" id="td-rv" title="复习" aria-label="复习${n ? ` ${n} 个` : ''}">${ico('review')}${n ? `<span class="badge num">${n > 99 ? '99+' : n}</span>` : ''}</button>`)(Math.min(dueItems().length, reviewLeft()))}<button class="round" id="td-plan" title="学习计划" aria-label="学习计划">${ico('target')}</button><button class="round" data-go="settings" title="设置" aria-label="设置">${ico('gear')}</button></header>
   ${dayBandHTML()}
   ${W.top.length ? '<div class="feed home hws" id="hws"></div>' : ''}<div class="feed home" id="feed"></div><div class="sentinel"></div></div>`;
-  bindDayband(v); $('#td-plan').onclick = planSheet; $('#td-home').onclick = homeSheet;
+  bindDayband(v); $('#td-plan').onclick = planSheet;
   $('#td-rv').onclick = () => go('rvhub');
   const feed = $('#feed'), top = $('#hws');
   if (top) { W.top.forEach(w => top.append(homeWidgetEl(w))); bindHomeWidgets(top); }
-  bindHomeWidgets(feed); homeAIKick();
+  bindHomeWidgets(feed);
   if (!Feed.queue.length && !W.top.length && !W.feed.length && (!H.learn || !shownCourses().length || !activeCourses().length)) { feed.append(startCard()); return; }
   if (same) { let i = 0; for (const p of Feed.posts.values()) { const el = h(`<article class="post" data-pk="${p.pk}"></article>`); el.innerHTML = postHTML(p); feed.append(el); homeSlotAfter(feed, i++); } }
   else for (; Feed.rendered < Math.min(Feed.queue.length, 5); Feed.rendered++) { feed.append(makePost(Feed.queue[Feed.rendered])); homeSlotAfter(feed, Feed.rendered); }
@@ -131,19 +131,18 @@ function viewToday() {
   Feed.obs.observe($('.sentinel', v));
   feed.addEventListener('click', onFeedClick);
 }
-/* 还没有在学的课程；或者首页关掉了课程内容、也没有自己的卡片 */
+/* 还没有在学的课程；或者学习计划里关掉了新内容 */
 function startCard() {
   const H = homeCfg(), el = H.learn
-    ? h(`<article class="post"><div class="endc">${heroBadge('book')}<h3>先选一门课程</h3><p>在计划里打开一门课，首页就会按每天的量推送要学和要复习的内容</p><div class="acts"><button class="btn pri" data-go-lib>去选课程</button><button class="btn" data-plan>学习计划</button><button class="btn ghost" data-hcfg>${ico('sliders')}首页内容</button></div></div></article>`)
-    : h(`<article class="post"><div class="endc">${heroBadge('flag')}<h3>首页还没有内容</h3><div class="acts"><button class="btn pri" data-hai>${ico('spark')}AI 添加</button><button class="btn" data-hcfg>${ico('sliders')}首页内容</button></div></div></article>`);
+    ? h(`<article class="post"><div class="endc">${heroBadge('book')}<h3>先选一门课程</h3><p>在计划里打开一门课，首页就会按每天的量推送要学和要复习的内容</p><div class="acts"><button class="btn pri" data-go-lib>去选课程</button><button class="btn" data-plan>学习计划</button></div></div></article>`)
+    : h(`<article class="post"><div class="endc">${heroBadge('flag')}<h3>首页没有要推的内容</h3><p>在学习计划里打开「新内容」或「到期复习」</p><div class="acts"><button class="btn pri" data-plan>${ico('target')}学习计划</button></div></div></article>`);
   $('[data-go-lib]', el)?.addEventListener('click', () => go('library', {}, { tab: true })); $('[data-plan]', el)?.addEventListener('click', planSheet);
-  $('[data-hcfg]', el).onclick = homeSheet; $('[data-hai]', el)?.addEventListener('click', () => { if (AI.require()) homeAISheet(); });
   return el;
 }
 /* 今日学习流刷完 */
 function dailyEndCard() {
   const M = todayModel(), H = homeCfg();
-  if (!Feed.queue.length && !H.learn && !H.review) { const el = h(`<div class="endc slim"><button class="btn ghost sm" data-hcfg>${ico('sliders')}首页内容</button></div>`); $('[data-hcfg]', el).onclick = homeSheet; return el; } // 首页只放了自己的卡片
+  if (!Feed.queue.length && !H.learn && !H.review) { const el = h(`<div class="endc slim"><button class="btn ghost sm" data-plan>${ico('target')}学习计划</button></div>`); $('[data-plan]', el).onclick = planSheet; return el; } // 首页只推错题、收藏或笔记
   const el = h(`<article class="post"><div class="endc"></div></article>`), box = $('.endc', el);
   const empty = M.courses.find(x => x.sec && secStatus(x.sec) === 'empty'), more = M.courses.some(x => freshItems(x.c, 1).length);
   box.innerHTML = `${heroBadge('check')}<h3>${Feed.queue.length ? '完成' : '今天没有内容'}</h3>
@@ -171,7 +170,8 @@ function todaySheet() {
   const nGoal = M.courses.reduce((s, x) => s + (x.sec ? Math.max(x.pace, x.done) : x.done), 0), rGoal = M.t.r + M.due;
   const task = (done, title, sub, attrs, right = '') => `<button class="rowi ${done ? 'done' : ''}" ${attrs}><span class="chk ${done ? 'on' : ''}">${ico('check')}</span><span class="grow"><div class="t">${title}</div>${sub ? `<div class="m">${sub}</div>` : ''}</span>${right}${ico('chev', 'chev')}</button>`;
   const rows = [task(M.due === 0, '复习', '', 'data-rv="review"', M.due ? `<span class="r num">${M.due}</span>` : '')];
-  for (const x of M.courses) rows.push(x.sec ? task(x.done >= x.pace, esc(x.c.title), esc(x.sec.title), `data-sec="${x.sec.id}"`, `<span class="r num">${x.done}/${x.pace}</span>`) : task(true, esc(x.c.title), '', `data-course="${x.c.id}"`));
+  const left = c => { const t = coursePlan(c.id).target, n = t ? daysBetween(dayKey(), t) : null; return n == null || n < 0 ? '' : ` · ${n ? `距目标 ${n} 天` : '今天是目标日'}`; };
+  for (const x of M.courses) rows.push(x.sec ? task(x.done >= x.pace, esc(x.c.title), esc(x.sec.title) + left(x.c), `data-sec="${x.sec.id}"`, `<span class="r num">${x.done}/${x.pace}</span>`) : task(true, esc(x.c.title), '', `data-course="${x.c.id}"`));
   if (M.wrong) rows.push(task(false, '错题', '', 'data-rv="wrong"', `<span class="r num">${M.wrong}</span>`));
   const days = [], today = dayKey(); let k0 = today; while ((keyToDate(k0).getDay() + 6) % 7 !== 0) k0 = addDays(k0, -1);
   for (let i = 0; i < 7; i++) { const k = addDays(k0, i), s = S().stats[k], n = s ? s.n + s.r : 0; days.push({ k, n, l: !n ? 0 : n < 15 ? 1 : n < 40 ? 2 : 3, ck: !!S().checkins[k], future: k > today }); }
