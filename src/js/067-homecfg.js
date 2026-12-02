@@ -210,6 +210,49 @@ function rangeSheet(c, after) {
   draw(); const s = sheet(c.title, body); s.onclose = () => after?.();
 }
 /* 新建 / 编辑卡片：卡片属于一门课 */
+/* ---- 倒计时日期：翻牌式的 年 / 月 / 日 三块 ----
+   点一块的上半部分 +1、下半部分 −1，按住上下滑动可以连续调（往上滑变大），键盘上下键同样可用；改动时数字像翻牌一样翻过去。
+   下面一行直接写出星期几和还有几天。实际值存在隐藏的 #hc-date 里（YYYY-MM-DD），保存逻辑不用改 */
+const fdDays = (y, m) => new Date(y, m, 0).getDate();
+const fdToday = () => dayKey();
+function fdDefault() { const d = new Date(Date.now() - CUT + 30 * DAY); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+function fdLeft(date) {
+  const [y, m, d] = date.split('-').map(Number), t = fdToday().split('-').map(Number);
+  const n = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(t[0], t[1] - 1, t[2])) / DAY), wk = WEEK[new Date(y, m - 1, d).getDay()];
+  return `<span>${y === t[0] ? '' : y + '年'}${m}月${d}日 星期${wk}</span><b>${n > 0 ? `还有 ${n} 天` : n === 0 ? '就是今天' : `已过去 ${-n} 天`}</b>`;
+}
+function flipDateHTML(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  const tile = (k, v, u) => `<div class="fd-c"><div class="fd-t" data-fd="${k}" role="spinbutton" tabindex="0" aria-label="${u}" aria-valuenow="${v}"><button type="button" class="fd-h up" data-fdi="1" tabindex="-1" aria-label="${u}加一">${ico('down')}</button><b class="fd-v num">${k === 'y' ? v : pad2(v)}</b><button type="button" class="fd-h dn" data-fdi="-1" tabindex="-1" aria-label="${u}减一">${ico('down')}</button></div><span class="fd-u">${u}</span></div>`;
+  return `<div class="fd">${tile('y', y, '年')}${tile('m', m, '月')}${tile('d', d, '日')}</div><div class="fd-left">${fdLeft(date)}</div><input type="hidden" id="hc-date" value="${date}">`;
+}
+function fdStep(root, k, dir) {
+  const inp = $('#hc-date', root); if (!inp) return;
+  let [y, m, d] = inp.value.split('-').map(Number); const y0 = +fdToday().slice(0, 4), was = { y, m, d };
+  if (k === 'y') y = Math.max(y0 - 1, Math.min(y0 + 20, y + dir));
+  else if (k === 'm') { m += dir; if (m > 12) m = 1; else if (m < 1) m = 12; }
+  else { const n = fdDays(y, m); d += dir; if (d > n) d = 1; else if (d < 1) d = n; }
+  d = Math.min(d, fdDays(y, m));
+  inp.value = `${y}-${pad2(m)}-${pad2(d)}`;
+  for (const [kk, v] of [['y', y], ['m', m], ['d', d]]) {
+    if (v === was[kk]) continue;
+    const t = $(`[data-fd="${kk}"]`, root), b = $('.fd-v', t); t.setAttribute('aria-valuenow', v); b.textContent = kk === 'y' ? v : pad2(v);
+    Motion.anim(b, [{ transform: `rotateX(${dir > 0 ? -90 : 90}deg)`, opacity: .15 }, { transform: 'rotateX(0)', opacity: 1 }], { duration: 230, easing: Motion.OUT });
+  }
+  $('.fd-left', root).innerHTML = fdLeft(inp.value); Motion.haptic();
+}
+/* 事件委托：弹层内容会重画，绑在外层容器上只绑一次 */
+function bindFlipDate(root) {
+  let drag = null, ate = 0;
+  root.addEventListener('pointerdown', e => { const t = e.target.closest('.fd-t'); if (!t) return; drag = { t, k: t.dataset.fd, y: e.clientY, n: 0, id: e.pointerId }; });
+  root.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return; const n = Math.trunc((drag.y - e.clientY) / 26);
+    if (n !== drag.n) { if (!drag.cap) { drag.cap = true; try { drag.t.setPointerCapture(e.pointerId); } catch {} } fdStep(root, drag.k, n > drag.n ? 1 : -1); drag.n = n; ate = Date.now(); }
+  });
+  const up = () => { drag = null; }; root.addEventListener('pointerup', up); root.addEventListener('pointercancel', up);
+  root.addEventListener('click', e => { const b = e.target.closest('[data-fdi]'); if (!b) return; e.stopPropagation(); if (Date.now() - ate < 350) return; fdStep(root, b.closest('.fd-t').dataset.fd, +b.dataset.fdi); }, true);
+  root.addEventListener('keydown', e => { const t = e.target.closest?.('.fd-t'); if (!t || !['ArrowUp', 'ArrowDown'].includes(e.key)) return; e.preventDefault(); fdStep(root, t.dataset.fd, e.key === 'ArrowUp' ? 1 : -1); });
+}
 function homeCardSheet({ card = null, course = '', after } = {}) {
   const cs = shownCourses(); if (!cs.length && !card) { toast('先新建一门课程'); return newCourseSheet(); }
   const c = card ? { ...card } : { type: 'text', title: '', body: '', date: '', prompt: '', pos: 'top', on: true, course: COURSES.has(course) ? course : (activeCourses()[0] || cs[0]).id };
@@ -220,7 +263,7 @@ function homeCardSheet({ card = null, course = '', after } = {}) {
       <label class="field"><span>标题</span><input class="inp" id="hc-title" maxlength="40" placeholder="${c.type === 'count' ? '期末考试' : c.type === 'ai' ? '每日一句' : '本周目标'}" value="${esc(c.title)}"></label>
       <div class="hc-var">${[
         ['text', `<span>内容</span><textarea class="inp" id="hc-body" rows="5" maxlength="4000" placeholder="支持 Markdown 和公式">${esc(c.body)}</textarea>`],
-        ['count', `<span>日期</span><input class="inp" id="hc-date" type="date" value="${esc(c.date)}">`],
+        ['count', `<span>日期</span>${flipDateHTML(DATE_RE.test(c.date) ? c.date : fdDefault())}`],
         ['ai', `<span>每天让 AI 写什么</span><textarea class="inp" id="hc-prompt" rows="5" maxlength="500" placeholder="一句英文名言，附中文翻译">${esc(c.prompt)}</textarea>`]
       ].map(([k, f]) => `<label class="field" data-v="${k}"${c.type === k ? '' : ' inert aria-hidden="true"'}>${f}</label>`).join('')}</div>
       <label class="field"><span>所属课程</span><select class="inp" id="hc-course">${[...COURSES.values()].filter(x => x.id === c.course || !S().hiddenCourses[x.id]).map(x => `<option value="${x.id}" ${x.id === c.course ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select></label>
@@ -237,6 +280,7 @@ function homeCardSheet({ card = null, course = '', after } = {}) {
       read();
       if (c.type === 'text' && !c.body.trim()) return toast('写点内容');
       if (c.type === 'count' && !DATE_RE.test(c.date)) return toast('选一个日期');
+      if (c.type !== 'text') c.body = ''; if (c.type !== 'count') c.date = ''; if (c.type !== 'ai') c.prompt = ''; // 三种输入框都在弹层里，只保存当前类型的
       if (c.type === 'ai' && !c.prompt) return toast('写一下要 AI 写什么');
       const H = homeCfg();
       if (card) { const changed = card.type !== c.type || card.prompt !== c.prompt; Object.assign(card, c); if (changed) delete card.ai; normHomeCard(card); }
@@ -245,7 +289,7 @@ function homeCardSheet({ card = null, course = '', after } = {}) {
       const cur = H.cards.find(x => x.id === (card || c).id); if (cur?.type === 'ai' && !cur.ai) genHomeCard(cur, true);
     }
   };
-  draw();
+  draw(); bindFlipDate(body);
   const s = sheet(card ? '编辑卡片' : '添加卡片', body);
 }
 /* AI 添加：用一句话描述想在首页看到什么，AI 给出卡片（放进哪门课）和推荐内容的调整，确认后加入 */

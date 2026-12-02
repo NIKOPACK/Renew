@@ -1392,3 +1392,21 @@ svg.ic{transform-origin:50% 50%}
 .hc-var{display:grid;align-items:start}
 .hc-var>.field{grid-area:1/1}
 .hc-var>[inert]{visibility:hidden}
+
+/* 倒计时日期：翻牌式的年 / 月 / 日（中间一道分割线、上下两半颜色略有差别，像翻页钟） */
+.fd{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:10px}
+.fd-c{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.fd-t{position:relative;width:100%;height:92px;border-radius:14px;overflow:hidden;perspective:320px;touch-action:none;-webkit-user-select:none;user-select:none;outline:none;
+  background:linear-gradient(to bottom,var(--surface) 0 50%,color-mix(in srgb,var(--surface) 92%,var(--ink)) 50% 100%);box-shadow:0 0 0 .5px var(--border),var(--e1)}
+.fd-t::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:color-mix(in srgb,var(--ink) 14%,transparent);pointer-events:none}
+.fd-t:focus-visible{box-shadow:0 0 0 2px var(--accent-ring)}
+.fd-v{position:absolute;inset:0;display:grid;place-items:center;font-size:36px;font-weight:650;letter-spacing:-.02em;color:var(--ink);pointer-events:none;transform-origin:50% 50%;backface-visibility:hidden}
+.fd-h{position:absolute;left:0;right:0;height:50%;display:flex;justify-content:center;color:var(--ink-3);z-index:1}
+.fd-h.up{top:0;align-items:flex-start;padding-top:5px}
+.fd-h.dn{bottom:0;align-items:flex-end;padding-bottom:5px}
+.fd-h .ic{width:13px;height:13px}
+.fd-h.up .ic{transform:rotate(180deg)}
+.fd-h:active{background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.fd-u{font-size:12px;color:var(--ink-3)}
+.fd-left{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:2px;font-size:13px;color:var(--ink-2)}
+.fd-left b{color:var(--accent);font-weight:600;font-size:14px}

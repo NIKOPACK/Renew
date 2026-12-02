@@ -870,7 +870,8 @@ await run('首页内容：课程分支范围、课程里的卡片、AI 添加与
   check(await page.evaluate(() => $('#hc-course').value === 'learn'), '新卡片默认放进在学的课程');
   await page.fill('#hc-title', '本周目标'); await page.fill('#hc-body', '学完 **第 1 章**'); await page.click('.sheet-wrap:last-child [data-ok]'); await page.waitForTimeout(400);
   await page.click('[data-hadd]'); await page.waitForSelector('#hc-title'); await page.click('[data-ty="count"]');
-  await page.fill('#hc-title', '期末'); await page.fill('#hc-date', '2026-12-20'); await page.click('[data-pos="feed"]'); await page.click('.sheet-wrap:last-child [data-ok]'); await page.waitForTimeout(400);
+  // 日期是翻牌式选择，直接写入它保存的值
+  await page.fill('#hc-title', '期末'); await page.evaluate(() => { $('#hc-date').value = '2026-12-20'; }); await page.click('[data-pos="feed"]'); await page.click('.sheet-wrap:last-child [data-ok]'); await page.waitForTimeout(400);
   await page.keyboard.press('Escape'); await page.waitForTimeout(500);
   let st = await page.evaluate(() => ({ top: $$('#hws .hcard').map(e => e.textContent).join(), src: $('#hws .hcard .src')?.textContent }));
   check(/本周目标/.test(st.top) && /第 1 章/.test(st.top) && /学习的科学/.test(st.src), '课程里的卡片置顶显示在首页，并标出所属课程');
@@ -1377,6 +1378,23 @@ await run('添加卡片：切换类型时弹层高度不变', async () => {
   check(new Set(g).size === 1, `文字 / 倒计时 / AI 每日之间切换，弹层位置和高度不变（${g[0]}）`);
   check(await page.inputValue('#hc-body') === '本周目标', '切换类型后再切回来，已填的内容还在');
   check(await page.evaluate(() => [...document.querySelectorAll('.hc-var [inert] textarea, .hc-var [inert] input')].every(e => { e.focus(); return document.activeElement !== e; })), '隐藏类型的输入框不能获得焦点');
+  // 倒计时日期：翻牌式年 / 月 / 日
+  await page.click('.sheet [data-ty="count"]'); await page.waitForTimeout(400);
+  const dv = () => page.inputValue('#hc-date'), d0 = await dv();
+  check(await page.locator('.fd-t').count() === 3 && /还有 30 天/.test(await page.locator('.fd-left').innerText()), `倒计时日期是翻牌式的年 / 月 / 日，默认 30 天后并写出还有几天（${d0}）`);
+  await page.click('[data-fd="d"] .fd-h.up'); await page.waitForTimeout(200);
+  const d1 = await dv(); check(d1 !== d0 && /还有 (31|1) 天|就是今天/.test(await page.locator('.fd-left').innerText()), `点日的上半块 +1（${d1}）`);
+  await page.click('[data-fd="m"] .fd-h.dn'); await page.waitForTimeout(200);
+  check((await dv()).slice(5, 7) !== d1.slice(5, 7), '点月的下半块 −1');
+  const yb = await page.locator('[data-fd="y"]').boundingBox(), cdp = await ctx.newCDPSession(page), y0 = +(await dv()).slice(0, 4);
+  const td = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: yb.x + yb.width / 2, y }] });
+  await td('touchStart', yb.y + 70); for (let i = 1; i <= 8; i++) { await td('touchMove', yb.y + 70 - i * 7); await page.waitForTimeout(16); } await td('touchEnd'); await page.waitForTimeout(300);
+  check(+(await dv()).slice(0, 4) === y0 + 2 && await page.locator('.sheet').count() === 1, '在年份上往上滑两格：年份 +2，弹层不会被拉下来');
+  await page.evaluate(() => { const i = $('#hc-date'); i.value = '2027-01-31'; }); await page.click('[data-fd="m"] .fd-h.up'); await page.waitForTimeout(200);
+  check(await dv() === '2027-02-28', '1 月 31 日改到 2 月时日自动变成 28 日');
+  await page.fill('#hc-title', '期末考试'); await page.click('.sheet [data-ok]'); await page.waitForTimeout(400);
+  const sv = await page.evaluate(() => homeCfg().cards.find(x => x.title === '期末考试'));
+  check(sv?.type === 'count' && sv.date === '2027-02-28' && !sv.body && !sv.prompt, '保存倒计时：只保存日期，不带其它类型里填过的内容');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
