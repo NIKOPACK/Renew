@@ -901,8 +901,7 @@ await run('首页内容：课程分支范围、课程里的卡片、AI 添加与
   st = await page.evaluate(() => ({ posts: $$('#feed .post[data-pk]').length, cards: $$('.hcard').length, k: $$('.dayband .db-k').length }));
   check(st.posts === 0 && st.cards === 2 && st.k === 1, `可以不推知识和题：首页只有卡片（${JSON.stringify(st)}）`);
   // 4) 只有卡片的课程：目录为空也能创建
-  await page.evaluate(() => newCourseSheet()); await page.waitForSelector('#nc-man'); await page.fill('#nc-t', '日常'); await page.click('#nc-man'); await page.waitForSelector('#o-x');
-  await page.fill('#o-x', ''); await page.click('#o-ok'); await page.waitForSelector('#ccards');
+  await page.evaluate(() => { const c = createCourse({ title: '日常', chapters: [] }); go('course', { id: c.id }); }); await page.waitForSelector('#ccards');
   const cid = await page.evaluate(() => Nav.stack.at(-1).params.id);
   check(await page.evaluate(id => COURSES.get(id)?.chapters.length === 0, cid), '可以新建只放卡片、没有章节的课程');
   await page.click('#ccadd'); await page.waitForSelector('#hc-title');
@@ -1395,6 +1394,34 @@ await run('添加卡片：切换类型时弹层高度不变', async () => {
   await page.fill('#hc-title', '期末考试'); await page.click('.sheet [data-ok]'); await page.waitForTimeout(400);
   const sv = await page.evaluate(() => homeCfg().cards.find(x => x.title === '期末考试'));
   check(sv?.type === 'count' && sv.date === '2027-02-28' && !sv.body && !sv.prompt, '保存倒计时：只保存日期，不带其它类型里填过的内容');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('新建课程：AI 创建或导入', async () => {
+  const { page, ctx, errors } = await newPage();
+  await page.evaluate(() => newCourseSheet()); await page.waitForSelector('.ncs');
+  check((await page.locator('.ncs-o').allInnerTexts()).map(t => t.trim()).join('|') === 'AI 创建|导入', '新建课程只有「AI 创建」和「导入」两项');
+  // AI 创建：打开新对话，输入框里填好开头
+  await page.evaluate(() => { AI.require = () => true; }); await page.click('#nc-ai'); await page.waitForSelector('#ch-in'); await page.waitForTimeout(600);
+  check(await page.inputValue('#ch-in') === '我想新建一门课程：' && await page.evaluate(() => document.activeElement?.id === 'ch-in' && !Chat.get()?.msgs?.length), 'AI 创建：跳到新的 AI 对话，开头已填好，光标在输入框里');
+  // AI 用 create_course 建课程（先请用户确认），再放「打开课程」按钮
+  const r = await page.evaluate(async () => {
+    const msg = { parts: [] }, tools = aiTools(msg, () => {}), t = tools.find(x => x.name === 'create_course');
+    const pr = t.execute({ title: '线性代数', cat: '考研数学', desc: '矩阵与线性方程组', chapters: [{ title: '第1章 行列式', sections: [{ title: '1.1 行列式的定义', points: ['排列', '逆序数'] }, { title: '1.2 行列式的性质', points: ['展开'] }] }, { title: '空章', sections: [] }] }, { signal: new AbortController().signal });
+    await new Promise(res => setTimeout(res, 50));
+    const pm = msg.parts.find(p => p.type === 'perm'); const asked = pm?.st === 'pending' && /2 节/.test(pm.detail); Chat.resolvers.get(pm.id)(true);
+    const out = await pr, c = [...COURSES.values()].find(x => x.title === '线性代数');
+    tools.find(x => x.name === 'add_buttons').execute({ buttons: [{ type: 'open_course', course_id: c.id, label: '打开课程' }, { type: 'generate', section_id: courseSecs(c)[0].id, label: '生成第一节' }] });
+    return { asked, out, cat: c.cat, secs: courseSecs(c).map(x => x.title + ':' + x.points.length).join(','), chs: c.chapters.length, btns: msg.buttons.map(b => b.type).join(',') };
+  });
+  check(r.asked && /已创建课程/.test(r.out) && r.cat === '考研数学' && r.chs === 1 && r.secs === '1.1 行列式的定义:2,1.2 行列式的性质:1', `AI 建课程：先请用户确认，按目录建好章节和知识点（${r.secs}）`);
+  check(r.btns === 'open_course,generate', 'AI 建好后可以放「打开课程」「生成第一节」按钮');
+  // 导入：选文件直接导入（课程文本）
+  await page.evaluate(() => newCourseSheet()); await page.waitForSelector('#nc-f', { state: 'attached' });
+  await page.setInputFiles('#nc-f', { name: 'demo.txt', mimeType: 'text/plain', buffer: Buffer.from('@course demo | 演示课 | #3461f0 | 测试 | 简介\n\n@chapter demo1 | 第1章 演示\n@section 1.1 小节\n\n::kp 演示知识点\n- 要点一\n') });
+  await page.waitForTimeout(1200);
+  check(await page.evaluate(() => [...COURSES.values()].some(c => c.title === '演示课')), '导入：选课程文本文件直接导入成课程');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });

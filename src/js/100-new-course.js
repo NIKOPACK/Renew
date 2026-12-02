@@ -13,52 +13,32 @@ function parseOutline(text) {
   return chapters;
 }
 const PALETTE = ['#8a4fb8', '#c0483f', '#2f7f9e', '#6f8a1e', '#b0681f', '#46609c', '#b0447a', '#2e8b6e'];
+/* 新建课程只有两条路：让 AI 带着建（跳到 AI 对话、开头已经填好，AI 问清楚后规划目录并建好课程），或导入现成的内容
+   （课程包 .json、课程文本 .txt/.md、表格，或教材 PDF / Word / 照片——教材会存成资料，之后可以交给 AI 整理） */
 function newCourseSheet() {
-  const cats = [...new Set(shownCourses().map(c => c.cat))];
-  const body = h(`<div style="display:flex;flex-direction:column;gap:14px">
-    <label class="field"><span>课程名称</span><input class="inp" id="nc-t" placeholder="如：线性代数"></label>
-    <label class="field"><span>分类</span><input class="inp" id="nc-c" list="nc-cats" placeholder="如：考研数学"><datalist id="nc-cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
-    <label class="field"><span>学习目标</span><input class="inp" id="nc-g" placeholder="可选"></label>
-    <div id="nc-mat"></div>
-    <div class="acts"><button class="btn pri" id="nc-ai">${ico('wand')}AI 规划目录</button><button class="btn" id="nc-man">${ico('edit')}手动填写</button></div><div id="nc-out"></div></div>`);
-  const s = sheet('新建课程', body), getMat = materialPicker($('#nc-mat', body));
-  $('.field>span', $('#nc-mat', body)).textContent = '目录 / 教材';
-  const step2 = (o) => {
-    body.innerHTML = `<p class="small" style="margin:0"><code># 章</code>　<code>## 节</code>　<code>- 知识点</code></p>
-      <label class="field"><span>课程名称</span><input class="inp" id="o-t" value="${esc(o.title || '')}"></label>
-      <label class="field"><span>分类</span><input class="inp" id="o-c" value="${esc(o.cat || '我的课程')}"></label>
-      <label class="field"><span>简介</span><input class="inp" id="o-d" value="${esc(o.desc || '')}"></label>
-      <label class="field"><span>目录</span><textarea class="inp" id="o-x" style="min-height:300px;font-family:var(--mono);font-size:13px">${esc(outlineToText(o))}</textarea></label>
-      <button class="btn pri block" id="o-ok">${ico('check')}创建课程</button>`;
-    $('#o-ok', body).onclick = () => {
-      const title = $('#o-t', body).value.trim(), chs = parseOutline($('#o-x', body).value);
-      if (!title) return toast('先填课程名称'); // 目录可以是空的：只放卡片的课程
-      const id = 'u' + Date.now().toString(36);
-      const course = { id, title, cat: $('#o-c', body).value.trim() || '我的课程', desc: $('#o-d', body).value.trim(), color: PALETTE[COURSES.size % PALETTE.length],
-        chapters: chs.map((ch, i) => ({ id: `${id}c${i + 1}`, title: ch.title, sections: ch.sections.map((x, j) => ({ id: `${id}c${i + 1}s${j + 1}`, title: x.title, points: x.points })) })) };
-      Store.put('course/' + id, course); addCourse(course, false); coursePlan(id); saveState(); logEvent('新建课程 ' + title);
-      s.close(); Nav.tab = 'library'; Nav.stack = [{ view: 'library' }, { view: 'course', params: { id } }]; render(true);
-      toast(chs.length ? `已创建「${title}」，${courseSecs(COURSES.get(id)).length} 个小节` : `已创建「${title}」`);
-    };
-  };
-  $('#nc-man', body).onclick = () => step2({ title: $('#nc-t', body).value.trim(), cat: $('#nc-c', body).value.trim(), chapters: [{ title: '第1章 ', sections: [{ title: '1.1 ', points: [] }] }] });
-  $('#nc-ai', body).onclick = async () => {
-    let m; try { m = await getMat(); } catch (e) { return toast(e.message || '资料读取失败'); }
-    const title = $('#nc-t', body).value.trim(), cat = $('#nc-c', body).value.trim(), goal = $('#nc-g', body).value.trim();
-    const prompt = `为手机刷卡学习 App 规划一门课程的目录。按教材原有顺序组织；每节的粒度适合 10~20 分钟学完；每节列出 2~6 个需要掌握的知识点（名词短语）。
-只输出 JSON：{"title":"课程名","cat":"分类","desc":"一句话简介","chapters":[{"title":"第1章 xxx","sections":[{"title":"1.1 xxx","points":["知识点1","知识点2"]}]}]}
-课程名称（用户填写，可能为空）：${title}
-分类（可能为空）：${cat}
-学习目标：${goal || '未说明'}
-${m.images.length ? '目录或教材见附带图片。' : ''}${m.text ? `资料：\n"""\n${m.text.slice(0, 40000)}\n"""` : m.images.length ? '' : '没有提供资料，请按该科目的标准教材体系规划。'}`;
-    if (!AI.ok) return copyText(prompt, '提示词已复制。拿到目录后可以点「手动填写」粘贴进去。');
-    const out = $('#nc-out', body); out.innerHTML = '<div class="prog"><span class="spin"></span>AI 正在规划目录…</div>';
-    try {
-      const r = await AI.fn.json(prompt, { ...(m.images.length ? { images: m.images } : {}), cache: false });
-      if (!Array.isArray(r?.chapters) || !r.chapters.length) throw { code: 'invalid_json' };
-      step2({ title: title || r.title, cat: cat || r.cat, desc: r.desc, chapters: r.chapters.map(ch => ({ title: String(ch.title), sections: (ch.sections || []).map(x => ({ title: String(x.title), points: (x.points || []).map(String) })) })) });
-    } catch (e) { out.innerHTML = `<p class="small" style="color:var(--bad)">${esc(AI.err(e))}</p>`; }
-  };
+  const body = h(`<div class="ncs">
+    <button class="ncs-o pri" id="nc-ai">${tileIco('spark')}<b>AI 创建</b></button>
+    <button class="ncs-o" id="nc-imp">${tileIco('upload')}<b>导入</b></button>
+    <input type="file" hidden multiple id="nc-f" accept=".json,.txt,.md,.markdown,.csv,.tsv,.pdf,.docx,image/*"></div>`);
+  const s = sheet('新建课程', body);
+  $('#nc-ai', body).onclick = () => { s.close(); aiCreateCourse(); };
+  $('#nc-imp', body).onclick = () => $('#nc-f', body).click();
+  $('#nc-f', body).onchange = e => { const fs = [...e.target.files]; if (!fs.length) return; s.close(); importFiles(fs); };
+}
+/* 打开一个新的 AI 对话，输入框里填好开头，光标放在末尾：用户接着说想学什么（也可以附上教材照片或文件） */
+let AIDraft = null;
+function aiCreateCourse() {
+  if (!AI.require()) return;
+  Chat.ctl?.abort(); Chat.cur = null; AIDraft = '我想新建一门课程：';
+  go('ai', {}, { tab: true });
+}
+/* 按目录建课程（AI 助手的 create_course 和测试共用）；目录可以为空：只放卡片的课程 */
+function createCourse(o) {
+  const id = 'u' + Date.now().toString(36);
+  const course = { id, title: String(o.title || '').trim() || '新课程', cat: String(o.cat || '').trim() || '我的课程', desc: String(o.desc || '').trim(), color: PALETTE[COURSES.size % PALETTE.length],
+    chapters: (o.chapters || []).map((ch, i) => ({ id: `${id}c${i + 1}`, title: ch.title, sections: (ch.sections || []).map((x, j) => ({ id: `${id}c${i + 1}s${j + 1}`, title: x.title, points: x.points || [] })) })) };
+  Store.put('course/' + id, course); addCourse(course, false); coursePlan(id); saveState(); logEvent('新建课程 ' + course.title);
+  return COURSES.get(id);
 }
 function editOutlineSheet(c) {
   const body = h(`<div style="display:flex;flex-direction:column;gap:12px"><p class="small" style="margin:0">同名的章节会保留已有内容和进度；新增的小节需要再生成内容。</p><label class="field"><span>课程名称</span><input class="inp" id="eo-t" value="${esc(c.title)}"></label><label class="field"><span>分类</span><input class="inp" id="eo-c" value="${esc(c.cat)}"></label><textarea class="inp" id="eo-x" style="min-height:320px;font-family:var(--mono);font-size:13px">${esc(outlineToText({ chapters: c.chapters.map(ch => ({ title: ch.title, sections: ch.sections })) }))}</textarea><button class="btn pri block" id="eo-ok">保存</button></div>`);

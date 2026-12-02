@@ -28,6 +28,7 @@ App 结构：课程 → 章 → 节；每节有知识点卡和练习题；学过
 - 分析学习情况时，用 get_mastery、get_error_causes、get_attempts、get_asked_questions 读取本机算好的掌握度、作答记录和提问记录（用户常问的地方往往是薄弱处），引用其中的数字，不要自己估计；「数据不足」的不要下结论。
 - 用户发来题目或试卷的照片、说要录错题时，调用 import_questions。
 - 建议用户去学某节、复习、看错题或练薄弱点时，调用 add_buttons 放上对应按钮。
+- 用户想新建课程时，按 create_course 的说明问清楚、规划目录并调用它；不要让用户自己去填表。
 - 用户想定制首页显示什么（每日一句、倒计时、座右铭、只看复习或错题、不推课程、回顾笔记等）时调用 update_home。
 - 讲解知识时，能用图说明的先画图，文字只补充图里没有的，不要长篇描述。
 ${VIZ_SPEC}`;
@@ -106,8 +107,19 @@ function aiTools(msg, redraw) {
         const added = applyHomeProposal(p); added.filter(c => c.type === 'ai').forEach(c => genHomeCard(c, true));
         return '已更新首页：' + lines.join('；');
       } },
-    { name: 'add_buttons', description: '在回复下方放 1~3 个快捷按钮：open_section（打开小节，需 section_id）、start_review（开始复习，可选 course_id）、wrong_book（错题本）、generate（为小节生成内容，需 section_id）、practice（练一组题，需 card_ids）、insight（学情页，可选 course_id）。label 是按钮文字（10 字以内）。', inputSchema: { type: 'object', properties: { buttons: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: ['open_section', 'start_review', 'wrong_book', 'generate', 'practice', 'insight'] }, section_id: { type: 'string' }, course_id: { type: 'string' }, card_ids: { type: 'array', items: { type: 'string' } }, label: { type: 'string' } }, required: ['type'] } } }, required: ['buttons'] },
-      execute: ({ buttons }) => { msg.buttons = [].concat(buttons || []).filter(b => b && ['open_section', 'start_review', 'wrong_book', 'generate', 'practice', 'insight'].includes(b.type) && (!['open_section', 'generate'].includes(b.type) || SECS.has(String(b.section_id))) && (b.type !== 'practice' || [].concat(b.card_ids || []).some(id => ITEMS.has(String(id))))).slice(0, 3).map(b => ({ type: b.type, sid: b.section_id ? String(b.section_id) : undefined, cid: COURSES.has(String(b.course_id)) ? String(b.course_id) : undefined, ids: b.type === 'practice' ? [].concat(b.card_ids).map(String).filter(id => ITEMS.has(id)).slice(0, 30) : undefined, label: String(b.label || '').slice(0, 14) })); redraw(); return '已添加'; } }
+    { name: 'create_course', description: '新建一门课程（先建目录，各小节的内容之后再生成）。用户想学一门新课时：科目或范围不清楚就先用一两个简短的问题问清楚（学什么、学到什么程度、有没有教材），不要一次问很多；用户发了教材、目录的照片或文件，就按它的目录。规划时按教材顺序，章标题写成「第1章 xxx」，节标题写成「1.1 xxx」，每节适合 10~20 分钟学完，列 2~6 个需要掌握的知识点（名词短语）。只想放卡片（座右铭、倒计时等）的课程，chapters 传空数组。会先请用户确认。建好后用 add_buttons 放上「打开课程」（open_course）和「生成第一节」（generate）按钮。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, cat: { type: 'string', description: '分类，如「考研数学」' }, desc: { type: 'string', description: '一句话简介' }, chapters: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, sections: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, points: { type: 'array', items: { type: 'string' } } }, required: ['title'] } } }, required: ['title', 'sections'] } } }, required: ['title', 'chapters'] },
+      execute: async (a, { signal }) => {
+        const title = String(a.title || '').trim().slice(0, 40); if (!title) throw new Error('缺少课程名称');
+        const chs = [].concat(a.chapters || []).filter(ch => ch && String(ch.title || '').trim()).slice(0, 40)
+          .map(ch => ({ title: String(ch.title).trim().slice(0, 60), sections: [].concat(ch.sections || []).filter(x => x && String(x.title || '').trim()).slice(0, 40).map(x => ({ title: String(x.title).trim().slice(0, 60), points: [].concat(x.points || []).map(String).filter(Boolean).slice(0, 8) })) }))
+          .filter(ch => ch.sections.length);
+        const n = chs.reduce((k, ch) => k + ch.sections.length, 0);
+        if (!await perm('新建课程', `「${title}」${chs.length ? `${chs.length} 章 ${n} 节：${chs.slice(0, 4).map(c => c.title).join('、')}${chs.length > 4 ? '……' : ''}` : '：只放卡片，没有章节'}`, signal)) return '用户拒绝了';
+        const c = createCourse({ title, cat: a.cat, desc: a.desc, chapters: chs });
+        return `已创建课程 ${c.id}「${c.title}」。小节：` + (courseSecs(c).map(x => `${x.id} ${x.title}`).join('；') || '无');
+      } },
+    { name: 'add_buttons', description: '在回复下方放 1~3 个快捷按钮：open_course（打开课程，需 course_id）、open_section（打开小节，需 section_id）、start_review（开始复习，可选 course_id）、wrong_book（错题本）、generate（为小节生成内容，需 section_id）、practice（练一组题，需 card_ids）、insight（学情页，可选 course_id）。label 是按钮文字（10 字以内）。', inputSchema: { type: 'object', properties: { buttons: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: ['open_course', 'open_section', 'start_review', 'wrong_book', 'generate', 'practice', 'insight'] }, section_id: { type: 'string' }, course_id: { type: 'string' }, card_ids: { type: 'array', items: { type: 'string' } }, label: { type: 'string' } }, required: ['type'] } } }, required: ['buttons'] },
+      execute: ({ buttons }) => { msg.buttons = [].concat(buttons || []).filter(b => b && ['open_course', 'open_section', 'start_review', 'wrong_book', 'generate', 'practice', 'insight'].includes(b.type) && (!['open_section', 'generate'].includes(b.type) || SECS.has(String(b.section_id))) && (b.type !== 'open_course' || COURSES.has(String(b.course_id))) && (b.type !== 'practice' || [].concat(b.card_ids || []).some(id => ITEMS.has(String(id))))).slice(0, 3).map(b => ({ type: b.type, sid: b.section_id ? String(b.section_id) : undefined, cid: COURSES.has(String(b.course_id)) ? String(b.course_id) : undefined, ids: b.type === 'practice' ? [].concat(b.card_ids).map(String).filter(id => ITEMS.has(id)).slice(0, 30) : undefined, label: String(b.label || '').slice(0, 14) })); redraw(); return '已添加'; } }
   ];
 }
 function fallbackAction(a) {
