@@ -1428,3 +1428,16 @@ svg.ic{transform-origin:50% 50%}
 .rstats>div{display:flex;flex-direction:column;align-items:center;gap:4px}
 .rstats b{font-size:30px;font-weight:650;letter-spacing:-.02em;line-height:1.1}
 .rstats span{font-size:12.5px;color:var(--ink-2)}
+
+/* 复习弹层：总数与「全部复习」、按课程（下面一行是各章的数量，可以只复习某一章）、错题本与收藏 */
+.rvs{display:flex;flex-direction:column;gap:14px;padding-bottom:6px}
+.rvh{display:flex;align-items:center;gap:12px;padding:16px;border-radius:var(--r-lg);background:var(--surface);box-shadow:0 0 0 .5px var(--border),var(--rim),var(--e1)}
+.rvh .grow{display:flex;flex-direction:column;gap:2px;min-width:0}
+.rvh b{font-size:34px;font-weight:650;letter-spacing:-.02em;line-height:1.05}
+.rvh span{font-size:13px;color:var(--ink-2)}
+.rvs .gh{margin:2px 4px -6px}
+.rvc+.rvc{border-top:.5px solid var(--sep)}
+.rvc>.rowi{border:0}
+.rvch{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 12px 60px;margin-top:-4px}
+.rvch .chip{height:28px;padding:0 10px;font-size:12.5px;gap:5px}
+.rvch .chip b{font-weight:600;color:var(--accent)}

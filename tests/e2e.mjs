@@ -1431,11 +1431,22 @@ await run('学习记录只记学习，复习入口在今日页', async () => {
   await page.evaluate(() => { const t = Date.now() - 4 * 864e5; for (const it of SECS.get('learn1s1').items) { const s = schedule(null, 3, t); s.due = Date.now() - 1000; setSt(it, s); } saveSrs('learn'); for (let i = 1; i < 4; i++) S().stats[addDays(dayKey(), -i)] = { n: 3, r: 1, ok: 1, bad: 0, sec: 120, c: {} }; saveState(); go('today', {}, { tab: true }); });
   await page.waitForTimeout(600);
   check(await page.locator('#td-rv .badge').innerText() === '7' && await page.locator('.tabbar .badge').count() === 0, '待复习数量显示在今日页的复习按钮上，「记录」标签不再带数字');
-  await page.click('#td-rv'); await page.waitForTimeout(600);
-  check(await page.evaluate(() => Nav.stack.at(-1).view === 'session' && Nav.stack.at(-1).params.kind === 'review' && document.querySelectorAll('#feed [data-pk]').length > 0), '点今日页的复习按钮直接开始复习');
+  await page.click('#td-rv'); await page.waitForSelector('.rvs');
+  const hub = await page.evaluate(() => ({ total: $('.rvh b').textContent, rows: [...document.querySelectorAll('[data-rvc]')].map(b => b.querySelector('.r').textContent).join(','), wrong: !!$('[data-rvk="wrong"]'), star: !!$('[data-rvk="star"]') }));
+  check(hub.total === '7' && hub.rows === '7' && hub.wrong && hub.star, `点复习先打开复习弹层：总数、按课程、错题本、收藏（${JSON.stringify(hub)}）`);
+  // 再让第 2 章也有到期的，按章复习只出这一章
+  await page.evaluate(() => { document.querySelectorAll('.sheet-wrap [data-close]').forEach(b => b.click()); const t = Date.now() - 4 * 864e5; for (const it of SECS.get('learn2s1').items) { const s = schedule(null, 3, t); s.due = Date.now() - 1000; setSt(it, s); } saveSrs('learn'); });
+  await page.waitForTimeout(400); await page.click('#td-rv'); await page.waitForSelector('[data-rvch]');
+  const chips = await page.evaluate(() => [...document.querySelectorAll('.sheet-wrap:last-child [data-rvch]')].map(b => b.textContent.replace(/\s+/g, '')).join(','));
+  check(chips === '第1章7,第2章5', `课程下面列出各章的待复习数（${chips}）`);
+  await page.click('[data-rvch="learn2"]'); await page.waitForTimeout(700);
+  check(await page.evaluate(() => Feed.params.kind === 'review' && Feed.queue.length === 5 && Feed.queue.every(it => SECS.get(it.sec).chap === 'learn2')), '点某一章只复习这一章');
+  await page.evaluate(() => go('today', {}, { tab: true })); await page.waitForTimeout(500); await page.click('#td-rv'); await page.waitForSelector('[data-rvall]');
+  await page.click('[data-rvall]'); await page.waitForTimeout(700);
+  check(await page.evaluate(() => Nav.stack.at(-1).view === 'session' && Feed.params.kind === 'review' && !Feed.params.course && Feed.queue.length === 12), '「全部复习」复习所有课程');
   await page.evaluate(() => go('review', {}, { tab: true })); await page.waitForTimeout(1300);
   const r = await page.evaluate(() => ({ stats: [...document.querySelectorAll('.rstats b')].map(b => b.textContent).join('/'), hero: !!document.querySelector('.dueh,#rv-go,[data-rc]'), heads: [...document.querySelectorAll('#view .gh b')].map(b => b.textContent) }));
-  check(!r.hero && r.stats === '7/0/3', `学习记录开头是学习统计（已学 / 牢固 / 学习天数：${r.stats}），没有复习大卡片和按课程的待复习列表`);
+  check(!r.hero && r.stats === '12/0/3', `学习记录开头是学习统计（已学 / 牢固 / 学习天数：${r.stats}），没有复习大卡片和按课程的待复习列表`);
   check(r.heads[0] === '学习历史' && r.heads.at(-1) === '未来 7 天复习', '「未来 7 天复习」放在最后');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();

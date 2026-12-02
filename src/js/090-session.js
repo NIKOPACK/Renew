@@ -7,7 +7,7 @@ function buildQueue(pr) {
     const list = pr.step === 'learn' ? learnItems(sec) : pr.step === 'practice' ? practiceItems(sec) : [];
     const fresh = list.filter(it => !getSt(it)); return fresh.length ? fresh : list;
   }
-  const f = it => !pr.course || it.course === pr.course;
+  const f = it => (!pr.course || it.course === pr.course) && (!pr.chap || SECS.get(it.sec)?.chap === pr.chap);
   if (pr.kind === 'review') return dueItems().filter(f).slice(0, pr.course ? 1e9 : reviewLeft());
   if (pr.kind === 'wrong') return wrongItems().filter(f);
   if (pr.kind === 'star') return starItems().filter(f);
