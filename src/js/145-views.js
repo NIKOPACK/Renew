@@ -11,7 +11,7 @@ const TOPIC_ICONS = [
   [/音乐|music|乐理/i, 'music'], [/美术|设计|绘画|艺术|design|art/i, 'palette'], [/语文|文学|古诗|写作|阅读|作文/i, 'nib'],
   [/考研|考试|备考|exam/i, 'student']
 ];
-const courseIcon = c => c.icon && IC[c.icon] ? c.icon : (TOPIC_ICONS.find(([re]) => re.test(`${c.title} ${c.cat || ''}`)) || [, 'bookopen'])[1];
+const courseIcon = c => c.icon && IC[c.icon] ? c.icon : (TOPIC_ICONS.find(([re]) => re.test(`${c.title} ${c.cat || ''}`)) || ['', 'bookopen'])[1];
 const courseMark = (c, cls = 'tico') => `<span class="${cls}" style="--c:${c.color}">${tileIco(courseIcon(c))}</span>`;
 const coverHTML = (c, extra = '') => `<div class="cover" style="--c:${c.color}"><span class="cat">${esc(c.cat)}</span><b>${esc(c.title)}</b><span class="art">${tileIco(courseIcon(c))}</span>${extra}</div>`;
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;

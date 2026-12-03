@@ -42,7 +42,7 @@ function viewAI() {
     const focusDraft = (n = 0) => { const t = $('#ch-in'); if (!t) return; if ($('#view.nav-anim') && n < 40) return setTimeout(() => focusDraft(n + 1), 50); t.focus(); t.setSelectionRange(t.value.length, t.value.length); };
     setTimeout(focusDraft, 60);
   }
-  const inp = cmp.ta, sync = cmp.sync;
+  const sync = cmp.sync;
   $('#ch-back').onclick = () => go(Nav.prevTab && Nav.prevTab !== 'ai' ? Nav.prevTab : 'today', {}, { tab: true });
   $('#ch-setup')?.addEventListener('click', () => openAiSettings(true));
   $('#ch-new').onclick = () => { Chat.ctl?.abort(); Chat.cur = null; refresh(); setTimeout(() => $('#ch-in')?.focus(), 50); };

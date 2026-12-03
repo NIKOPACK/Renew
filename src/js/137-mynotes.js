@@ -20,15 +20,6 @@ const noteSnippet = n => plain(String(n.body || '').replace(new RegExp(IMG_MARK.
 /* 列表里显示的文字行：去掉图片和代码块，每行转成纯文本 */
 const noteLines = n => String(n.body || '').replace(/```[\s\S]*?```/g, '').replace(new RegExp(IMG_MARK.source, 'gm'), '').split('\n').map(l => plain(l)).filter(Boolean);
 const noteFirstImg = n => { const m = String(n.body || '').match(IMG_MARK); return m && n.imgs?.[m[2]] ? m[2] : Object.keys(n.imgs || {})[0]; };
-/* 正文 → HTML：按图片标记切开，图片位置放占位，之后异步填充 */
-function noteHTML(n) {
-  const parts = String(n.body || '').split(new RegExp(IMG_MARK.source, 'm' + 'g')); let out = '';
-  for (let i = 0; i < parts.length; i += 3) {
-    if (parts[i].trim()) out += md(parts[i]);
-    if (i + 2 < parts.length && n.imgs?.[parts[i + 2]]) { const alt = parts[i + 1]; out += `<figure class="nfig"><img data-nimg="${esc(parts[i + 2])}" alt="${esc(alt || '配图')}">${alt && alt !== '配图' ? `<figcaption>${esc(alt)}</figcaption>` : ''}</figure>`; }
-  }
-  return out || '<p class="small">还没有内容</p>';
-}
 const IMG_URLS = new Map();
 async function noteImgSrc(ref) {
   if (!ref) return ''; if (ref.u) return ref.u;

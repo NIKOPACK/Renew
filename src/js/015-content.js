@@ -36,5 +36,4 @@ const secQs = sec => secItems(sec).filter(isQ);
 const courseSecs = c => c.chapters.flatMap(ch => ch.sections);
 const shownCourses = () => [...COURSES.values()].filter(c => !S().hiddenCourses[c.id]);
 const activeCourses = () => shownCourses().filter(c => coursePlan(c.id).on);
-const secLabel = sec => sec.title;
 const chapShort = ch => (ch.title.match(/^第\s*\d+\s*章/) || [ch.title])[0];

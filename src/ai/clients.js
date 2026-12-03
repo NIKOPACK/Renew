@@ -59,7 +59,7 @@ const JSON_HINT = '\n\n只输出一个 JSON，不要任何解释文字，不要�
 async function anthropicClient(cfg) {
   if (!window.Anthropic) await loadScript(VENDOR.anthropic);
   // 用户自己的 Key 只保存在本机并直接发往 Anthropic，所以允许在客户端使用
-  return new Anthropic({ apiKey: cfg.key, dangerouslyAllowBrowser: true, ...(cfg.base ? { baseURL: cfg.base } : {}), maxRetries: 2 });
+  return new window.Anthropic({ apiKey: cfg.key, dangerouslyAllowBrowser: true, ...(cfg.base ? { baseURL: cfg.base } : {}), maxRetries: 2 });
 }
 function anthropicErr(e, text) {
   const A = window.Anthropic;

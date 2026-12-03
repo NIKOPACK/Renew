@@ -4,6 +4,7 @@
    两者的 AI 都使用用户自己填写的 API Key 直连模型服务（见 ai/clients.js）。
    插件通过 Capacitor 注入的 window.Capacitor.Plugins 访问，不需要打包器。 */
 const APP_VERSION = '__VERSION__';
+const isDarkUI = () => { const s = document.documentElement.dataset.skin; return s ? s === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
 const VENDOR = { pdf: 'vendor/pdf.min.js', pdfWorker: 'vendor/pdf.worker.min.js', mammoth: 'vendor/mammoth.browser.min.js', anthropic: 'vendor/anthropic-sdk.js' };
 
 /* ---- 原生文件系统：学习数据每个文档一个 JSON 文件，先写临时文件再改名，避免写一半损坏 ---- */

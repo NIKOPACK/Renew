@@ -10,12 +10,14 @@
 
 1. Fork 本仓库，从 `main` 新建分支
 2. `npm install`，然后 `npm run build && npm run serve` 在浏览器里调试
-3. 修改后运行 `npm test`，确保全部通过；新功能请尽量补充测试（`tests/e2e.mjs`）
+3. 修改后运行 `npm test`（先做代码检查，再跑端到端测试），确保全部通过；新功能请尽量补充测试（`tests/e2e.mjs`）
 4. 提交 Pull Request，说明改了什么、为什么改；界面改动请附截图
 
 ## 代码约定
 
-- 源码是不经编译的原生 JavaScript，`src/js/` 下的文件按文件名顺序拼接成一个脚本，新模块按编号插入合适的位置
+- 源码是不经编译的原生 JavaScript，`src/js/` 下的文件按文件名顺序拼接成一个脚本（顺序见 `scripts/sources.mjs`），新模块按编号插入合适的位置
+- 所有文件共享同一个全局作用域：顶层的函数 / 变量名不能和其他文件重名，重名时构建直接失败
+- `npm run lint` 检查拼接后的脚本：未定义的名字、没用到的变量和函数、重复的键等。用不到的代码直接删掉，不要留着
 - 核心代码不要直接调用 `window.Capacitor`、`window.claude` 或其他平台接口，统一通过 `Platform`（见 `src/platform/common.js` 开头的接口说明）
 - 界面文字使用简体中文，简洁直接；能用图标、数字、进度、颜色表达的不写说明文字（见 [界面原则](docs/architecture.md#界面原则能用图表达的不写字)）
 - 课程内容和 AI 提示同样「图优先」：结构、过程、状态变化用内置作图画出来（见 [作图](docs/content-format.md#作图)）

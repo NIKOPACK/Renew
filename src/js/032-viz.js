@@ -120,7 +120,7 @@ const Viz = (() => {
       if (k !== 'f' && k !== 'p' && k !== 's' && k !== 'x' && k !== 'y') { later.push([k, rest]); continue; }
       if (k === 'x' || k === 'y') { const r = rest.match(/^(\S+?)\s*\.\.\s*(\S+)\s*(.*)$/); if (!r) throw new Error('范围写法：x 0..10 标签'); const v = [num(r[1]), num(r[2])]; if (k === 'x') { P.xr = v; P.xl = r[3]; } else { P.yr = v; P.yl = r[3]; } }
       else if (k === 'f') {
-        const q = rest.includes('|') ? rest.split('|') : (rest.match(/^(.+?)\s+([^\x00-\x7f].*)$/) || [, rest, '']).slice(1);
+        const q = rest.includes('|') ? rest.split('|') : (rest.match(/^(.+?)\s+([^\x00-\x7f].*)$/) || ['', rest, '']).slice(1);
         let ex = q[0], dom = null; const dm = ex.match(/@\s*(\S+?)\s*\.\.\s*(\S+)\s*$/); if (dm) { dom = [num(dm[1]), num(dm[2])]; ex = ex.slice(0, dm.index); }
         const name = (q[1] || '').trim(), prev = P.series[P.series.length - 1], fn = C(ex, curves.length);
         const at = (u, s) => dom && (u < dom[0] - 1e-9 || u > dom[1] + 1e-9) ? NaN : fn(u, s);
@@ -447,7 +447,7 @@ const Viz = (() => {
     let slot = 0; const place = n => { if (!n.kids.length) { n.x = slot++ * (NW + GX); return; } n.kids.forEach(place); n.x = (n.kids[0].x + n.kids[n.kids.length - 1].x) / 2; };
     roots.forEach(r => { place(r); slot += .5; });
     // 二叉树只有一个孩子时，按 - 占位区分左右：已由占位节点占位实现
-    const id = 'vz' + (++uid); let ge = '', gn = '';
+    let ge = '', gn = '';
     all.forEach(n => { n.cx = n.x + NW / 2 + 10; n.cy = n.depth * (NH + GY) + NH / 2 + 10; });
     all.forEach(n => n.kids.forEach(k => { if (k.empty) return; const dx = k.cx - n.cx, dy = k.cy - n.cy, d = Math.hypot(dx, dy), s = circle ? NW / 2 : NH / 2 + 2;
       ge += `<line x1="${r1(n.cx + dx / d * s)}" y1="${r1(n.cy + dy / d * s)}" x2="${r1(k.cx - dx / d * s)}" y2="${r1(k.cy - dy / d * s)}" class="vz-edge"/>`;
