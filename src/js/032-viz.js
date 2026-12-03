@@ -242,6 +242,7 @@ const Viz = (() => {
     if (leg) { // 图例放到曲线和标注最少的角落
       const bh = ly - T + 2, lp = curvePts.concat(refPts, pts.map(p => [Xp(p.X), Yp(p.Y)]));
       const spots = [T - 6, T + ph * .3, T + ph * .55, T + ph - bh - 12].flatMap(y => [[W - R - lw - 6, y], [L + 8, y]]);
+      /** @type {(p: number[]) => number} */
       const cnt = ([x, y]) => lp.filter(([px, py]) => px >= x - 4 && px <= x + lw + 10 && py >= y - 4 && py <= y + bh + 4).length;
       const [bx, by] = spots.reduce((b, sp) => cnt(sp) < cnt(b) ? sp : b), dx = bx - (W - R - lw - 6), dy = by - (T - 6);
       leg = `<g transform="translate(${r1(dx)} ${r1(dy)})"><rect x="${r1(W - R - lw - 6)}" y="${T - 6}" width="${r1(lw + 6)}" height="${bh}" rx="6" class="vz-leg"/>${leg}</g>`;
@@ -266,6 +267,7 @@ const Viz = (() => {
     const cyw = Math.cos(view.yaw), syw = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
     const rot = (X, Y, Z) => { const x1r = X * cyw + Z * syw, z1 = -X * syw + Z * cyw; return [x1r, Y * cp - z1 * sp, Y * sp + z1 * cp]; };
     const sc = Math.min(Wc / (Lw * 1.3), Hc / (Lw * .95)) * (view.zoom || 1), D = 4.5;
+    /** @type {(p: number[]) => number[]} */
     const prj = ([X, Y, Z]) => { const f = D / (D - Z); return [Wc / 2 + X * f * sc, Hc / 2 - Y * f * sc, Z]; };
     const W3 = (x, r, th) => rot((x - mid) * sx, r * sR * Math.cos(th), r * sR * Math.sin(th));
     // 曲面：四边形按深度从远到近画（画家算法），按法线明暗着色

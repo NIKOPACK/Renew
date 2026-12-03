@@ -1,40 +1,45 @@
-// 类型检查（试行，尚未加入 npm test）：对拼接后的 App 脚本跑 tsc --checkJs，报错位置换算回源文件
-// 用法：node scripts/typecheck.mjs          按文件汇总错误数
-//       node scripts/typecheck.mjs --all    逐条列出
+// 类型检查：对拼接后的脚本跑 tsc --checkJs（App 和 claude.ai 两个目标各一次），报错位置换算回源文件
+// 类型定义在 src/types/：data.d.ts 是存下来的数据结构，globals.d.ts 是平台接口和外部库
+// 用法：node scripts/typecheck.mjs          有错误时逐条列出，退出码为 1
+//       node scripts/typecheck.mjs --sum    只按文件汇总错误数
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ROOT, segments, join, locator } from './sources.mjs';
 
-const OUT = path.join(ROOT, 'build/typecheck');
-fs.mkdirSync(OUT, { recursive: true });
-const segs = segments('app');
-fs.writeFileSync(path.join(OUT, 'app.js'), join(segs));
-// 页面另外加载的库，以及运行环境注入到 window 上的对象
-fs.writeFileSync(path.join(OUT, 'externals.d.ts'), `declare const katex: any;
-declare const pdfjsLib: any;
-declare const mammoth: any;
-declare const Capacitor: any;
-interface Window { claude?: any; Anthropic?: any; pdfjsLib?: any; mammoth?: any; Capacitor?: any; }
-`);
-fs.writeFileSync(path.join(OUT, 'tsconfig.json'), JSON.stringify({
-  compilerOptions: { allowJs: true, checkJs: true, noEmit: true, strict: false, skipLibCheck: true, target: 'ES2022', lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [] },
-  files: ['app.js', 'externals.d.ts'],
-}, null, 2));
+const TYPES = fs.readdirSync(path.join(ROOT, 'src/types')).filter(f => f.endsWith('.d.ts')).map(f => path.join(ROOT, 'src/types', f));
+const TSC = path.join(ROOT, 'node_modules/.bin/tsc');
 
-let out = '';
-try { execFileSync(path.join(ROOT, 'node_modules/.bin/tsc'), ['-p', OUT, '--pretty', 'false'], { encoding: 'utf8', stdio: 'pipe' }); }
-catch (e) { out = (e.stdout || '') + (e.stderr || ''); }
-
-const at = locator(segs), rows = [];
-for (const l of out.split('\n')) {
-  const m = l.match(/^.*app\.js\((\d+),(\d+)\): error (TS\d+): (.*)$/);
-  if (m) rows.push({ ...at(+m[1]), col: +m[2], code: m[3], msg: m[4] });
-  else if (/error TS/.test(l)) rows.push({ file: '(其他)', line: 0, col: 0, code: '', msg: l });
+function check(target) {
+  const OUT = path.join(ROOT, 'build/typecheck', target), segs = segments(target);
+  fs.mkdirSync(OUT, { recursive: true });
+  fs.writeFileSync(path.join(OUT, 'script.js'), join(segs));
+  fs.writeFileSync(path.join(OUT, 'tsconfig.json'), JSON.stringify({
+    // 不开 strict：先管住数据结构和明显的类型错误，不要求处处标注
+    compilerOptions: { allowJs: true, checkJs: true, noEmit: true, strict: false, skipLibCheck: true, target: 'ES2022', lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [] },
+    files: ['script.js', ...TYPES.map(f => path.relative(OUT, f))],
+  }, null, 2));
+  let out = '';
+  try { execFileSync(TSC, ['-p', OUT, '--pretty', 'false'], { encoding: 'utf8', stdio: 'pipe' }); }
+  catch (e) { out = (e.stdout || '') + (e.stderr || ''); if (!out.trim()) throw e; }
+  const at = locator(segs), rows = [];
+  for (const l of out.split('\n')) {
+    const m = l.match(/script\.js\((\d+),(\d+)\): error (TS\d+): (.*)$/);
+    if (m) rows.push({ target, ...at(+m[1]), col: +m[2], code: m[3], msg: m[4] });
+    else if (/error TS/.test(l)) rows.push({ target, file: l.replace(/\(.*$/, ''), line: 0, col: 0, code: '', msg: l });
+  }
+  return rows;
 }
-if (process.argv.includes('--all')) for (const r of rows) console.log(`${r.file}:${r.line}:${r.col}  ${r.code} ${r.msg}`);
-const byFile = new Map(), byCode = new Map();
-for (const r of rows) { byFile.set(r.file, (byFile.get(r.file) || 0) + 1); byCode.set(r.code, (byCode.get(r.code) || 0) + 1); }
-console.log([...byFile].sort((a, b) => b[1] - a[1]).map(([f, n]) => `${String(n).padStart(5)}  ${f}`).join('\n'));
-console.log('\n按错误类型：' + [...byCode].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([c, n]) => `${c}×${n}`).join('  '));
-console.log(`\n类型检查：${rows.length} 个错误`);
+
+const all = [...check('app'), ...check('artifact')];
+// 两个目标共用的文件会报两次，合并成一条
+const seen = new Map();
+for (const r of all) { const k = `${r.file}:${r.line}:${r.col}:${r.code}:${r.msg}`; if (seen.has(k)) seen.get(k).targets.add(r.target); else seen.set(k, { ...r, targets: new Set([r.target]) }); }
+const rows = [...seen.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+if (process.argv.includes('--sum')) {
+  const byFile = new Map();
+  for (const r of rows) byFile.set(r.file, (byFile.get(r.file) || 0) + 1);
+  console.log([...byFile].sort((a, b) => b[1] - a[1]).map(([f, n]) => `${String(n).padStart(5)}  ${f}`).join('\n'));
+} else for (const r of rows) console.error(`${r.file}:${r.line}:${r.col}  ${r.code} ${r.msg}${r.targets.size < 2 ? `（仅 ${[...r.targets][0]}）` : ''}`);
+if (rows.length) { console.error(`\n类型检查：${rows.length} 个错误`); process.exit(1); }
+console.log('类型检查通过');

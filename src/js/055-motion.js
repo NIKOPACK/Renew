@@ -124,7 +124,7 @@ function navType(fx, prevImm, newImm) {
     if (e.cancelable) e.preventDefault();
   };
   const end = () => {
-    removeEventListener('touchmove', move, { passive: false });
+    removeEventListener('touchmove', move);
     if (st !== 'drag') { st = null; return; } st = null;
     const v = $('#view'), vel = dx / Math.max(1, Date.now() - t0);
     if (dx > innerWidth * .32 || (vel > .45 && dx > 40)) { v.style.transform = ''; v.classList.remove('swiping'); Motion.dragX = dx; Motion.haptic(); backBtn()?.click(); Motion.dragX = 0; }

@@ -6,8 +6,8 @@ const FONTS = {
 };
 function applyPrefs() {
   const p = P(), r = document.documentElement, st = r.style;
-  st.setProperty('--fs', p.fs + 'px'); st.setProperty('--lh', p.lh); st.setProperty('--math', p.math); st.setProperty('--code', p.code);
-  st.setProperty('--tbl', p.tbl); st.setProperty('--pgap', p.pgap + 'em'); st.setProperty('--pad', p.pad + 'px');
+  st.setProperty('--fs', p.fs + 'px'); st.setProperty('--lh', String(p.lh)); st.setProperty('--math', String(p.math)); st.setProperty('--code', String(p.code));
+  st.setProperty('--tbl', String(p.tbl)); st.setProperty('--pgap', p.pgap + 'em'); st.setProperty('--pad', p.pad + 'px');
   const f = FONTS[p.font] || FONTS.system; st.setProperty('--font-body', f.css);
   if (f.href && !document.querySelector(`link[href="${f.href}"]`)) document.head.append(h(`<link rel="stylesheet" href="${f.href}">`));
   if (p.theme === 'auto') delete r.dataset.skin; else r.dataset.skin = p.theme;

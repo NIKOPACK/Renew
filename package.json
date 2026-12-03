@@ -17,7 +17,8 @@
     "serve": "python3 -m http.server 8780 -d www",
     "lint": "node scripts/lint.mjs",
     "typecheck": "node scripts/typecheck.mjs",
-    "test": "node scripts/lint.mjs && node scripts/build.mjs app && node tests/e2e.mjs",
+    "check": "node scripts/lint.mjs && node scripts/typecheck.mjs",
+    "test": "node scripts/lint.mjs && node scripts/typecheck.mjs && node scripts/build.mjs app && node tests/e2e.mjs",
     "sync": "node scripts/build.mjs app && cap sync",
     "android": "npm run sync && cap open android",
     "ios": "npm run sync && cap open ios"

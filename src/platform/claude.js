@@ -7,6 +7,7 @@ const VENDOR = {
 };
 const capUse = (name, ms = 11000) => (window.claude && typeof window.claude.use === 'function')
   ? Promise.race([window.claude.use(name), sleep(ms).then(() => null)]).catch(() => null) : Promise.resolve(null);
+/** @type {PlatformAPI} */
 const Platform = {
   id: 'claude', aiConfigurable: true, notify: null, byoClaude: false, builtinAI: 'claude.ai 内置 Claude',
   aiNeed: '在 claude.ai 中打开本页，或在「设置 → AI 服务」里填写自己的 API Key', aiNeedShort: '需要设置 AI 服务',

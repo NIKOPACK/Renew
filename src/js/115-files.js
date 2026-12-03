@@ -2,6 +2,7 @@
 const Files = {
   assets: null, mem: new Map(),
   async init() { try { this.assets = await Platform.cloudFiles(); } catch { this.assets = null; } },
+  /** @param {Blob} blob @param {string} [type] @returns {Promise<FileRef>} */
   async put(blob, type) {
     await this.ready;
     if (this.assets) {
@@ -11,12 +12,14 @@ const Files = {
     const k = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     try { await Platform.blobs.put(k, blob); return { l: k, size: blob.size }; } catch { this.mem.set(k, blob); return { m: k, size: blob.size }; }
   },
+  /** @param {FileRef | null | undefined} ref @returns {Promise<Blob | null>} */
   async get(ref) {
     if (!ref) return null;
     if (ref.a) return Platform.cloudBlob(ref.a);
     if (ref.l) return (await Platform.blobs.get(ref.l)) || null;
     return this.mem.get(ref.m) || null;
   },
+  /** @param {FileRef | null | undefined} ref */
   async del(ref) { try { if (ref?.a) await this.assets?.delete(ref.a); else if (ref?.l) await Platform.blobs.del(ref.l); } catch {} },
   where: ref => ref?.a ? '云端' : ref?.l ? '本机' : ref?.m ? '本次打开' : '—',
   async save(name, data, type = 'text/plain') {

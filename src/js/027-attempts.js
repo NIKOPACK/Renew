@@ -68,6 +68,7 @@ function setCause(rec, cause, by = 'me', why) {
 /* 一道题最近一次答错的记录 */
 const lastWrong = id => { const l = attOf(id); for (let i = l.length - 1; i >= 0; i--) if (l[i].ok === false) return l[i]; return null; };
 /* 补录纸上作答（录题时用）：有卡片的按卡片记，只有数量的按小节记 */
+/** @param {{ it: any, ok: boolean, ans?: any, t?: number, cause?: string }} o */
 function attPaper({ it, ok, ans, t = Date.now(), cause }) {
   const rec = { id: it.id, c: it.course, s: it.sec, t, m: 'paper', g: ok ? 3 : 1, ok: !!ok, first: true };
   if (ans !== undefined && ans !== null && ans !== '') rec.ans = ans;

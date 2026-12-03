@@ -45,6 +45,7 @@ const NativeFS = {
   }
 };
 
+/** @type {PlatformAPI} */
 const Platform = {
   id: NATIVE ? 'app' : 'web', native: NATIVE, aiConfigurable: true,
   /* 首次启动请用户同意用户协议和隐私政策（应用商店要求）；不同意时 Android 退出 App，iOS 不允许主动退出 */

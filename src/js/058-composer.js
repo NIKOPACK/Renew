@@ -20,7 +20,7 @@ async function thumbOf(src, max = 200) {
 async function videoFrames(file, n = 6, max = 768) {
   const url = URL.createObjectURL(file), v = document.createElement('video');
   v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
-  const wait = (ev, ms = 8000) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('读取视频超时')), ms); v.addEventListener(ev, () => { clearTimeout(t); res(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(t); rej(new Error('无法读取这个视频')); }, { once: true }); });
+  const wait = (ev, ms = 8000) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('读取视频超时')), ms); v.addEventListener(ev, () => { clearTimeout(t); res(undefined); }, { once: true }); v.addEventListener('error', () => { clearTimeout(t); rej(new Error('无法读取这个视频')); }, { once: true }); });
   try {
     await wait('loadedmetadata');
     let dur = v.duration; if (!isFinite(dur) || dur <= 0) { v.currentTime = 1e7; await wait('seeked').catch(() => {}); dur = v.duration || 1; }
@@ -56,9 +56,9 @@ async function fetchLink(url) {
   if (html == null) return null;
   if (!/<html|<body|<p[ >]/i.test(html)) return { title: '', text: html.slice(0, 12000) };
   const doc = new DOMParser().parseFromString(html.replace(/<\/(p|div|h[1-6]|li|tr|section|article|pre|blockquote)>|<br\s*\/?>/gi, '$&\n'), 'text/html');
-  const title = (doc.querySelector('meta[property="og:title"]')?.content || doc.title || '').trim();
+  const title = (doc.querySelector('meta[property="og:title"]')?.getAttribute('content') || doc.title || '').trim();
   doc.querySelectorAll('script,style,noscript,nav,footer,header,aside,form,svg,iframe').forEach(e => e.remove());
-  const root = doc.querySelector('article') || doc.querySelector('main') || doc.body, desc = doc.querySelector('meta[name="description"],meta[property="og:description"]')?.content || '';
+  const root = doc.querySelector('article') || doc.querySelector('main') || doc.body, desc = doc.querySelector('meta[name="description"],meta[property="og:description"]')?.getAttribute('content') || '';
   const text = (desc ? desc + '\n\n' : '') + (root?.textContent || '').replace(/[ \t ]+/g, ' ').replace(/\n\s*\n\s*/g, '\n\n').trim();
   return { title: title.slice(0, 80), text: text.slice(0, 12000) };
 }

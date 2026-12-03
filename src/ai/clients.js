@@ -74,6 +74,7 @@ function anthropicErr(e, text) {
 }
 async function anthropicRun(cfg, input, opts = {}) {
   const client = await anthropicClient(cfg), signal = opts.signal;
+  /** @type {{ role: string, content: any[] }[]} */
   const msgs = normInput(input).map(m => ({ role: m.role, content: [{ type: 'text', text: m.content }] }));
   if (opts.images?.length) { const last = msgs.filter(m => m.role === 'user').pop(); const imgs = await Promise.all(opts.images.map(imgPart)); last.content.unshift(...imgs.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } }))); }
   const tools = opts.tools || [], defs = tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema, eager_input_streaming: true }));
@@ -169,6 +170,7 @@ async function oaTurn(cfg, body, signal, onDelta) {
 async function openaiRun(cfg, input, opts = {}) {
   if (!cfg.model) throw AIErr('no_model');
   const signal = opts.signal, tools = opts.tools || [];
+  /** @type {any[]} 之后会追加带 tool_calls / tool_call_id 的消息 */
   const msgs = normInput(input).map(m => ({ role: m.role, content: m.content }));
   if (opts.images?.length) {
     const last = msgs.filter(m => m.role === 'user').pop(), imgs = await Promise.all(opts.images.map(imgPart));

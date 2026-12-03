@@ -147,7 +147,9 @@ async function aiSend(text, att = [], opt = {}) {
   if (!c) { c = { id: newId('c'), title: (text || att[0]?.title || att[0]?.name || '附件').slice(0, 18), t: Date.now(), msgs: [], ctx: chatCtx() }; Chat.list.unshift(c); Chat.cur = c.id; }
   c.t = Date.now();
   const history = c.msgs.filter(m => m.text || m.att).slice(-12).map(m => ({ role: m.role, content: m.role === 'user' ? (m.text || '请看附件') + (m.ctx || '') : m.text + ((m.parts || []).filter(p => p.type === 'perm').map(p => `\n[${p.label}：${p.st === 'allowed' ? '已执行' : '用户拒绝'}]`).join('')) }));
-  const pay = attPayload(att), um = { role: 'user', text, ...(att.length ? { att: attMeta(att), ctx: pay.text.slice(0, 4000) } : {}) };
+  const pay = attPayload(att);
+  /** @type {{ role: string, text: string, att?: any, ctx?: string, t?: number, ask?: any }} */
+  const um = { role: 'user', text, ...(att.length ? { att: attMeta(att), ctx: pay.text.slice(0, 4000) } : {}) };
   Object.defineProperty(um, '_att', { value: att, enumerable: false }); // 原图只留在内存里，重新生成时再用
   c.msgs.push(um); um.t = Date.now();
   if (opt.ask) um.ask = opt.ask; // 重新生成：沿用原来的提问记录，不重复计数

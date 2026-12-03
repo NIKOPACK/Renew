@@ -6,6 +6,7 @@ const clampD = d => Math.min(10, Math.max(1, d));
 const retr = (t, s) => Math.pow(1 + FF * t / s, DEC);
 const ivlDays = (s, r) => s / FF * (Math.pow(r, 1 / DEC) - 1);
 /* w：FSRS 参数，默认用按你的记录个性化过的参数（见 029-models.js），没有就用默认参数 */
+/** @param {CardState | null} prev @param {number} g 评分 1–4 @returns {CardState} */
 function schedule(prev, g, now = Date.now(), w = Wp()) {
   const ret = plan().retention || .9, n = prev ? { ...prev } : { reps: 0, lapses: 0 };
   delete n.ext; if (g === 1) { delete n.cl; delete n.won; } // 已移出 / 已攻克的错题，再答错才回到错题本
@@ -22,7 +23,10 @@ function schedule(prev, g, now = Date.now(), w = Wp()) {
   else { const d = Math.max(1, Math.round(ivlDays(n.s, ret))); n.ivl = d; n.due = dayStart(now) + d * DAY; }
   return n;
 }
+/** @type {(cid: string) => SrsDoc} */
 const srsDoc = cid => Store.docs['srs/' + cid] ||= { c: {} };
+/** @type {(it: any) => CardState | null} */
 const getSt = it => srsDoc(it.course).c[it.id] || null;
+/** @param {any} it @param {CardState | null} st */
 function setSt(it, st) { const d = srsDoc(it.course); if (st) d.c[it.id] = st; else delete d.c[it.id]; }
 const saveSrs = cid => Store.put('srs/' + cid, srsDoc(cid));
