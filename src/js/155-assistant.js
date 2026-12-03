@@ -15,7 +15,7 @@ function overviewText() {
   const t = todayStats(), L = [`今天 ${dayKey()}（星期${WEEK[new Date(Date.now() - CUT).getDay()]}）。今日已新学 ${t.n}、复习 ${t.r}；待复习 ${Math.min(dueItems().length, reviewLeft())}；错题 ${wrongItems().length}；连续打卡 ${streak()} 天；每天复习上限 ${plan().maxReview}。`, '课程：'];
   for (const c of shownCourses()) { const cp = coursePlan(c.id), s = courseStats(c), nx = nextSection(c); const ins = courseInsight(c), ak = askStats(c.id); L.push(`- ${c.id}「${c.title}」（${c.cat}）${cp.on ? '在学' : '未加入今日任务'}，每天 ${cp.pace}，目标 ${cp.target || '未设'}，已学 ${s.learned}/${s.items}，完成小节 ${s.secDone}/${s.secs}，下一节 ${nx ? nx.id + ' ' + nx.title : '无'}，今日新学 ${t.c[c.id] || 0}；学情（按小节）：已掌握 ${ins.cnt.good}、巩固中 ${ins.cnt.mid}、薄弱 ${ins.cnt.weak}、数据不足 ${ins.cnt.none}；近 60 天问过 AI 的小节 ${ak.sec.size} 个${homeRange(c.id) ? `，首页只推荐 ${rangeLabel(c)}` : ''}`); }
   const H = homeCfg();
-  L.push(`首页：课程新内容${H.learn ? '开' : '关'}，到期复习${H.review ? '开' : '关'}，错题每天 ${H.wrong}，收藏每天 ${H.star}，笔记回顾${H.note ? '开' : '关'}；卡片：${H.cards.map(c => `${c.id} ${COURSES.get(c.course)?.title || ''}/${HC_TYPES[c.type][1]}「${c.title || plain(c.body || c.prompt).slice(0, 12)}」${c.on ? '' : '（已隐藏）'}`).join('、') || '无'}`);
+  L.push(`首页推送：新内容${H.learn ? '开' : '关'}，到期复习${H.review ? '开' : '关'}，错题每天 ${H.wrong}，收藏每天 ${H.star}，笔记回顾${H.note ? '开' : '关'}。`);
   return L.join('\n');
 }
 const AI_RULES = `你是「温新」学习 App 里的 AI 助手，可以像 Claude Code 一样调用工具查看和修改用户的学习数据。
@@ -29,7 +29,7 @@ App 结构：课程 → 章 → 节；每节有知识点卡和练习题；学过
 - 用户发来题目或试卷的照片、说要录错题时，调用 import_questions。
 - 建议用户去学某节、复习、看错题或练薄弱点时，调用 add_buttons 放上对应按钮。
 - 用户想新建课程时，按 create_course 的说明问清楚、规划目录并调用它；不要让用户自己去填表。
-- 用户想定制首页显示什么（每日一句、倒计时、座右铭、只看复习或错题、不推课程、回顾笔记等）时调用 update_home。
+- 用户想调整首页推什么（只看复习或错题、不推新内容、穿插收藏、回顾笔记等）时调用 update_home；考试日期用学习计划里课程的目标日期。
 - 讲解知识时，能用图说明的先画图，文字只补充图里没有的，不要长篇描述。
 ${VIZ_SPEC}`;
 function aiTools(msg, redraw) {
@@ -97,17 +97,15 @@ function aiTools(msg, redraw) {
       } },
     { name: 'set_daily_review_limit', description: '修改每天复习数量上限。会先请用户确认。', inputSchema: { type: 'object', properties: { value: { type: 'number' } }, required: ['value'] },
       execute: async ({ value }, { signal }) => { const v = Math.round(+value); if (!(v > 0)) throw new Error('数值不对'); if (!await perm('调整复习上限', `每天 ${plan().maxReview} → ${v} 个`, signal)) return '用户拒绝了'; plan().maxReview = v; saveState(); return '已更新'; } },
-    { name: 'update_home', description: '定制首页（今日学习流）显示的内容。' + HOME_AI_RULES + ' remove_card_ids 为要删除的卡片 id（见学习概况里的首页一行）。只传要改的部分。会先请用户确认。', inputSchema: { type: 'object', properties: { scope: { type: 'object', properties: { learn: { type: 'boolean' }, review: { type: 'boolean' }, wrong: { type: 'number' }, star: { type: 'number' }, note: { type: 'boolean' } } }, cards: { type: 'array', items: { type: 'object', properties: { course: { type: 'string', description: '课程 id' }, type: { type: 'string', enum: ['text', 'count', 'ai'] }, title: { type: 'string' }, body: { type: 'string' }, date: { type: 'string' }, prompt: { type: 'string' }, pos: { type: 'string', enum: ['top', 'feed'] } }, required: ['type'] } }, remove_card_ids: { type: 'array', items: { type: 'string' } } } },
+    { name: 'update_home', description: '调整首页（今日学习流）推送哪几类内容。' + HOME_SCOPE_RULES + ' 会先请用户确认。', inputSchema: { type: 'object', properties: { scope: { type: 'object', properties: { learn: { type: 'boolean' }, review: { type: 'boolean' }, wrong: { type: 'number' }, star: { type: 'number' }, note: { type: 'boolean' } } } }, required: ['scope'] },
       execute: async (a, { signal }) => {
-        const p = sanitizeHomeProposal(a), H = homeCfg(), rm = [].concat(a.remove_card_ids || []).map(String).map(id => H.cards.find(c => c.id === id)).filter(Boolean);
-        const lines = [...describeHomeProposal(p), ...rm.map(c => `删除卡片「${c.title || HC_TYPES[c.type][1]}」`)];
-        if (!lines.length) throw new Error('没有需要修改的内容（检查卡片字段：text 要 body，count 要 date，ai 要 prompt）');
-        if (!await perm('调整首页内容', lines.join('；'), signal)) return '用户拒绝了';
-        rm.forEach(c => { H.cards = H.cards.filter(x => x !== c); });
-        const added = applyHomeProposal(p); added.filter(c => c.type === 'ai').forEach(c => genHomeCard(c, true));
-        return '已更新首页：' + lines.join('；');
+        const sc = sanitizeHomeScope(a.scope), lines = describeHomeScope(sc);
+        if (!lines.length) throw new Error('没有需要修改的内容');
+        if (!await perm('调整首页推送', lines.join('；'), signal)) return '用户拒绝了';
+        applyHomeScope(sc);
+        return '已更新首页推送：' + lines.join('；');
       } },
-    { name: 'create_course', description: '新建一门课程（先建目录，各小节的内容之后再生成）。用户想学一门新课时：科目或范围不清楚就先用一两个简短的问题问清楚（学什么、学到什么程度、有没有教材），不要一次问很多；用户发了教材、目录的照片或文件，就按它的目录。规划时按教材顺序，章标题写成「第1章 xxx」，节标题写成「1.1 xxx」，每节适合 10~20 分钟学完，列 2~6 个需要掌握的知识点（名词短语）。只想放卡片（座右铭、倒计时等）的课程，chapters 传空数组。会先请用户确认。建好后用 add_buttons 放上「打开课程」（open_course）和「生成第一节」（generate）按钮。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, cat: { type: 'string', description: '分类，如「考研数学」' }, desc: { type: 'string', description: '一句话简介' }, chapters: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, sections: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, points: { type: 'array', items: { type: 'string' } } }, required: ['title'] } } }, required: ['title', 'sections'] } } }, required: ['title', 'chapters'] },
+    { name: 'create_course', description: '新建一门课程（先建目录，各小节的内容之后再生成）。用户想学一门新课时：科目或范围不清楚就先用一两个简短的问题问清楚（学什么、学到什么程度、有没有教材），不要一次问很多；用户发了教材、目录的照片或文件，就按它的目录。规划时按教材顺序，章标题写成「第1章 xxx」，节标题写成「1.1 xxx」，每节适合 10~20 分钟学完，列 2~6 个需要掌握的知识点（名词短语）。会先请用户确认。建好后用 add_buttons 放上「打开课程」（open_course）和「生成第一节」（generate）按钮。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, cat: { type: 'string', description: '分类，如「考研数学」' }, desc: { type: 'string', description: '一句话简介' }, chapters: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, sections: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, points: { type: 'array', items: { type: 'string' } } }, required: ['title'] } } }, required: ['title', 'sections'] } } }, required: ['title', 'chapters'] },
       execute: async (a, { signal }) => {
         const title = String(a.title || '').trim().slice(0, 40); if (!title) throw new Error('缺少课程名称');
         const chs = [].concat(a.chapters || []).filter(ch => ch && String(ch.title || '').trim()).slice(0, 40)

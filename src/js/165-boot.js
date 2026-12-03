@@ -4,7 +4,7 @@ async function boot() {
   const aiP = AI.init(), fP = Files.ready = Files.init();
   await Store.init();
   if (!Store.docs['app/state']) Store.docs['app/state'] = defaultState();
-  else { const d = defaultState(), m = Store.docs['app/state']; for (const k in d) if (m[k] == null) m[k] = d[k]; for (const k in d.plan) if (m.plan[k] == null) m.plan[k] = d.plan[k]; }
+  else { const d = defaultState(), m = Store.docs['app/state']; for (const k in d) if (m[k] == null) m[k] = d[k]; for (const k in d.plan) if (m.plan[k] == null) m.plan[k] = d.plan[k]; if (migrateState(m)) saveState(); }
   Store.docs['app/prefs'] = { ...DEFAULT_PREFS, ...(Store.docs['app/prefs'] || {}) };
   applyPrefs();
   try { await loadContent(); }
@@ -22,6 +22,6 @@ async function boot() {
   addEventListener('keydown', e => { if (e.key === 'Escape') { const sh = $$('.sheet-wrap').filter(x => x.style.pointerEvents !== 'none').pop(); if (sh) $('[data-close]', sh).click(); } });
   Nav.stack = [{ view: 'today' }]; render(true);
   Platform.started();
-  aiP.then(() => { const vw = Nav.stack[Nav.stack.length - 1].view; if (vw === 'ai') refresh(); else if (vw === 'today' && homeCfg().cards.some(c => c.on && c.type === 'ai')) { refresh(); } });
+  aiP.then(() => { const vw = Nav.stack[Nav.stack.length - 1].view; if (vw === 'ai') refresh(); });
 }
 boot();

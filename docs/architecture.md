@@ -17,7 +17,7 @@ src/
   css/app.css         全部样式（浅色 / 深色 / 护眼主题、动效）
   js/NNN-*.js         核心代码，按文件名顺序拼接成一个脚本
   platform/           平台适配层
-  ai/                 自带 Key 的 AI：对话模型客户端（clients.js）、图片模型客户端（image.js）、设置界面（settings.js）
+  ai/                 自带 Key 的 AI：对话模型客户端（clients.js）、设置界面（settings.js）
   sdk-entry.mjs       Anthropic SDK 的浏览器打包入口
 tests/e2e.mjs         端到端测试（Playwright）
 android/  ios/        Capacitor 原生工程
@@ -34,7 +34,7 @@ android/  ios/        Capacitor 原生工程
 
 公式由 KaTeX 用 HTML 加自带的数学字体排版（另附隐藏的 MathML 供读屏软件使用），不依赖各浏览器对 MathML 的支持，所以 iOS、Android、桌面显示一致。KaTeX 的样式和 woff2 字体在 App 中打包到 `www/vendor/katex/`，在 claude.ai 单文件版中直接内嵌进页面。
 
-拼接顺序：`platform/common.js` → `ai/clients.js`、`ai/image.js` 与平台文件 → `src/js/*.js`（启动模块 `165-boot.js` 之前插入 `ai/settings.js`）。所有文件在同一个脚本作用域里，函数声明全局可见。
+拼接顺序：`platform/common.js` → `ai/clients.js` 与平台文件 → `src/js/*.js`（启动模块 `165-boot.js` 之前插入 `ai/settings.js`）。所有文件在同一个脚本作用域里，函数声明全局可见。
 
 ## 核心模块（`src/js/`）
 
@@ -55,13 +55,13 @@ android/  ios/        Capacitor 原生工程
 | `050-ai` | AI 调用入口、出题格式与作图说明（`VIZ_SPEC`） |
 | `060-nav` | 导航、标签栏（今日 · 课程 · AI · 笔记 · 记录；AI 是中间的圆形按钮，从底部整屏升起）、页面渲染 |
 | `066-home` | 首页学习流：按计划把新内容和到期复习排成信息流，今日条与「今日」弹层 |
-| `067-homecfg` | 首页内容：推荐范围（课程、分支、新内容 / 复习 / 错题 / 收藏 / 笔记回顾）、课程的「卡片」分支（文字、倒计时、AI 每日）与「AI 添加」 |
+| `067-homecfg` | 首页学习流：每门课的学习范围（哪几章）、首页推送（新内容 / 复习 / 错题 / 收藏 / 笔记回顾），在「学习计划」里调；旧版首页卡片的迁移 |
 | `097-item-edit` | 手动新建、编辑、删除知识点和题目，移到同一门课的其他小节（保留复习进度）；内置卡片以修正保存；调整小节内容和卡片分支的顺序 |
 | `087-records` | 学习记录：按天汇总、学习历史 |
 | `086-asks` | 提问记录：卡片上问 AI 直接记下卡片与小节；AI 对话里的提问由分析模型在后台判断是否为学习提问、归到已有小节、记下不懂的点和题目；「常问」统计 |
 | `088-insight` / `089-wrongbook` | 学情页分三页：概览（知识地图、要补的、AI 分析）、记忆（遗忘预测、最先忘）、进步（掌握度变化、每周正确率）；设置里的「学情分析」（开关、个性化、预测准确度）；卡片的记忆曲线；错题本页（待巩固 / 已攻克 / 问过，筛选、移出、举一反三、导出） |
 | `090-session` | 学习会话（信息流）：悬浮控制栏 + 贴顶进度线、出卡、作答、评分、FSRS 调度 |
-| `src/ai/models.js` | 选择模型面板：常用模型说明、更多模型、思考强度（effort）、服务与图片模型入口 |
+| `src/ai/models.js` | 选择模型面板：常用模型说明、更多模型、思考强度（effort）、服务入口 |
 | `058-composer` | 所有 AI 对话共用的输入框：附件（拍照、图片、视频截帧、文件取文字、链接取正文）、模型、语音、发送 |
 | `097-diagnose` / `098-variants` | AI 错因诊断（依据校验、两次一致）、题目关联知识点、学情报告（证据包 + 占位符 + 校验）；盲解验证与举一反三 |
 | `092-detail` / `093-speech` | 详解页（左滑跟手滑入、右滑返回）；碎片听学（离线 Web Speech API 朗读卡片、详解与会话连播） |
@@ -83,7 +83,7 @@ android/  ios/        Capacitor 原生工程
 | `cloudDb` / `cloudFiles` | — | — | claude.ai 的 db / assets |
 | `blobs` | Filesystem：`blobs/` | IndexedDB | IndexedDB |
 | `ai()` | 自带 Key 的客户端 | 自带 Key 的客户端 | claude.ai 的 Claude，或自带 Key 的客户端 |
-| `aiConfig` / `imgConfig` | 对话模型、图片模型配置（Preferences） | localStorage | localStorage |
+| `aiConfig` / `anConfig` | 对话模型、分析模型配置（Preferences） | localStorage | localStorage |
 | `save(name, blob)` | 写入缓存目录后调起系统分享 | 浏览器下载 | claude.ai 下载 |
 | `haptic` / `notify` / `onTheme` | Haptics / LocalNotifications / StatusBar | 网页震动 / — / — | 网页震动 / — / — |
 
@@ -97,7 +97,7 @@ Capacitor 插件通过运行时注入的 `window.Capacitor.Plugins` 访问，因
 
 | 路径 | 内容 |
 |---|---|
-| `app/state` | 学习计划、小节状态、每日统计、打卡、收藏、隐藏、操作日志、首页内容（`home`：推荐范围，以及各门课「卡片」分支里的卡片） |
+| `app/state` | 学习计划、小节状态、每日统计、打卡、收藏、隐藏、操作日志、首页推送（`home`：推送哪几类内容、各门课的学习范围） |
 | `app/prefs` | 排版、主题、动效、触感、提醒 |
 | `srs/<课程id>` | 每张卡片的 FSRS 状态 |
 | `sec/<小节id>` | AI 生成、导入或手动新建的卡片，对内置卡片的修正，以及用户调整过的顺序（`order`） |
@@ -108,7 +108,7 @@ Capacitor 插件通过运行时注入的 `window.Capacitor.Plugins` 访问，因
 | `att/<YYYY-MM>` | 作答记录，按月一个文档（字段见 `027-attempts.js` 开头） |
 | `ask/<YYYY-MM>` | 问 AI 的学习提问，按月一个文档（字段见 `086-asks.js` 开头） |
 
-AI 对话记录和少量界面状态存在 localStorage；对话模型和图片模型的配置在 App 中存于 Capacitor Preferences，不进入备份。笔记配图存在文件区（`blobs`），文档里保存引用，导出完整备份时会一并打包本机笔记配图。
+AI 对话记录和少量界面状态存在 localStorage；对话模型和分析模型的配置在 App 中存于 Capacitor Preferences，不进入备份。笔记里的图片存在文件区（`blobs`），文档里保存引用，导出完整备份时会一并打包本机笔记图片。
 
 ## 界面原则：能用图表达的不写字
 

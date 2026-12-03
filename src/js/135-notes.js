@@ -6,7 +6,7 @@ function viewNotes({ course, sec, tab }) {
     return `<section class="doc-sec" id="n-${x.id}"><h2>${esc(x.title)}</h2>${!kps.length && !qs.length ? '<p class="small">这一节还没有内容。</p>' : ''}${kps.map(it => `<article class="doc-kp" id="a-${it.id}" data-it="${it.id}">${bmBtn(c, it)}<h3>${esc(it.title || '知识点')}${it.imp >= 2 ? ' <span class="pill bad" style="vertical-align:middle">高频</span>' : ''}</h3><div class="md">${md(it.q)}</div>${it.d ? `<div class="md doc-d">${md(it.d)}</div>` : ''}</article>`).join('')}
     ${qs.length ? `<h3 class="doc-qh">本节练习</h3>${qs.map((it, i) => `<article class="doc-q" id="a-${it.id}" data-it="${it.id}">${bmBtn(c, it)}<div class="ptype q">${i + 1}. ${TYPE_LABEL[it.t]}</div>${it.title && it.t === 'think' ? `<b>${esc(it.title)}</b>` : ''}<div class="md">${md(it.q, { cloze: true })}</div>${it.o ? `<div class="md">${it.o.map((o, k) => `<p>${String.fromCharCode(65 + k)}. ${md(o, { inline: true })}</p>`).join('')}</div>` : ''}<details><summary>答案与解答</summary><div class="md">${ansText(it) ? `<p><strong>答案：${ansText(it)}</strong></p>` : ''}${it.t === 'think' && it.st?.length ? `<ol>${it.st.map(t => `<li>${md(t, { inline: true })}</li>`).join('')}</ol>` : ''}${it.a && typeof it.a === 'string' ? md(it.a) : ''}${it.x ? md(it.x) : ''}</div></details></article>`).join('')}` : ''}</section>`; };
   const body = s ? secHTML(s) : c.chapters.map(ch => `<div class="doc-ch"><span class="eyebrow">${esc(ch.title)}</span></div>${ch.sections.map(secHTML).join('')}`).join('');
-  v.innerHTML = appbar('', `<button class="ibtn" id="nt-bms" aria-label="书签">${ico('bookmarks')}</button><button class="ibtn" id="nt-typo" aria-label="阅读排版">${ico('aa')}</button>`) + `<div class="wrap"><div class="stack" style="padding-top:6px">
+  v.innerHTML = appbar('', `<button class="ibtn" id="nt-bms" aria-label="收藏与阅读位置">${ico('star')}</button><button class="ibtn" id="nt-typo" aria-label="阅读排版">${ico('aa')}</button>`) + `<div class="wrap"><div class="stack" style="padding-top:6px">
   <header style="padding:4px 2px"><span class="eyebrow" style="color:${c.color}">${esc(c.title)}${s ? ' · ' + esc(CHAPS.get(s.chap).title) : ''}</span><h1 class="phead">${esc(s ? s.title : '课程讲义')}</h1></header>
   ${noteTabs(c, s, 'read')}
   ${!s ? `<div class="chips">${c.chapters.map((ch, i) => `<button class="chip" data-jump="${ch.sections[0]?.id}">${esc(chapShort(ch))}</button>`).join('')}</div>` : ''}
@@ -45,22 +45,22 @@ const Reading = {
 };
 addEventListener('scroll', () => Reading.track(), { passive: true });
 document.addEventListener('click', e => { const b = e.target.closest('#view [data-bm]'), top = Nav.stack[Nav.stack.length - 1]; if (b && top?.view === 'notes') toggleBookmark(COURSES.get(top.params.course), b.dataset.bm); });
-const bookmarks = cid => (S().bookmarks ||= {})[cid] ||= [];
-const bmBtn = (c, it) => { const on = bookmarks(c.id).some(b => b.it === it.id); return `<button class="bm ${on ? 'on' : ''}" data-bm="${it.id}" aria-label="${on ? '取消书签' : '添加书签'}" aria-pressed="${on}">${ico('bookmark', '', on ? 'fill' : '')}</button>`; };
+/* 讲义里的星标就是收藏（原来的「书签」与收藏是同一件事，已合并）：收藏的卡片也会出现在复习页的「收藏」里 */
+const courseStars = c => courseSecs(c).flatMap(s => secItems(s)).filter(it => S().stars[it.id]); // 按讲义顺序
+const bmBtn = (c, it) => { const on = !!S().stars[it.id]; return `<button class="bm ${on ? 'on' : ''}" data-bm="${it.id}" aria-label="${on ? '取消收藏' : '收藏'}" aria-pressed="${on}">${ico('star', '', on ? 'fill' : '')}</button>`; };
 function toggleBookmark(c, id) {
-  const list = bookmarks(c.id), i = list.findIndex(b => b.it === id), it = ITEMS.get(id);
-  if (i >= 0) list.splice(i, 1); else list.push({ it: id, sec: it?.sec, at: Date.now() });
+  const on = !!S().stars[id], it = ITEMS.get(id);
+  if (on) delete S().stars[id]; else S().stars[id] = 1;
   saveState(); Motion.haptic();
   const btn = $(`[data-bm="${CSS.escape(id)}"]`);
   if (btn) { btn.outerHTML = bmBtn(c, it || { id }); Motion.pop($(`[data-bm="${CSS.escape(id)}"]`), 1.25); }
-  toast(i >= 0 ? '已取消书签' : '已加入书签');
+  toast(on ? '已取消收藏' : '已收藏');
 }
 function bookmarkSheet(c) {
-  const order = new Map(courseSecs(c).map((x, i) => [x.id, i]));
-  const list = bookmarks(c.id).filter(b => ITEMS.has(b.it)).sort((a, b) => (order.get(a.sec) ?? 1e9) - (order.get(b.sec) ?? 1e9));
+  const list = courseStars(c);
   const pos = Reading.get(c.id), posIt = pos && ITEMS.get(pos.it);
-  const row = (id, last) => { const it = ITEMS.get(id), sec = SECS.get(it.sec); return `<button data-go-it="${it.id}">${ico(last ? 'flag' : 'bookmark', '', last ? '' : 'fill')}<span class="grow">${last ? '上次读到：' : ''}${esc(plain(it.title || it.q).slice(0, 40))}<small>${esc(sec?.title || '')}</small></span>${last ? '' : `<span class="ibtn" data-del-bm="${it.id}" role="button" aria-label="删除书签" style="color:var(--ink-3)">${ico('trash')}</span>`}</button>`; };
-  const s = sheet('书签', `${posIt ? `<div class="menu">${row(posIt.id, true)}</div>` : ''}${list.length ? `<div class="menu">${list.map(b => row(b.it)).join('')}</div>` : `<div class="empty">${tileIco('bookmark')}<b>还没有书签</b></div>`}`);
+  const row = (id, last) => { const it = ITEMS.get(id), sec = SECS.get(it.sec); return `<button data-go-it="${it.id}">${ico(last ? 'flag' : 'star', '', last ? '' : 'fill')}<span class="grow">${last ? '上次读到：' : ''}${esc(plain(it.title || it.q).slice(0, 40))}<small>${esc(sec?.title || '')}</small></span>${last ? '' : `<span class="ibtn" data-del-bm="${it.id}" role="button" aria-label="取消收藏" style="color:var(--ink-3)">${ico('trash')}</span>`}</button>`; };
+  const s = sheet('收藏', `${posIt ? `<div class="menu">${row(posIt.id, true)}</div>` : ''}${list.length ? `<div class="menu">${list.map(it => row(it.id)).join('')}</div>` : `<div class="empty">${tileIco('star')}<b>还没有收藏</b><span>点知识点右上角的星标收藏</span></div>`}`);
   $$('[data-del-bm]', s.body).forEach(x => x.onclick = e => { e.stopPropagation(); toggleBookmark(c, x.dataset.delBm); s.close(); bookmarkSheet(c); });
   $$('[data-go-it]', s.body).forEach(x => x.onclick = () => {
     s.close(); const id = x.dataset.goIt, top = Nav.stack[Nav.stack.length - 1];

@@ -258,9 +258,9 @@ await run('笔记：阅读进度与书签；课程资料页；复习间隔显示
   await page.evaluate(() => go('notes', { course: 'learn' })); await page.waitForSelector('[data-bm]'); await page.waitForTimeout(400);
   const ids = await page.evaluate(() => $$('#view article[data-it]').map(a => a.dataset.it));
   await page.click(`[data-bm="${ids[3]}"]`); await page.waitForTimeout(300);
-  check(await page.evaluate(id => bookmarks('learn').some(b => b.it === id), ids[3]), '添加书签');
+  check(await page.evaluate(id => !!S().stars[id] && !!$(`[data-bm="${id}"].on`), ids[3]), '讲义里点星标：收藏这张卡（书签已并入收藏）');
   await page.click(`[data-bm="${ids[3]}"]`); await page.waitForTimeout(200);
-  check(await page.evaluate(() => bookmarks('learn').length) === 0, '再次点击取消书签（不会重复触发）');
+  check(await page.evaluate(() => courseStars(COURSES.get('learn')).length) === 0, '再次点击取消收藏（不会重复触发）');
   await page.click(`[data-bm="${ids[5]}"]`);
   await page.evaluate(id => document.getElementById('a-' + id).scrollIntoView(), ids[8]); await page.waitForTimeout(1300);
   const saved = await page.evaluate(() => S().reading?.learn?.it);
@@ -270,9 +270,9 @@ await run('笔记：阅读进度与书签；课程资料页；复习间隔显示
   const vis = await page.evaluate(id => { const r = document.getElementById('a-' + id).getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0 && scrollY > 200; }, saved);
   check(vis, '重新打开时回到上次读到的位置');
   await page.click('#nt-bms'); await page.waitForSelector('.sheet [data-go-it]'); await shot(page, 'bookmarks');
-  check(await page.locator('.sheet [data-go-it]').count() === 2, '书签列表：上次读到 + 1 个书签');
+  check(await page.locator('.sheet [data-go-it]').count() === 2 && await page.evaluate(() => starItems().length) === 1, '收藏列表：上次读到 + 1 个收藏，复习页的收藏里也有它');
   await page.locator('.sheet [data-go-it]').nth(1).click(); await page.waitForTimeout(800);
-  check(await page.evaluate(id => Math.abs(document.getElementById('a-' + id).getBoundingClientRect().top - 76) < 40, ids[5]), '点书签跳到对应位置');
+  check(await page.evaluate(id => Math.abs(document.getElementById('a-' + id).getBoundingClientRect().top - 76) < 40, ids[5]), '点收藏跳到对应位置');
   await page.evaluate(() => go('course', { id: 'learn' })); await page.waitForTimeout(600); await page.click('#cmat'); await page.waitForTimeout(600);
   check(await page.evaluate(() => Nav.stack.at(-1).view) === 'cmats' && await page.locator('#view .empty').count() === 1, '课程资料页：没有资料时为空');
   await page.evaluate(() => go('section', { id: 'learn1s2' })); await page.waitForTimeout(500); await page.click('#start'); await page.waitForSelector('.post .rate');
@@ -306,20 +306,14 @@ await run('学习记录：按天查看与学习历史', async () => {
   await ctx.close();
 });
 
-await run('模型配置（对话 + 图片）与我的笔记', async () => {
-  const { page, ctx, errors } = await newPage(); const reqs = [], imgReqs = []; await mockAI(page, reqs);
+await run('模型配置与我的笔记', async () => {
+  const { page, ctx, errors } = await newPage(); const reqs = []; await mockAI(page, reqs);
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-  await page.route('https://open.bigmodel.cn/**', r => { const req = r.request(); imgReqs.push({ url: req.url(), body: req.postDataJSON?.(), auth: req.headers().authorization }); return r.fulfill({ json: { data: [{ url: 'https://img.example.com/a.png' }] }, headers: { 'access-control-allow-origin': '*' } }); });
-  await page.route('https://img.example.com/**', r => r.fulfill({ body: PNG, headers: { 'content-type': 'image/png', 'access-control-allow-origin': '*' } }));
-  await page.evaluate(() => go('settings')); await page.waitForSelector('#s-img');
-  check(await page.evaluate(() => /AI 服务/.test($('#s-ai').textContent) && /图片模型/.test($('#s-img').textContent) && !$('#s-model') && !$('#s-eff')), '设置页：未配置时只有 AI 服务、图片模型两项');
-  await page.click('#s-img'); await page.waitForSelector('#im-key');
-  await page.click('.imp [data-p="glm"]'); await page.fill('#im-key', 'img-key'); await shot(page, 'img-config');
-  await page.click('#im-test'); await page.waitForFunction(() => /生成成功/.test($('#im-msg').textContent), null, { timeout: 10000 });
-  check(await page.evaluate(() => $('#im-prev img')?.src.startsWith('blob:')), '图片模型：测试生成并显示预览');
-  check(imgReqs[0]?.url.endsWith('/images/generations') && imgReqs[0].body.model === 'cogview-4' && imgReqs[0].auth === 'Bearer img-key', '图片模型：OpenAI 兼容接口 + 用户的 Key');
-  await page.click('#im-save'); await page.waitForTimeout(500);
-  check(await page.evaluate(() => /智谱 CogView · cogview-4/.test($('#s-img').textContent)), '保存后设置页显示图片模型');
+  await page.evaluate(() => { localStorage.setItem(LS + 'imgcfg', JSON.stringify({ provider: 'glm', key: 'old-key', model: 'cogview-4' })); });
+  await page.reload(); await page.waitForSelector('.dayband'); await page.waitForTimeout(300);
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem(LS + 'imgcfg')) === null), '图片模型已去掉：旧版本存在本机的图片模型 Key 被清掉');
+  await page.evaluate(() => go('settings')); await page.waitForSelector('#s-ai');
+  check(await page.evaluate(() => /AI 服务/.test($('#s-ai').textContent) && !$('#s-img') && !$('#s-model') && !$('#s-eff')), '设置页：没有图片模型；未配置时不显示对话模型和思考强度');
   await page.evaluate(async () => { await Platform.aiConfig.set({ provider: 'deepseek', kind: 'openai', key: 'sk-test', model: 'deepseek-chat', base: 'https://api.deepseek.com' }); await AI.reload(); });
 
   // 从小节菜单写感悟：AI 帮我写
@@ -350,13 +344,12 @@ await run('模型配置（对话 + 图片）与我的笔记', async () => {
   await page.click('[data-tool="polish"]'); await page.waitForSelector('.aiacts [data-a="0"]', { timeout: 10000 });
   await page.click('.aiacts [data-a="0"]'); await page.waitForTimeout(400);
   check(await page.evaluate(() => $('#ne-body').value.trim() === '这门课共 2 章。'), '润色：替换原文');
-  // AI 配图
-  await page.click('[data-tool="art"]'); await page.waitForSelector('#na-p'); await page.fill('#na-p', '一张卡片在时间轴上反复出现');
-  await page.click('#na-acts [data-a="gen"]'); await page.waitForSelector('#na-acts [data-a="ins"]', { timeout: 10000 }); await shot(page, 'note-art');
-  check(/卡片在时间轴上/.test(imgReqs.at(-1).body.prompt) && /不要出现任何文字/.test(imgReqs.at(-1).body.prompt), '配图：画面描述 + 风格要求');
-  await page.click('#na-acts [data-a="ins"]'); await page.waitForTimeout(900);
+  // 插入本机图片（AI 配图已去掉）
+  check(await page.evaluate(() => !$('[data-tool="art"]') && !!$('[data-tool="pic"]')), '笔记工具里没有 AI 配图，保留插入图片');
+  const [fcPic] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-tool="pic"]')]);
+  await fcPic.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG }); await page.waitForTimeout(900);
   n = await page.evaluate(async () => { const n = Notes.get(Nav.stack.at(-1).params.id), k = Object.keys(n.imgs).at(-1); const b = k && await Files.get(n.imgs[k]); return { k, marker: new RegExp('\\(img:' + k + '\\)').test(n.body), size: b?.size || 0, thumbs: $$('.nimgs .nth').length }; });
-  check(n.k && n.marker && n.size > 0 && n.thumbs === 2, '配图：图片存入本机文件区并插入正文');
+  check(n.k && n.marker && n.size > 0 && n.thumbs === 2, '插入的图片存入本机文件区并插入正文');
   await page.click('#ne-mode'); await page.waitForTimeout(700); await shot(page, 'note-read');
   check(await page.evaluate(() => !!$('.nread .nfig img')?.src.startsWith('blob:') && /这门课共 2 章/.test($('.nread .md').textContent)), '预览：渲染正文和配图');
   // 我的笔记列表
@@ -433,7 +426,7 @@ await run('首页学习流、笔记标签页、资料归入课程', async () => 
   // 笔记标签页
   await page.evaluate(() => { const n = Notes.create({ course: 'learn', sec: 'learn1s1', title: '遗忘曲线的启发', body: '复习要趁早。' }); });
   await page.click('.tabbar [data-tab="notebook"]'); await page.waitForTimeout(600); await shot(page, 'notebook');
-  check(await page.evaluate(() => $('.lt h1').textContent === '笔记' && $$('.nb3 button').length === 3 && /遗忘曲线的启发/.test($('.ncard').textContent) && /学习的科学/.test($('.ncard .m').textContent)), '笔记页：快捷入口 + 所有课程的笔记（标出课程）');
+  check(await page.evaluate(() => $('.lt h1').textContent === '笔记' && $$('.nb3 button').length === 1 && !$('#nb-star') && !$('#nb-bm') && /遗忘曲线的启发/.test($('.ncard').textContent) && /学习的科学/.test($('.ncard .m').textContent)), '笔记页：只放笔记（收藏在复习页）+ 所有课程的笔记（标出课程）');
   await page.click('.ncard'); await page.waitForTimeout(500);
   check(await page.evaluate(() => Nav.stack.at(-1).view === 'note' && Nav.tab === 'notebook'), '从笔记页打开笔记');
   // 资料归入课程
@@ -852,82 +845,56 @@ await run('学情分析：作答记录、错因、掌握度、错题本、录题
   await ctx.close();
 });
 
-await run('首页内容：课程分支范围、课程里的卡片、AI 添加与 AI 每日卡片', async () => {
-  const { page, ctx, errors } = await newPage(); const reqs = [];
-  const txt = m => typeof m.content === 'string' ? m.content : (m.content || []).map(c => c.text || '').join('');
+await run('学习计划：学习范围、首页推送、旧首页卡片迁移、AI 调整首页推送', async () => {
+  const { page, ctx, errors } = await newPage();
   await page.route('https://api.deepseek.com/**', async r => {
-    const req = r.request(), body = req.postDataJSON?.() || null; reqs.push(body);
+    const req = r.request(), body = req.postDataJSON?.() || null;
     if (req.url().endsWith('/models')) return r.fulfill({ json: { data: [{ id: 'deepseek-chat' }] } });
-    const h = { 'content-type': 'text/event-stream' }, all = body.messages.map(txt).join('\n');
-    if (body.tools && !body.messages.some(m => m.role === 'tool')) return r.fulfill({ headers: h, body: sse([oa({ tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'update_home', arguments: JSON.stringify({ cards: [{ course: 'learn', type: 'count', title: '考研', date: '2026-12-26', pos: 'top' }] }) } }] })]) });
-    if (body.tools) return r.fulfill({ headers: h, body: sse([oa({ content: '已加上考研倒计时。' })]) });
-    if (/定制学习 App「温新」的首页/.test(all)) return r.fulfill({ headers: h, body: sse([oa({ content: JSON.stringify({ scope: { learn: false, wrong: 3 }, cards: [{ course: 'learn', type: 'ai', title: '每日一句', prompt: '一句英文名言，附中文翻译', pos: 'top' }, { type: 'count', title: '坏日期', date: 'x' }, { course: 'nope', type: 'text', title: '<img src=x onerror=alert(1)>', body: '<script>alert(1)</script>坚持' }] }) })]) });
-    if (/首页写一张卡片/.test(all)) return r.fulfill({ headers: h, body: sse([oa({ content: '**Stay hungry, stay foolish.** 求知若饥，虚心若愚。' })]) });
+    const h = { 'content-type': 'text/event-stream' };
+    if (body.tools && !body.messages.some(m => m.role === 'tool')) return r.fulfill({ headers: h, body: sse([oa({ tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'update_home', arguments: JSON.stringify({ scope: { wrong: 3, learn: 'x', star: 99 } }) } }] })]) });
+    if (body.tools) return r.fulfill({ headers: h, body: sse([oa({ content: '已调整。' })]) });
     return r.fulfill({ headers: h, body: sse([oa({ content: '好的' })]) });
   });
-  // 1) 卡片属于课程：从首页添加文字卡片（置顶）与倒计时（穿插在学习流）
-  await page.click('#td-home'); await page.waitForSelector('[data-hadd]');
-  await page.click('[data-hadd]'); await page.waitForSelector('#hc-title');
-  check(await page.evaluate(() => $('#hc-course').value === 'learn'), '新卡片默认放进在学的课程');
-  await page.fill('#hc-title', '本周目标'); await page.fill('#hc-body', '学完 **第 1 章**'); await page.click('.sheet-wrap:last-child [data-ok]'); await page.waitForTimeout(400);
-  await page.click('[data-hadd]'); await page.waitForSelector('#hc-title'); await page.click('[data-ty="count"]');
-  // 日期是翻牌式选择，直接写入它保存的值
-  await page.fill('#hc-title', '期末'); await page.evaluate(() => { $('#hc-date').value = '2026-12-20'; }); await page.click('[data-pos="feed"]'); await page.click('.sheet-wrap:last-child [data-ok]'); await page.waitForTimeout(400);
-  await page.keyboard.press('Escape'); await page.waitForTimeout(500);
-  let st = await page.evaluate(() => ({ top: $$('#hws .hcard').map(e => e.textContent).join(), src: $('#hws .hcard .src')?.textContent }));
-  check(/本周目标/.test(st.top) && /第 1 章/.test(st.top) && /学习的科学/.test(st.src), '课程里的卡片置顶显示在首页，并标出所属课程');
-  await page.evaluate(() => { for (let i = 0; i < 30 && Feed.rendered < Feed.queue.length; i++) moreFeed(); });
-  st = await page.evaluate(() => $$('#feed > *').map(e => e.dataset.pk ? 'p' : e.dataset.hw ? 'w' : 'e').join(''));
-  check(/^pppw/.test(st) && (st.match(/w/g) || []).length === 1, `倒计时卡片穿插在第 3 个内容之后且只出现一次（${st}）`);
-  // 课程页的「卡片」分支
-  await page.evaluate(() => go('course', { id: 'learn' })); await page.waitForSelector('#ccards');
-  check(await page.evaluate(() => $$('#ccl [data-hedit]').length === 2), '课程页有「卡片」分支，列出这门课的卡片');
-  // 2) 推荐范围：只推第 2 章 + 卡片分支
+  // 1) 首页顶栏不再有「首页内容」，课程页不再有「卡片」分支
+  check(await page.evaluate(() => !$('#td-home') && $$('#view header .round').length === 3), '首页顶栏只剩复习、学习计划、设置三个按钮');
+  await page.evaluate(() => go('course', { id: 'learn' })); await page.waitForSelector('#cnotes');
+  check(await page.evaluate(() => !$('#ccards') && !$('#ccl')), '课程页不再有「卡片」分支');
+  // 2) 学习范围在学习计划里：只学第 2 章
   await page.evaluate(() => go('today', {}, { tab: true })); await page.waitForTimeout(300);
   const ch2 = await page.evaluate(() => COURSES.get('learn').chapters[1].id);
-  await page.click('#td-home'); await page.waitForSelector('[data-rng="learn"]'); await page.click('[data-rng="learn"]'); await page.waitForSelector(`[data-br="${ch2}"]`);
-  check(await page.evaluate(() => !!$('[data-br="@cards"]')), '分支列表里有各章和「卡片」');
-  await page.click(`[data-br="${ch2}"]`); await page.waitForTimeout(150); await page.click('[data-br="@cards"]'); await page.waitForTimeout(150);
+  await page.click('#td-plan'); await page.waitForSelector('.sheet [data-rng="learn"]');
+  check(await page.evaluate(() => /全部章节/.test($('.sheet [data-rng="learn"]').textContent) && $$('.sheet [data-hk]').length === 5), '学习计划里有每门课的「学习范围」和「首页推送」五个开关');
+  await page.click('.sheet [data-rng="learn"]'); await page.waitForSelector(`[data-br="${ch2}"]`);
+  check(await page.evaluate(() => !$('[data-br="@cards"]')), '学习范围只列各章');
+  await page.click(`[data-br="${ch2}"]`); await page.waitForTimeout(150);
   await page.keyboard.press('Escape'); await page.waitForTimeout(400);
-  check(await page.evaluate(ch => (homeRange('learn') || []).join() === ch + ',@cards' && /等 2 个分支/.test($('[data-rng="learn"] .m').textContent), ch2), '课程范围可以只选部分分支');
+  check(await page.evaluate(ch => (homeRange('learn') || []).join() === ch && /第\s*2|2/.test($('.sheet [data-rng="learn"] .r').textContent), ch2), '选了第 2 章，学习计划里显示当前范围');
   await page.keyboard.press('Escape'); await page.waitForTimeout(400);
   await page.evaluate(() => { Daily.pr = null; refresh(); }); await page.waitForTimeout(300);
-  st = await page.evaluate(() => ({ chaps: [...new Set(Feed.queue.filter(it => !getSt(it)).map(it => SECS.get(it.sec).chap))], next: todayModel().courses[0]?.sec?.chap, cards: $$('.hcard').length }));
-  check(st.chaps.length === 1 && st.chaps[0] === ch2 && st.next === ch2 && st.cards >= 1, `新内容只来自选定的章，卡片分支仍显示（${st.chaps}）`);
-  await page.evaluate(ch => { homeCfg().range.learn = [ch]; saveState(); Daily.pr = null; refresh(); }, ch2); await page.waitForTimeout(300);
-  check(await page.evaluate(() => !$$('.hcard').length), '没选「卡片」分支时，这门课的卡片不上首页');
+  let st = await page.evaluate(() => ({ chaps: [...new Set(Feed.queue.filter(it => !getSt(it)).map(it => SECS.get(it.sec).chap))], next: todayModel().courses[0]?.sec?.chap }));
+  check(st.chaps.length === 1 && st.chaps[0] === ch2 && st.next === ch2, `新内容只来自选定的章（${st.chaps}）`);
   await page.evaluate(() => { delete homeCfg().range.learn; saveState(); });
-  // 3) 关掉新内容和复习：首页只剩课程里的卡片
-  await page.evaluate(() => { const H = homeCfg(); H.learn = false; H.review = false; saveState(); Daily.pr = null; refresh(); }); await page.waitForTimeout(300);
-  st = await page.evaluate(() => ({ posts: $$('#feed .post[data-pk]').length, cards: $$('.hcard').length, k: $$('.dayband .db-k').length }));
-  check(st.posts === 0 && st.cards === 2 && st.k === 1, `可以不推知识和题：首页只有卡片（${JSON.stringify(st)}）`);
-  // 4) 只有卡片的课程：目录为空也能创建
-  await page.evaluate(() => { const c = createCourse({ title: '日常', chapters: [] }); go('course', { id: c.id }); }); await page.waitForSelector('#ccards');
-  const cid = await page.evaluate(() => Nav.stack.at(-1).params.id);
-  check(await page.evaluate(id => COURSES.get(id)?.chapters.length === 0, cid), '可以新建只放卡片、没有章节的课程');
-  await page.click('#ccadd'); await page.waitForSelector('#hc-title');
-  check(await page.evaluate(id => $('#hc-course').value === id, cid), '在课程页添加卡片默认放进这门课');
-  await page.fill('#hc-title', '座右铭'); await page.fill('#hc-body', '日日精进'); await page.click('.sheet-wrap:last-child [data-ok]'); await page.waitForTimeout(400);
-  check(await page.evaluate(() => $$('#ccl [data-hedit]').length === 1), '卡片出现在课程的「卡片」分支里');
-  await page.evaluate(() => go('today', {}, { tab: true })); await page.waitForTimeout(400);
-  check(await page.evaluate(() => /日日精进/.test($('#hws')?.textContent || '')), '只有卡片的课程，卡片也会上首页');
-  // 5) AI 添加：AI 给出放进哪门课的卡片与推荐内容调整，校验后加入；AI 每日卡片自动生成今天的内容
-  await page.evaluate(async () => { await Platform.aiConfig.set({ provider: 'deepseek', kind: 'openai', key: 'sk-test', model: 'deepseek-chat', base: 'https://api.deepseek.com' }); await AI.reload(); homeCfg().learn = true; saveState(); });
-  await page.evaluate(() => homeAISheet()); await page.waitForSelector('#ha-in');
-  await page.click('[data-sg]'); await page.click('#ha-go'); await page.waitForSelector('#ha-ok', { timeout: 10000 });
-  const prev = await page.evaluate(() => $('#ha-out').textContent);
-  check(/不推荐新内容/.test(prev) && /3 道错题/.test(prev) && /学习的科学」添加AI 每日卡片「每日一句/.test(prev) && !/坏日期/.test(prev), 'AI 添加：先预览改动（含放进哪门课），无效卡片被丢弃');
-  await page.click('#ha-ok'); await page.waitForFunction(() => /Stay hungry/.test($('#hws')?.textContent || ''), null, { timeout: 10000 });
-  st = await page.evaluate(() => ({ H: homeCfg(), today: dayKey(), valid: homeCfg().cards.every(c => COURSES.has(c.course)), xss: !!$('#view script, #view img[src="x"]') }));
-  check(!st.H.learn && st.H.wrong === 3 && st.H.cards.some(c => c.type === 'ai' && c.course === 'learn' && c.by === 'ai' && c.ai?.day === st.today), 'AI 添加的范围生效，AI 每日卡片已生成今天的内容');
-  check(!st.xss && st.H.cards.some(c => c.body.includes('坚持')) && st.valid, 'AI 给的卡片内容经过转义，不存在的课程改放进默认课程');
-  // 6) AI 助手：update_home 工具确认后添加卡片
-  await page.evaluate(() => { aiSend('加一个考研倒计时'); }); // 不等待：工具在等用户确认
+  // 3) 首页推送：关掉新内容和复习，首页提示去学习计划
+  await page.click('#td-plan'); await page.waitForSelector('.sheet [data-hk="learn"]');
+  await page.click('.sheet [data-hk="learn"]'); await page.waitForTimeout(100); await page.click('.sheet [data-hk="review"]'); await page.waitForTimeout(100);
+  check(await page.evaluate(() => !homeCfg().learn && !homeCfg().review && $('.sheet [data-hk="learn"]').getAttribute('aria-checked') === 'false'), '学习计划里关掉「新内容」「到期复习」');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+  await page.evaluate(() => { Daily.pr = null; refresh(); }); await page.waitForTimeout(300);
+  st = await page.evaluate(() => ({ posts: $$('#feed .post[data-pk]').length, plan: !!$('#feed [data-plan]') }));
+  check(st.posts === 0 && st.plan, `不推新内容和复习时，首页提示去学习计划（${JSON.stringify(st)}）`);
+  await page.evaluate(() => { const H = homeCfg(); H.learn = true; H.review = true; saveState(); });
+  // 4) 旧版首页卡片：还没到的倒计时变成课程的目标日期，其余丢弃；配置被校正
+  const mig = await page.evaluate(() => { coursePlan('learn').target = ''; const d = addDays(dayKey(), 20); S().home = { learn: 'x', wrong: 999, range: { a: 'b', learn: ['@cards'] }, cards: [null, { type: 'count', course: 'learn', title: '期末', date: d }, { type: 'count', course: 'learn', date: '2000-01-01' }, { type: 'ai', course: 'learn', prompt: 'x' }] }; const H = homeCfg(); return { d, target: coursePlan('learn').target, cards: 'cards' in H, learn: H.learn, wrong: H.wrong, range: Object.keys(H.range).join() }; });
+  check(mig.target === mig.d && !mig.cards && mig.learn === true && mig.wrong === 30 && mig.range === '', `旧倒计时迁移成目标日期，旧卡片清掉，异常配置被校正（${JSON.stringify(mig)}）`);
+  await page.click('#db-open'); await page.waitForSelector('.sheet .stat3');
+  check(await page.evaluate(() => /距目标 20 天/.test($('.sheet').textContent)), '今日弹层里显示「距目标 20 天」');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+  // 5) AI 助手：update_home 只调推送，确认后生效，数值被校正
+  await page.evaluate(async () => { await Platform.aiConfig.set({ provider: 'deepseek', kind: 'openai', key: 'sk-test', model: 'deepseek-chat', base: 'https://api.deepseek.com' }); await AI.reload(); });
+  await page.evaluate(() => { aiSend('首页每天穿插几道错题'); }); // 不等待：工具在等用户确认
   await page.waitForSelector('[data-allow]', { timeout: 10000 }); await page.click('[data-allow]'); await page.waitForFunction(() => !Chat.busy, null, { timeout: 10000 });
-  check(await page.evaluate(() => homeCfg().cards.some(c => c.type === 'count' && c.date === '2026-12-26' && c.course === 'learn')), 'AI 助手可以往课程里加首页卡片（修改前征得同意）');
-  // 7) 删除课程时一起删掉它的卡片；备份里的异常配置被校正
-  check(await page.evaluate(async id => { const p = deleteCourse(COURSES.get(id)); await new Promise(r => setTimeout(r, 400)); $('.sheet [data-v="1"]').click(); await p; return !homeCfg().cards.some(c => c.course === id); }, cid), '删除课程时一起删除它的卡片');
-  check(await page.evaluate(() => { S().home = { learn: 'x', wrong: 999, range: { a: 'b' }, cards: [null, { type: 'evil', id: '../x', title: 1, on: 0, course: 'nope' }] }; const H = homeCfg(); return H.learn === true && H.wrong === 30 && !H.range.a && H.cards.length === 1 && H.cards[0].type === 'text' && /^h/.test(H.cards[0].id) && H.cards[0].course === 'learn'; }), '异常的首页配置自动校正');
+  st = await page.evaluate(() => homeCfg());
+  check(st.wrong === 3 && st.star === 10 && st.learn === true, `AI 助手调整首页推送（修改前征得同意，数值被校正）：${JSON.stringify(st)}`);
   await page.evaluate(() => go('today', {}, { tab: true })); await page.waitForTimeout(300);
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
@@ -978,7 +945,9 @@ await run('学情分析：分析模型、FSRS 参数个性化、PFA', async () =
     const f = fitPfa('learn'); return { few: few.ok === false, n: f.n, ll0: f.ll0, ll1: f.ll1, ok: f.ok };
   });
   check(pf.few && pf.n >= 500 && pf.ll0 > 0 && pf.ll1 > 0, `PFA：数据不足不启用；500 次作答时 PFA ${pf.ll1?.toFixed(3)} vs 掌握度基线 ${pf.ll0?.toFixed(3)}（${pf.ok ? '启用' : '不启用'}）`);
-  await page.evaluate(() => insightSettingsSheet()); await page.waitForSelector('#in-refit');
+  await page.evaluate(() => insightSettingsSheet()); await page.waitForSelector('#in-adv');
+  check(await page.evaluate(() => !$('#in-adv').open), '个性化参数和预测准确度默认收在「高级」里');
+  await page.click('#in-adv summary'); await page.waitForSelector('#in-refit', { state: 'visible' });
   await page.waitForTimeout(800); await page.locator('#in-refit').scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'insight-models'); // 数据变多后，页面显示后会在后台重新计算并刷新
   check(await page.locator('#in-fsrs').count() === 1, '设置「学情分析」里显示个性化状态和开关'); await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
@@ -1260,9 +1229,11 @@ await run('分段控件拖动与设置页', async () => {
   await drag('95%', '85%'); check(await ret() === .85, '分段控件向左拖动选中 85%');
   check(await page.locator('.segthumb').count() === 0, '拖动结束后不留滑块');
   check(Math.abs(await page.evaluate(() => scrollY) - sy0) < 2, '改设置后页面不跳回顶部');
-  check(await page.locator('[data-mr="50"] svg[data-icon="plus"]').count() === 1 && await page.locator('[data-mr="-50"] svg[data-icon="minus"]').count() === 1, '加减按钮使用图标');
-  await page.click('[data-mr="50"]'); await page.waitForTimeout(300);
-  check(await page.evaluate(() => plan().maxReview) === 250, '点加号增加复习上限');
+  check(await page.locator('#view [data-mr], #view #s-ext').count() === 0, '复习上限只在学习计划里调，设置页不再重复');
+  await page.evaluate(() => planSheet()); await page.waitForSelector('.sheet [data-mstep]');
+  check(await page.locator('.sheet [data-mstep][data-d="1"] svg[data-icon="plus"]').count() === 1 && await page.locator('.sheet [data-mstep][data-d="-1"] svg[data-icon="minus"]').count() === 1, '加减按钮使用图标');
+  await page.click('.sheet [data-mstep][data-d="1"]'); await page.waitForTimeout(300);
+  check(await page.evaluate(() => plan().maxReview) === 250, '学习计划里点加号增加复习上限');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
@@ -1377,36 +1348,6 @@ await run('可交互的函数图像：滑块、读数、提示、旋转体 3D', 
   const td = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   await td('touchStart', rb.x + rb.width * .5); for (let i = 1; i <= 10; i++) { await td('touchMove', rb.x + rb.width * (.5 + .045 * i)); await page.waitForTimeout(16); } await td('touchEnd'); await page.waitForTimeout(500);
   check(await page.locator('.dtl').count() === 1 && await page.evaluate(() => !!Detail.cur) && +(await r.inputValue()) > v0, '详解页里向右拖滑块：数值变大，详解页不会被滑走');
-  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
-  await ctx.close();
-});
-
-await run('添加卡片：切换类型时弹层高度不变', async () => {
-  const { page, ctx, errors } = await newPage();
-  await page.evaluate(() => homeCardSheet()); await page.waitForTimeout(600);
-  const geo = () => page.evaluate(() => { const r = $('.sheet').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height), Math.round($('.sheet [data-ok]').getBoundingClientRect().top)].join(','); });
-  const g = [];
-  for (const t of ['text', 'count', 'ai', 'text']) { await page.click(`.sheet [data-ty="${t}"]`); await page.waitForTimeout(400); g.push(await geo()); if (t === 'text' && g.length === 1) await page.fill('#hc-body', '本周目标'); }
-  check(new Set(g).size === 1, `文字 / 倒计时 / AI 每日之间切换，弹层位置和高度不变（${g[0]}）`);
-  check(await page.inputValue('#hc-body') === '本周目标', '切换类型后再切回来，已填的内容还在');
-  check(await page.evaluate(() => [...document.querySelectorAll('.hc-var [inert] textarea, .hc-var [inert] input')].every(e => { e.focus(); return document.activeElement !== e; })), '隐藏类型的输入框不能获得焦点');
-  // 倒计时日期：翻牌式年 / 月 / 日
-  await page.click('.sheet [data-ty="count"]'); await page.waitForTimeout(400);
-  const dv = () => page.inputValue('#hc-date'), d0 = await dv();
-  check(await page.locator('.fd-t').count() === 3 && /还有 30 天/.test(await page.locator('.fd-left').innerText()), `倒计时日期是翻牌式的年 / 月 / 日，默认 30 天后并写出还有几天（${d0}）`);
-  await page.click('[data-fd="d"] .fd-h.up'); await page.waitForTimeout(200);
-  const d1 = await dv(); check(d1 !== d0 && /还有 (31|1) 天|就是今天/.test(await page.locator('.fd-left').innerText()), `点日的上半块 +1（${d1}）`);
-  await page.click('[data-fd="m"] .fd-h.dn'); await page.waitForTimeout(200);
-  check((await dv()).slice(5, 7) !== d1.slice(5, 7), '点月的下半块 −1');
-  const yb = await page.locator('[data-fd="y"]').boundingBox(), cdp = await ctx.newCDPSession(page), y0 = +(await dv()).slice(0, 4);
-  const td = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: yb.x + yb.width / 2, y }] });
-  await td('touchStart', yb.y + 70); for (let i = 1; i <= 8; i++) { await td('touchMove', yb.y + 70 - i * 7); await page.waitForTimeout(16); } await td('touchEnd'); await page.waitForTimeout(300);
-  check(+(await dv()).slice(0, 4) === y0 + 2 && await page.locator('.sheet').count() === 1, '在年份上往上滑两格：年份 +2，弹层不会被拉下来');
-  await page.evaluate(() => { const i = $('#hc-date'); i.value = '2027-01-31'; }); await page.click('[data-fd="m"] .fd-h.up'); await page.waitForTimeout(200);
-  check(await dv() === '2027-02-28', '1 月 31 日改到 2 月时日自动变成 28 日');
-  await page.fill('#hc-title', '期末考试'); await page.click('.sheet [data-ok]'); await page.waitForTimeout(400);
-  const sv = await page.evaluate(() => homeCfg().cards.find(x => x.title === '期末考试'));
-  check(sv?.type === 'count' && sv.date === '2027-02-28' && !sv.body && !sv.prompt, '保存倒计时：只保存日期，不带其它类型里填过的内容');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
@@ -1526,6 +1467,14 @@ await run('设置精简、搜索笔记、清空记录', async () => {
   await ctx.close();
 });
 
+await run('旧数据迁移：书签并入收藏', async () => {
+  const { page, ctx, errors } = await newPage();
+  const r = await page.evaluate(() => { const ids = SECS.get('learn1s1').items.slice(0, 2).map(it => it.id); const m = { stars: { [ids[1]]: 1 }, bookmarks: { learn: [{ it: ids[0], sec: 'learn1s1', at: 1 }, { it: ids[1], sec: 'learn1s1', at: 2 }] } }; const changed = migrateState(m); return { changed, stars: Object.keys(m.stars).sort().join(), want: ids.slice().sort().join(), bm: 'bookmarks' in m, again: migrateState(m) }; });
+  check(r.changed && r.stars === r.want && !r.bm && !r.again, `旧的书签转成收藏，不重复，迁移只做一次（${JSON.stringify(r)}）`);
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('图标动效', async () => {
   const { page, ctx, errors } = await newPage();
   const iconAnims = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.target?.dataset?.icon).map(a => a.effect.target.dataset.icon));
@@ -1549,7 +1498,7 @@ await run('图标动效', async () => {
   await ctx.close();
 });
 
-await run('调整顺序；课程包带上卡片分支', async () => {
+await run('调整顺序；课程包不带卡片', async () => {
   const { page, ctx, errors } = await newPage();
   // 1) 小节里的知识点、题目调整顺序（内置课程也可以，刷新后保留）
   await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForSelector('#smore');
@@ -1564,21 +1513,12 @@ await run('调整顺序；课程包带上卡片分支', async () => {
   check(kept.k.join() === after.k.join() && kept.q.join() === after.q.join(), '重新打开 App 后顺序保留');
   await page.evaluate(() => startSection('learn1s1')); await page.waitForSelector('.post[data-pk]');
   check(await page.evaluate(k => Feed.queue[0]?.id === k, after.k[0]), '学习时按调整后的顺序出卡');
-  // 2) 课程「卡片」分支排序
-  await page.evaluate(() => { const H = homeCfg(); for (const t of ['甲', '乙', '丙']) H.cards.push(normHomeCard({ course: 'learn', type: 'text', title: t, body: t })); saveState(); go('course', { id: 'learn' }); });
-  await page.waitForSelector('#ccord'); await page.click('#ccord'); await page.waitForSelector('[data-osave]');
-  await page.click('[data-mv="0:2:-1"]'); await page.click('[data-osave]'); await page.waitForTimeout(400);
-  check(await page.evaluate(() => courseCards('learn').map(c => c.title).join() === '甲,丙,乙' && $$('#ccl [data-hedit] .t').map(e => e.textContent).join() === '甲,丙,乙'), '卡片分支可以调整顺序');
-  // 3) 课程包：导出带卡片（不带 AI 当天内容），另存导入后卡片跟着课程走
-  const pack = await page.evaluate(() => { homeCfg().cards.push(normHomeCard({ course: 'learn', type: 'ai', title: '每日一句', prompt: '名言', ai: { day: dayKey(), text: '旧内容' } })); saveState(); return coursePack(COURSES.get('learn'), false); });
-  check(pack.course.cards?.length === 4 && pack.course.cards.every(c => !c.ai && !c.id && !c.course), `课程包带上卡片分支（${pack.course.cards?.length} 张，不含当天 AI 内容）`);
-  pack.course.cards.push({ type: 'count', title: '坏', date: 'x' }, { type: 'text', title: '<b>x</b>', body: '<script>alert(1)</script>ok' });
-  const nid = await page.evaluate(p => { importPack(p, 'x'); return Nav.stack.at(-1).params.id; }, pack); await page.waitForSelector('#ccards');
-  const st = await page.evaluate(id => ({ n: courseCards(id).length, titles: courseCards(id).map(c => c.title).join(), xss: !!$('#view script') }), nid);
-  check(nid !== 'learn' && st.n === 5 && /甲,丙,乙/.test(st.titles) && !st.xss, `导入课程包：卡片放进新课程的卡片分支，无效卡片被丢弃（${st.n} 张）`);
-  // 4) 用课程包更新自建课程：同名卡片就地更新，自己加的卡片保留
-  const upd = await page.evaluate(id => { homeCfg().cards.push(normHomeCard({ course: id, type: 'text', title: '我自己的', body: '保留' })); const p = coursePack(COURSES.get(id), false); p.course.cards = [{ type: 'text', title: '甲', body: '甲·新' }, { type: 'text', title: '丁', body: '丁' }]; updateFromPack(COURSES.get(id), p.course); const cs = courseCards(id); return { 甲: cs.find(c => c.title === '甲')?.body, 丁: !!cs.find(c => c.title === '丁'), mine: !!cs.find(c => c.title === '我自己的'), n: cs.filter(c => c.title === '甲').length }; }, nid);
-  check(upd.甲 === '甲·新' && upd.丁 && upd.mine && upd.n === 1, '更新课程：同名卡片就地更新，新卡片加入，自己加的保留');
+  // 2) 课程包不再带首页卡片；旧课程包里的卡片导入时忽略
+  const pack = await page.evaluate(() => coursePack(COURSES.get('learn'), false));
+  check(!('cards' in pack.course), '导出的课程包不带卡片');
+  pack.course.cards = [{ type: 'text', title: '旧卡片', body: 'x' }];
+  const nid = await page.evaluate(p => { importPack(p, 'x'); return Nav.stack.at(-1).params.id; }, pack); await page.waitForSelector('#cnotes');
+  check(await page.evaluate(id => id !== 'learn' && COURSES.has(id) && !('cards' in homeCfg()), nid), '导入带卡片的旧课程包：课程正常导入，卡片被忽略');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });

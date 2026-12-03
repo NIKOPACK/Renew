@@ -32,7 +32,7 @@ function aiCreateCourse() {
   Chat.ctl?.abort(); Chat.cur = null; AIDraft = '我想新建一门课程：';
   go('ai', {}, { tab: true });
 }
-/* 按目录建课程（AI 助手的 create_course 和测试共用）；目录可以为空：只放卡片的课程 */
+/* 按目录建课程（AI 助手的 create_course 和测试共用）；目录可以先为空，之后再编辑 */
 function createCourse(o) {
   const id = 'u' + Date.now().toString(36);
   const course = { id, title: String(o.title || '').trim() || '新课程', cat: String(o.cat || '').trim() || '我的课程', desc: String(o.desc || '').trim(), color: PALETTE[COURSES.size % PALETTE.length],
@@ -60,6 +60,6 @@ async function deleteCourse(c) {
   for (const sec of courseSecs(c)) { Store.drop('sec/' + sec.id); for (const it of sec.items) ITEMS.delete(it.id); SECS.delete(sec.id); delete S().sec[sec.id]; }
   for (const pre of ['att/', 'ask/']) for (const k of Store.keys(pre)) { const d = Store.get(k), a = (d.a || []).filter(r => r.c !== c.id); if (a.length !== (d.a || []).length) { if (a.length) Store.put(k, { ...d, a }); else Store.drop(k); } }
   attReset(); Ask.list = null; Ask.ver++;
-  c.chapters.forEach(ch => CHAPS.delete(ch.id)); Store.drop('course/' + c.id); Store.drop('srs/' + c.id); Notes.of(c.id).forEach(n => Notes.del(n)); { const H = homeCfg(); H.cards = H.cards.filter(x => x.course !== c.id); delete H.range[c.id]; } COURSES.delete(c.id); delete plan().courses[c.id];
+  c.chapters.forEach(ch => CHAPS.delete(ch.id)); Store.drop('course/' + c.id); Store.drop('srs/' + c.id); Notes.of(c.id).forEach(n => Notes.del(n)); delete homeCfg().range[c.id]; COURSES.delete(c.id); delete plan().courses[c.id];
   saveState(); go('library', {}, { tab: true }); toast('已删除');
 }

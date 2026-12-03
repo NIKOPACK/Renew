@@ -4,6 +4,11 @@ function defaultState() {
   return { v: 2, plan: { courses: {}, maxReview: 200, retention: .9, extPerDay: 25 }, sec: {}, cur: {}, stats: {}, checkins: {}, stars: {}, hidden: {}, hiddenCourses: {}, log: [] };
 }
 const S = () => Store.docs['app/state'];
+/* 旧版本数据的迁移 */
+function migrateState(m) {
+  if (isPlainObj(m.bookmarks)) { for (const l of Object.values(m.bookmarks)) for (const b of Array.isArray(l) ? l : []) if (b?.it) m.stars[b.it] ||= 1; delete m.bookmarks; return true; } // 书签并入收藏
+  return false;
+}
 const P = () => Store.docs['app/prefs'];
 const plan = () => S().plan;
 const saveState = () => Store.put('app/state', S());

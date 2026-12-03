@@ -122,7 +122,6 @@ function itemMenu(p) {
   const it = p.it, starred = !!S().stars[it.id], st = getSt(it), hasNote = !!S().notes?.[it.id];
   menuSheet(TYPE_LABEL[it.t], [
     { icon: 'spark', label: '问 AI', run: () => askAI(it, p) },
-    typeof Speech !== 'undefined' && Speech.ok && { icon: 'speaker', label: Speech.isCard(it.id) ? '停止朗读' : '朗读卡片', run: () => Speech.toggleCard(p) },
     { icon: 'edit', label: hasNote ? '编辑笔记' : '写笔记', run: () => noteSheet(it, p) },
     { icon: 'star', label: starred ? '取消收藏' : '收藏', run: () => { if (starred) delete S().stars[it.id]; else S().stars[it.id] = 1; saveState(); toast(starred ? '已取消收藏' : '已收藏'); } },
     st && st.lapses && !st.cl && { icon: 'check', label: '移出错题本', run: () => { st.cl = 1; saveSrs(it.course); toast('已移出错题本'); } },
