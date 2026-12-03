@@ -3,7 +3,7 @@
 更新日期：2026-12-03
 生效日期：2026-12-03
 
-温新是一款开源的学习软件（源代码：github.com/NIKOPACK/Renew），包括 Android / iOS App、网页版，以及发布在 claude.ai 上的网页版（下称“claude.ai 版”）。本政策说明温新会处理哪些信息、存在哪里、什么时候会发给第三方，以及你可以怎样管理这些信息。
+温新是由 GitHub 用户 NIKOPACK（下称“开发者”或“我们”）开发和维护的开源学习软件（源代码：github.com/NIKOPACK/Renew），包括 Android / iOS App、网页版，以及发布在 claude.ai 上的网页版（下称“claude.ai 版”）。本政策说明温新会处理哪些信息、存在哪里、什么时候会发给第三方，以及你可以怎样管理这些信息。
 
 ## 一、概要
 
@@ -103,4 +103,5 @@
 
 如果你对本政策有任何疑问、意见或建议，请通过以下方式联系我们：
 
+- 开发者：NIKOPACK（github.com/NIKOPACK）
 - GitHub Issues：github.com/NIKOPACK/Renew/issues
