@@ -46,6 +46,8 @@ const NativeFS = {
 
 const Platform = {
   id: NATIVE ? 'app' : 'web', native: NATIVE, aiConfigurable: true,
+  /* 首次启动请用户同意用户协议和隐私政策（应用商店要求）；不同意时 Android 退出 App，iOS 不允许主动退出 */
+  needConsent: NATIVE, exit: NATIVE && CAP.getPlatform() === 'android' ? () => Plug('App')?.exitApp() : null,
   aiNeed: '先在「设置 → AI 服务」里填写 API Key', aiNeedShort: '先设置 AI 服务',
   cloudLabel: '', cloudSub: '', cloudNote: '',
   async init() {
@@ -58,6 +60,7 @@ const Platform = {
     app?.addListener('backButton', () => {
       if (VizView.cur) return VizView.cur();
       const sh = $$('.sheet-wrap').filter(x => x.style.pointerEvents !== 'none').pop(); if (sh) return $('[data-close]', sh).click();
+      if ($('.legal-gate')) return (app.minimizeApp || app.exitApp).call(app); // 还没同意协议：返回键只能离开 App
       if (Detail.cur) return Detail.cur();
       const b = $('#view [data-back]') || $('#view [data-close-s]') || $('#ch-back') || $('body > [data-navfix] [data-back], body > [data-navfix] [data-close-s]'); if (b) return b.click(); // 转场中返回栏临时在 body 上
       if (Nav.tab !== 'today') return go('today', {}, { tab: true });

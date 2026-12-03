@@ -33,9 +33,17 @@ function katexCSS(inline) {
   return fs.readFileSync(path.join(KX, 'katex.min.css'), 'utf8').replace(/src:url\(fonts\/([\w-]+)\.woff2\) format\("woff2"\)(,url\([^)]*\) format\("[\w]+"\))*/g, (_, f) =>
     `src:url(${inline ? 'data:font/woff2;base64,' + fs.readFileSync(path.join(KX, 'fonts', f + '.woff2')).toString('base64') : 'fonts/' + f + '.woff2'}) format("woff2")`);
 }
+// 隐私政策与用户协议：docs/ 下的 Markdown 是唯一来源，构建时嵌入 App；ver 取两份文件中较新的更新日期，变了就在 App 里重新征求同意
+function legal() {
+  const doc = f => r('docs/' + f).replace(/^# .*\n+/, '');
+  const privacy = doc('privacy.md'), terms = doc('terms.md');
+  const ver = [privacy, terms].map(s => (s.match(/更新日期：(\d{4}-\d{2}-\d{2})/) || [])[1]).sort().pop();
+  if (!ver) throw new Error('docs/privacy.md、docs/terms.md 缺少「更新日期：YYYY-MM-DD」');
+  return `const LEGAL = ${JSON.stringify({ ver, privacy, terms })};`;
+}
 // 平台文件在核心之前；late 文件（依赖核心定义的界面函数）插在启动模块之前
 function script(platformFiles, lateFiles = []) {
-  const parts = ['"use strict";', ...platformFiles.map(r)];
+  const parts = ['"use strict";', legal(), ...platformFiles.map(r)];
   for (const f of coreFiles) { if (f.endsWith('-boot.js')) parts.push(...lateFiles.map(r)); parts.push(r('src/js/' + f)); }
   const b64 = f => 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'resources', f)).toString('base64');
   const brand = b64('brand-mark.png'), brandDark = b64('brand-mark-dark.png');

@@ -842,10 +842,28 @@ html.native .md,html.native .md *{-webkit-user-select:text;user-select:text}
 .nb3.one .ib{margin:0}
 .nb3.one b{flex:1}
 .nb3.one .nb-go{margin:0}
-.hello2 .hi.hd{display:none}
-:root[data-skin="dark"] .hello2 .hi.hl,:root[data-theme="dark"]:not([data-skin]) .hello2 .hi.hl{display:none}
-:root[data-skin="dark"] .hello2 .hi.hd,:root[data-theme="dark"]:not([data-skin]) .hello2 .hi.hd{display:block}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]):not([data-skin]) .hello2 .hi.hl{display:none}:root:not([data-theme="light"]):not([data-skin]) .hello2 .hi.hd{display:block}}
+.hello2 .hi.hd,.legal-gate .hi.hd{display:none}
+:root[data-skin="dark"] :is(.hello2,.legal-gate) .hi.hl,:root[data-theme="dark"]:not([data-skin]) :is(.hello2,.legal-gate) .hi.hl{display:none}
+:root[data-skin="dark"] :is(.hello2,.legal-gate) .hi.hd,:root[data-theme="dark"]:not([data-skin]) :is(.hello2,.legal-gate) .hi.hd{display:block}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]):not([data-skin]) :is(.hello2,.legal-gate) .hi.hl{display:none}:root:not([data-theme="light"]):not([data-skin]) :is(.hello2,.legal-gate) .hi.hd{display:block}}
+/* 用户协议与隐私政策 */
+.lk{display:inline;padding:0;margin:0;font:inherit;color:var(--accent);background:none}
+.lockn{flex-wrap:wrap;text-align:center;line-height:1.5}
+.legal-gate{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;padding:max(24px,env(safe-area-inset-top,0px)) 16px max(24px,env(safe-area-inset-bottom,0px));background:var(--bg);overflow-y:auto;transition:opacity .26s}
+.legal-gate.out{opacity:0;pointer-events:none}
+.gated .tabbar{visibility:hidden}
+.lg-card{width:100%;max-width:420px;display:flex;flex-direction:column;align-items:center;gap:14px}
+.lg-card .hi{width:72px;height:72px;object-fit:contain}
+.lg-card h2{margin:0;font-size:22px;font-weight:700;letter-spacing:-.02em;text-align:center}
+.lg-b{align-self:stretch;color:var(--ink-2);font-size:15px;line-height:1.7}
+.lg-b p{margin:0 0 8px}
+.lg-b ul{margin:0;padding-left:1.2em}
+.lg-b li{margin:4px 0}
+.lg-acts{align-self:stretch;display:flex;gap:10px;margin-top:8px}
+.lg-acts .btn{flex:1}
+.lg-acts .btn.pri{flex:2}
+.md.legal h4{margin:20px 0 6px}
+.md.legal .tbl{margin:8px 0}
 
 /* 卡片头部：类型 · 高频 · 小节（课程用色点表示） · 更多 */
 .ph .hot{font-size:11px;font-weight:600;color:var(--bad);background:var(--bad-soft);padding:1px 7px;border-radius:9999px;line-height:1.5}

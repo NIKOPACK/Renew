@@ -21,6 +21,7 @@ async function boot() {
   });
   addEventListener('keydown', e => { if (e.key === 'Escape') { const sh = $$('.sheet-wrap').filter(x => x.style.pointerEvents !== 'none').pop(); if (sh) $('[data-close]', sh).click(); } });
   Nav.stack = [{ view: 'today' }]; render(true);
+  if (Platform.needConsent && P().legal !== LEGAL.ver) legalGate();
   Platform.started();
   aiP.then(() => { const vw = Nav.stack[Nav.stack.length - 1].view; if (vw === 'ai') refresh(); });
 }

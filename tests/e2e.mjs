@@ -48,7 +48,7 @@ function capMock() {
         async getPending() { return { notifications: load('notif').list || [] }; }, async cancel() { save('notif', { list: [] }); },
         async schedule({ notifications }) { save('notif', { list: notifications.map(n => ({ id: n.id, title: n.title })) }); }
       },
-      App: { addListener(ev, fn) { (window.__capL ||= {})[ev] = fn; return { remove() {} }; }, minimizeApp() { log('app', 'minimize'); } },
+      App: { addListener(ev, fn) { (window.__capL ||= {})[ev] = fn; return { remove() {} }; }, minimizeApp() { log('app', 'minimize'); }, exitApp() { log('app', 'exit'); } },
       StatusBar: { async setStyle(o) { log('statusbar', o.style); } },
       SplashScreen: { async hide() {} }
     }
@@ -93,6 +93,7 @@ async function newPage(opts = {}) {
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|favicon/.test(m.text())) errors.push(m.text()); });
   if (opts.native) await page.addInitScript(capMock);
   await page.goto(URL0); await page.waitForSelector('.dayband', { timeout: 20000 });
+  if (opts.native && opts.consent !== false) await page.evaluate(() => $('.legal-gate [data-lg="yes"]')?.click()); // App 首次启动的同意页（专门的测试见「模拟原生环境」）
   return { page, ctx, errors };
 }
 const shot = (page, n) => page.screenshot({ path: path.join(SHOTS, n + '.png') });
@@ -193,8 +194,30 @@ await run('自带 Key 的 AI（DeepSeek 与 Claude）', async () => {
 });
 
 await run('模拟原生环境（Capacitor）', async () => {
-  const { page, ctx, errors } = await newPage({ native: true });
+  const { page, ctx, errors } = await newPage({ native: true, consent: false });
   check(await page.evaluate(() => Platform.id) === 'app', '识别为 App 平台');
+  // 首次启动：用户协议与隐私政策
+  await page.waitForSelector('.legal-gate'); await page.waitForTimeout(300); await shot(page, 'legal-gate');
+  check(await page.evaluate(() => /欢迎使用温新/.test($('.legal-gate h2').textContent) && getComputedStyle($('.tabbar')).visibility === 'hidden'), '首次启动显示用户协议与隐私政策，盖住整个界面');
+  await page.click('.legal-gate [data-legal="privacy"]'); await page.waitForSelector('.sheet .md.legal'); await page.waitForTimeout(400); await shot(page, 'legal-privacy');
+  check(await page.evaluate(() => { const r = $('.sheet').getBoundingClientRect(), el = document.elementFromPoint(r.left + r.width / 2, r.top + 40); return $('.sheet h2').textContent === '隐私政策' && $('.sheet').contains(el) && /温新没有账号系统/.test($('.sheet .md').textContent) && !!$('.sheet .md table'); }), '从同意页点开隐私政策：弹层在同意页上面，正文和权限表格都在');
+  await page.evaluate(() => window.__capL.backButton()); await page.waitForTimeout(500);
+  check(await page.evaluate(() => !$('.sheet-wrap') && !!$('.legal-gate')), '返回键先关掉弹层，同意页还在');
+  await page.evaluate(() => window.__capL.backButton()); await page.waitForTimeout(300);
+  check((await page.evaluate(() => sessionStorage.getItem('log:app')))?.includes('minimize') && await page.evaluate(() => !!$('.legal-gate')), '没同意时返回键只能离开 App');
+  await page.evaluate(() => sessionStorage.setItem('log:app', '[]'));
+  await page.click('.legal-gate [data-lg="no"]'); await page.waitForSelector('.sheet .acts');
+  check(await page.evaluate(() => /不同意就无法使用温新/.test($('.sheet h2').textContent)), '点「不同意」先说明原因');
+  await page.click('.sheet [data-v="1"]'); await page.waitForTimeout(400);
+  check((await page.evaluate(() => sessionStorage.getItem('log:app')))?.includes('exit'), '仍不同意：Android 退出 App');
+  await page.click('.legal-gate [data-lg="yes"]'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => !$('.legal-gate') && P().legal === LEGAL.ver && getComputedStyle($('.tabbar')).visibility === 'visible'), '同意后进入 App，并记住同意的版本');
+  await page.evaluate(() => Store.flushAll()); await page.waitForTimeout(300);
+  await page.reload(); await page.waitForSelector('.dayband'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => !$('.legal-gate')), '同意过就不再显示');
+  await page.evaluate(() => { P().legal = '2000-01-01'; legalGate(); }); await page.waitForSelector('.legal-gate');
+  check(await page.evaluate(() => /已更新/.test($('.legal-gate h2').textContent)), '协议更新后重新征求同意');
+  await page.click('.legal-gate [data-lg="yes"]'); await page.waitForTimeout(400);
   await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(600); await page.click('#start'); await page.waitForSelector('.post .rate');
   await page.locator('.post .rate[data-g="3"]').first().click(); await page.waitForTimeout(300);
   await page.evaluate(() => window.__capL.appStateChange({ isActive: false })); await page.waitForTimeout(800);
@@ -1433,7 +1456,18 @@ await run('主动回忆：复习时先回忆再显示要点', async () => {
 
 await run('设置精简、搜索笔记、清空记录', async () => {
   const { page, ctx, errors } = await newPage();
+  check(await page.evaluate(() => !$('.legal-gate')), '网页版不弹同意页（不收集数据，也不经过应用商店）');
   await page.evaluate(() => go('settings')); await page.waitForTimeout(500);
+  await page.click('#view [data-legal="terms"]'); await page.waitForSelector('.sheet .md.legal');
+  check(await page.evaluate(() => $('.sheet h2').textContent === '用户协议' && /AI 生成的讲解/.test($('.sheet .md').textContent) && !/温新用户协议/.test($('.sheet .md').textContent)), '设置 → 关于 → 用户协议');
+  await page.click('.sheet [data-close]'); await page.waitForTimeout(400);
+  await page.click('#view [data-legal="privacy"]'); await page.waitForSelector('.sheet .md.legal');
+  check(await page.evaluate(() => $('.sheet h2').textContent === '隐私政策' && /更新日期：\d{4}-\d{2}-\d{2}/.test($('.sheet .md').textContent)), '设置 → 关于 → 隐私政策');
+  await page.click('.sheet [data-close]'); await page.waitForTimeout(400);
+  await page.click('#s-ai'); await page.waitForSelector('.sheet .lockn [data-legal]');
+  await page.click('.sheet .lockn [data-legal]'); await page.waitForTimeout(400);
+  check(await page.evaluate(() => $$('.sheet h2').map(x => x.textContent).join('|') === 'AI 服务|隐私政策'), 'AI 服务弹层说明内容会发给服务商，并能打开隐私政策');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300); await page.keyboard.press('Escape'); await page.waitForTimeout(400);
   check(await page.evaluate(() => !$('#view input[type=range]') && !$('#view .preview') && /阅读排版/.test($('#s-typo').textContent)), '设置页不再摊开排版滑块，只留「阅读排版」一行');
   check(await page.evaluate(() => { const g = $$('#view .gh').find(x => x.textContent.trim() === '复习'); return !!g && !!g.nextElementSibling.querySelector('#s-recall'); }), '「主动回忆」放在「复习」分组');
   await page.click('#s-typo'); await page.waitForSelector('.sheet #t-fs');

@@ -84,6 +84,7 @@ npm run ios          # 构建并用 Xcode 打开（需要 macOS）
 - [AI 服务](docs/ai-providers.md)：对话模型与分析模型、AI 作图、接口协议与隐私
 - [AI 学情分析与提分](docs/ai-learning-analysis.md)：录题、作答记录、学情模型与诊断报告的调研与方案
 - [发布](docs/release.md)：版本号、签名与自动发布
+- [隐私政策](docs/privacy.md)、[用户协议](docs/terms.md)：App 内「设置 → 关于」和首次启动时显示的就是这两份文件
 
 ## 参与贡献
 
@@ -99,4 +100,4 @@ npm run ios          # 构建并用 Xcode 打开（需要 macOS）
 
 ## English
 
-**Renew** is an open-source, feed-style flashcard app: scroll through knowledge cards and quizzes like a social feed, with FSRS spaced repetition, built-in vector diagrams (function plots, flowcharts, trees, arrays and linked lists, sequence diagrams) that both course content and the AI can draw, personal notes, bring-your-own-key AI (DeepSeek, Qwen, Kimi, GLM, Claude, OpenAI or any OpenAI-compatible endpoint, plus optional image models), and all data stored locally on your device. Built with plain JavaScript and [Capacitor](https://capacitorjs.com) for Android and iOS. The UI is currently in Chinese. Licensed under MIT.
+**Renew** is an open-source, feed-style flashcard app: scroll through knowledge cards and quizzes like a social feed, with FSRS spaced repetition, built-in vector diagrams (function plots, flowcharts, trees, arrays and linked lists, sequence diagrams) that both course content and the AI can draw, personal notes, bring-your-own-key AI (DeepSeek, Qwen, Kimi, GLM, Claude, OpenAI or any OpenAI-compatible endpoint), and all data stored locally on your device. Built with plain JavaScript and [Capacitor](https://capacitorjs.com) for Android and iOS. The UI is currently in Chinese. Licensed under MIT.
