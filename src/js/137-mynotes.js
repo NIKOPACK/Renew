@@ -1,4 +1,4 @@
-/* ============ 我的笔记：自己写的感悟与总结（AI 帮写、润色、扩写、提炼要点；插入本机图片） ============ */
+/* ============ 我的笔记：自己写的感悟与总结（AI 帮写、润色、扩写、提炼要点；插入本机图片）；编辑页见 138-note-editor.js ============ */
 /* 每篇笔记一个文档 note/<id>：{ id, course, sec, title, body(Markdown), imgs: { key: 文件引用 }, created, updated }
    正文里用单独一行 ![说明](img:key) 引用配图；图片文件存在本机文件区（claude.ai 中存云端文件区）。 */
 const Notes = {
@@ -17,6 +17,8 @@ const cardNotes = (c, sec) => (sec ? [sec] : courseSecs(c)).flatMap(s => secItem
 const fmtWhen = t => { const d = new Date(t), now = new Date(); const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; return d.toDateString() === now.toDateString() ? '今天 ' + hm : d.getFullYear() === now.getFullYear() ? `${d.getMonth() + 1}月${d.getDate()}日` : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`; };
 const IMG_MARK = /^!\[([^\]\n]*)\]\(img:([\w-]+)\)[ \t]*$/m;
 const noteSnippet = n => plain(String(n.body || '').replace(new RegExp(IMG_MARK.source, 'gm'), '')).replace(/\s+/g, ' ').trim().slice(0, 90);
+/* 列表里显示的文字行：去掉图片和代码块，每行转成纯文本 */
+const noteLines = n => String(n.body || '').replace(/```[\s\S]*?```/g, '').replace(new RegExp(IMG_MARK.source, 'gm'), '').split('\n').map(l => plain(l)).filter(Boolean);
 const noteFirstImg = n => { const m = String(n.body || '').match(IMG_MARK); return m && n.imgs?.[m[2]] ? m[2] : Object.keys(n.imgs || {})[0]; };
 /* 正文 → HTML：按图片标记切开，图片位置放占位，之后异步填充 */
 function noteHTML(n) {
@@ -106,9 +108,11 @@ function aiWriteSheet({ title, form = '', auto = !form, prompt, actions }) {
 const noteTabs = (c, s, cur) => { const n = Notes.of(c.id, s?.id).length + cardNotes(c, s).length;
   return `<div class="seg ntab"><button data-ntab="read" aria-pressed="${cur === 'read'}">讲义</button><button data-ntab="mine" aria-pressed="${cur === 'mine'}">我的笔记${n ? ` <span class="n">${n}</span>` : ''}</button></div>`; };
 function bindNoteTabs(v) { $$('[data-ntab]', v).forEach(b => b.onclick = () => { const top = Nav.stack[Nav.stack.length - 1], cur = top.params.tab || 'read'; if (cur === b.dataset.ntab) return; const dir = b.dataset.ntab === 'mine' ? 1 : -1; top.params = { ...top.params, tab: b.dataset.ntab, jump: undefined }; top.y = 0; render(false); const tb = $('.ntab'); if (tb) { const els = []; for (let n = tb.nextElementSibling; n; n = n.nextElementSibling) els.push(n); Motion.swap(els, dir); } }); }
+/* 没写标题时第一行当标题，摘要从第二行开始，不重复显示同一句话（同备忘录） */
 function noteCard(n, showCourse) {
-  const sec = n.sec && SECS.get(n.sec), k = noteFirstImg(n), sn = noteSnippet(n), c = showCourse && COURSES.get(n.course);
-  return `<button class="ncard" data-note="${n.id}"><span class="grow"><b>${esc(n.title.trim() || sn.slice(0, 18) || '无标题笔记')}</b>${sn ? `<p>${esc(sn)}</p>` : ''}<span class="m">${c ? esc(c.title) + ' · ' : ''}${sec ? esc(sec.title) + ' · ' : ''}${fmtWhen(n.updated)}</span></span>${k ? `<span class="nth"><img data-nimg="${esc(k)}" alt=""></span>` : ''}</button>`;
+  const sec = n.sec && SECS.get(n.sec), k = noteFirstImg(n), c = showCourse && COURSES.get(n.course), L = noteLines(n), tt = n.title.trim();
+  const title = tt || L[0]?.slice(0, 40) || '无标题笔记', sn = (tt ? L : L.slice(1)).join(' ').slice(0, 90);
+  return `<button class="ncard" data-note="${n.id}"><span class="grow"><b>${esc(title)}</b>${sn ? `<p>${esc(sn)}</p>` : ''}<span class="m">${c ? esc(c.title) + ' · ' : ''}${sec ? esc(sec.title) + ' · ' : ''}${fmtWhen(n.updated)}</span></span>${k ? `<span class="nth"><img data-nimg="${esc(k)}" alt=""></span>` : ''}</button>`;
 }
 function viewMyNotes({ course, sec }) {
   const v = $('#view'), c = COURSES.get(course), s = sec && SECS.get(sec); if (!c) return back();
@@ -138,74 +142,6 @@ function myNotesMD(c, s) {
 }
 function newNote({ course, sec, ai }) { const n = Notes.create({ course, sec: sec || null }); go('note', { id: n.id, fresh: 1, ai: ai ? 1 : 0 }); }
 
-/* ---- 笔记编辑页 ---- */
-let noteSaveTimer = 0;
-function viewNote({ id }) {
-  const n = Notes.get(id), v = $('#view'); if (!n) return back();
-  n.imgs ||= {}; const c = COURSES.get(n.course), top = Nav.stack[Nav.stack.length - 1];
-  const mode = top.params.mode || (top.params.fresh || !n.body.trim() ? 'edit' : 'read');
-  const sec = n.sec && SECS.get(n.sec);
-  const link = `<button class="nlink" id="ne-sec">${c ? courseMark(c) : ''}<span>${esc(c?.title || '')}${sec ? ' · ' + esc(sec.title) : ' · 关联小节'}</span>${ico('down')}</button>`;
-  const tools = [['draft', 'spark', '帮我写'], ['polish', 'wand', '润色'], ['expand', 'grow', '扩写'], ['points', 'listck', '提炼要点'], ['pic', 'imgadd', '插入图片']];
-  v.innerHTML = appbar('', `<button class="ibtn" id="ne-mode" aria-label="${mode === 'edit' ? '预览' : '编辑'}">${ico(mode === 'edit' ? 'eye' : 'edit')}</button><button class="ibtn" id="ne-more" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap"><div class="stack ned" style="padding-top:6px">
-  ${link}
-  ${mode === 'edit' ? `<input class="ntitle" id="ne-title" placeholder="标题" maxlength="80" value="${esc(n.title)}">
-  <textarea class="nbody" id="ne-body" placeholder="收获、疑问、联想…"></textarea>
-  ${Object.keys(n.imgs).length ? `<div class="nimgs">${Object.keys(n.imgs).map(k => `<span class="nth" data-k="${esc(k)}"><img data-nimg="${esc(k)}" alt="配图"><button class="rm" data-rm="${esc(k)}" aria-label="删除图片">${ico('x')}</button></span>`).join('')}</div>` : ''}
-  <div class="ntools" role="toolbar" aria-label="AI 工具">${tools.map(([k, i, l]) => `<button class="chip" data-tool="${k}">${ico(i)}${l}</button>`).join('')}</div>
-  <div class="small nsaved" id="ne-saved">${n.body || n.title ? '已自动保存' : '内容会自动保存'}</div>`
-    : `<article class="card doc nread"><h1>${esc(n.title.trim() || '无标题笔记')}</h1><div class="small" style="margin:-4px 0 12px">${fmtWhen(n.updated)}</div><div class="md">${noteHTML(n)}</div></article>
-  <button class="btn soft block" id="ne-edit">${ico('edit')}编辑</button>`}
-  </div></div>`;
-  const save = () => { clearTimeout(noteSaveTimer); Notes.save(n); const sv = $('#ne-saved'); if (sv) sv.textContent = '已自动保存 · ' + fmtWhen(n.updated); };
-  const later = () => { clearTimeout(noteSaveTimer); noteSaveTimer = setTimeout(save, 600); };
-  const leave = () => { clearTimeout(noteSaveTimer); if (Notes.empty(n)) Notes.del(n); else if (mode === 'edit') save(); back(); };
-  $('[data-back]', v).onclick = leave;
-  const setMode = m => { if (mode === 'edit') save(); top.params = { ...top.params, mode: m, fresh: 0 }; render(false); };
-  $('#ne-mode').onclick = () => setMode(mode === 'edit' ? 'read' : 'edit');
-  $('#ne-edit')?.addEventListener('click', () => setMode('edit'));
-  $('#ne-sec').onclick = () => { if (!c) return; menuSheet('关联小节', [{ icon: 'x', label: '不关联小节', run: () => { n.sec = null; save(); refresh(); } },
-    ...courseSecs(c).map(x => ({ icon: x.id === n.sec ? 'check' : 'doc', label: x.title, sub: CHAPS.get(x.chap)?.title, run: () => { n.sec = x.id; save(); refresh(); } }))]); };
-  $('#ne-more').onclick = () => menuSheet('笔记', [
-    { icon: 'download', label: '导出为 Markdown', run: () => Files.save((n.title.trim() || '笔记') + '.md', noteMD(n), 'text/markdown') },
-    { icon: 'list', label: '复制全文', run: () => copyText(noteMD(n)) },
-    { icon: 'trash', label: '删除笔记', cls: 'danger', run: async () => { if (!await confirmBox('删除笔记', '删除后不能恢复。', '删除', true)) return; clearTimeout(noteSaveTimer); Notes.del(n); back(); toast('已删除'); } }
-  ]);
-  hydrateImgs(v, n);
-  if (mode !== 'edit') return;
-  const ta = $('#ne-body', v), ti = $('#ne-title', v);
-  ta.value = n.body;
-  const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.max(220, ta.scrollHeight + 2) + 'px'; };
-  requestAnimationFrame(grow);
-  ti.oninput = () => { n.title = ti.value; later(); };
-  ta.oninput = () => { n.body = ta.value; grow(); later(); };
-  if (top.params.fresh && !top.params.ai) setTimeout(() => (n.title ? ta : ti).focus(), 350);
-  /* 选中文字时只处理选中部分（点工具按钮后文本框失焦，选区仍保留在文本框上） */
-  const pick = () => { const a = ta.selectionStart, b = ta.selectionEnd, t = ta.value.slice(a, b); return b > a && t.trim() ? { a, b, text: t } : null; };
-  const setBody = t => { n.body = t; ta.value = t; grow(); save(); Motion.haptic('ok'); };
-  const insertAt = (pos, t) => { const b = n.body, pre = b.slice(0, pos), post = b.slice(pos); const glue = s => s && !/\n\n$/.test(s) ? (/\n$/.test(s) ? '\n' : '\n\n') : ''; setBody(pre + glue(pre) + t.trim() + (post && !/^\n/.test(post) ? '\n\n' : '') + post); };
-  const append = t => insertAt(n.body.length, t);
-  const cursor = () => ta.selectionEnd ?? n.body.length;
-  const putImage = async res => { const k = await addNoteImage(n, res); insertAt(cursor(), `![配图](img:${k})`); refresh(); toast('已插入图片'); };
-  const T = {
-    draft: () => noteDraftSheet(n, async (t, imgs) => { for (const b of imgs) { const k = await addNoteImage(n, { blob: b }); t += `\n\n![配图](img:${k})`; } append(t); refresh(); }),
-    polish: () => { const p = pick(), src = p ? p.text : n.body; if (!src.trim()) return toast('先写点内容再润色');
-      aiWriteSheet({ title: p ? '润色选中内容' : '润色', prompt: () => `你在帮一位学生润色自己写的学习笔记（课程「${c?.title || ''}」）。修正错别字和不通顺的句子，让表达更清楚、有条理；保持第一人称、原有观点和语气，不要增加新观点，不要删掉内容。${NOTE_RULES}\n\n笔记原文：\n${src}`,
-        actions: [{ label: '替换原文', pri: true, run: t => p ? setBody(n.body.slice(0, p.a) + t + n.body.slice(p.b)) : setBody(t) }] }); },
-    expand: () => { const p = pick(), src = p ? p.text : n.body; if (!src.trim()) return toast('先写几句想法，AI 再帮你扩写');
-      aiWriteSheet({ title: p ? '扩写选中内容' : '扩写', prompt: () => `你在帮一位学生扩写自己的学习笔记。保持原意、第一人称和原有结构，补充解释、具体例子以及与课程知识点的联系（参考下面的课程资料，不要编造学生没提过的个人经历），篇幅约为原来的 1.5~2 倍。${NOTE_RULES}\n\n课程资料：\n${noteCtx(n)}\n\n要扩写的内容：\n${src}`,
-        actions: [{ label: '插入到后面', run: t => insertAt(p ? p.b : n.body.length, t) }, { label: '替换原文', pri: true, run: t => p ? setBody(n.body.slice(0, p.a) + t + n.body.slice(p.b)) : setBody(t) }] }); },
-    points: () => { if (!n.body.trim()) return toast('笔记还是空的');
-      aiWriteSheet({ title: '提炼要点', prompt: () => `把下面这篇学习笔记提炼成 3~6 条要点，每条一句话，用 Markdown 列表输出，第一行写「**要点**」。只输出这些内容。\n\n${n.body.replace(new RegExp(IMG_MARK.source, 'gm'), '')}`,
-        actions: [{ label: '放到末尾', run: t => append(t) }, { label: '放到开头', pri: true, run: t => insertAt(0, t) }] }); },
-    pic: () => { const i = h('<input type="file" accept="image/*" hidden>'); document.body.append(i); i.onchange = async () => { const f = i.files[0]; i.remove(); if (f) putImage({ blob: f }); }; i.click(); }
-  };
-  $$('[data-tool]', v).forEach(b => b.onclick = () => T[b.dataset.tool]());
-  $$('[data-rm]', v).forEach(b => b.onclick = async e => { e.stopPropagation(); const k = b.dataset.rm; if (!await confirmBox('删除图片', '图片会从这篇笔记中移除。', '删除', true)) return;
-    Files.del(n.imgs[k]); delete n.imgs[k]; n.body = n.body.replace(new RegExp(`^!\\[[^\\]\\n]*\\]\\(img:${k}\\)[ \\t]*\\n?`, 'gm'), ''); save(); refresh(); });
-  $$('.nth[data-k]', v).forEach(x => x.onclick = () => { if (!new RegExp(`\\(img:${x.dataset.k}\\)`).test(n.body)) { insertAt(cursor(), `![配图](img:${x.dataset.k})`); toast('已插入到正文'); } else toast('这张图已在正文中，可以点右上角预览'); });
-  if (top.params.ai) { top.params = { ...top.params, ai: 0 }; setTimeout(() => T.draft(), 380); }
-}
 /* 帮我写：像普通对话一样说要求、加图片 / 视频 / 文件 / 链接，AI 结合学习记录写笔记，可以接着让它改 */
 function noteDraftSheet(n, done) {
   const c = COURSES.get(n.course), secs = n.sec && SECS.has(n.sec) ? [SECS.get(n.sec)] : c ? recentSecs(c) : [];
