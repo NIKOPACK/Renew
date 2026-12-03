@@ -38,7 +38,11 @@ function katexCSS(inline) {
 function script(target) {
   const segs = segments(target);
   const bad = lintTarget(target, segs, { onlyRedeclare: true });
-  if (bad.length) { report(bad); console.error(`\n${target}：上面这些顶层名字重复定义了（拼接后后一个会覆盖前一个），构建中止`); process.exit(1); }
+  if (bad.length) {
+    report(bad, { oneTarget: true });
+    console.error(`\n${target}：${bad.some(p => p.fatal) ? '有语法错误' : '上面这些顶层名字重复定义了（拼接后后一个会覆盖前一个）'}，构建中止`);
+    process.exit(1);
+  }
   const b64 = f => 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'resources', f)).toString('base64');
   const brand = b64('brand-mark.png'), brandDark = b64('brand-mark-dark.png');
   return join(segs).replaceAll('__VERSION__', pkg.version).replaceAll('__BRAND_MARK_DARK__', brandDark).replaceAll('__BRAND_MARK__', brand);

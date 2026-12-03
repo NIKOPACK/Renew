@@ -25,6 +25,7 @@ const noteSnippet = n => plain(String(n.body || '').replace(new RegExp(IMG_MARK.
 const noteLines = n => String(n.body || '').replace(/```[\s\S]*?```/g, '').replace(new RegExp(IMG_MARK.source, 'gm'), '').split('\n').map(l => plain(l)).filter(Boolean);
 const noteFirstImg = n => { const m = String(n.body || '').match(IMG_MARK); return m && n.imgs?.[m[2]] ? m[2] : Object.keys(n.imgs || {})[0]; };
 const IMG_URLS = new Map();
+/** @param {FileRef | null | undefined} ref */
 async function noteImgSrc(ref) {
   if (!ref) return ''; if (ref.u) return ref.u;
   const k = JSON.stringify(ref); if (IMG_URLS.has(k)) return IMG_URLS.get(k);
@@ -41,6 +42,7 @@ async function shrinkImage(blob, max = 1600) {
     return await new Promise(r => cv.toBlob(b => r(b || blob), 'image/jpeg', .86));
   } catch { return blob; }
 }
+/** @param {Note} n @param {{ blob?: Blob, url?: string }} res @returns {Promise<string>} 图片 key */
 async function addNoteImage(n, res) {
   const key = 'i' + Date.now().toString(36);
   n.imgs ||= {}; n.imgs[key] = res.blob ? await Files.put(await shrinkImage(res.blob), 'image/jpeg') : { u: res.url };

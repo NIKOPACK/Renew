@@ -4,11 +4,12 @@
 //       node scripts/typecheck.mjs --sum    只按文件汇总错误数
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { ROOT, segments, join, locator } from './sources.mjs';
 
 const TYPES = fs.readdirSync(path.join(ROOT, 'src/types')).filter(f => f.endsWith('.d.ts')).map(f => path.join(ROOT, 'src/types', f));
-const TSC = path.join(ROOT, 'node_modules/.bin/tsc');
+// 用当前的 node 直接运行 tsc 入口脚本：不依赖 .bin 里的 shell 脚本 / .cmd，Windows 上也能用
+const TSC = path.join(ROOT, 'node_modules/typescript/bin/tsc');
 
 function check(target) {
   const OUT = path.join(ROOT, 'build/typecheck', target), segs = segments(target);
@@ -19,15 +20,17 @@ function check(target) {
     compilerOptions: { allowJs: true, checkJs: true, noEmit: true, strict: false, skipLibCheck: true, target: 'ES2022', lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [] },
     files: ['script.js', ...TYPES.map(f => path.relative(OUT, f))],
   }, null, 2));
-  let out = '';
-  try { execFileSync(TSC, ['-p', OUT, '--pretty', 'false'], { encoding: 'utf8', stdio: 'pipe' }); }
-  catch (e) { out = (e.stdout || '') + (e.stderr || ''); if (!out.trim()) throw e; }
+  const r = spawnSync(process.execPath, [TSC, '-p', OUT, '--pretty', 'false'], { encoding: 'utf8' });
+  if (r.error) throw r.error;
+  const out = (r.stdout || '') + (r.stderr || '');
   const at = locator(segs), rows = [];
   for (const l of out.split('\n')) {
     const m = l.match(/script\.js\((\d+),(\d+)\): error (TS\d+): (.*)$/);
     if (m) rows.push({ target, ...at(+m[1]), col: +m[2], code: m[3], msg: m[4] });
     else if (/error TS/.test(l)) rows.push({ target, file: l.replace(/\(.*$/, ''), line: 0, col: 0, code: '', msg: l });
   }
+  // tsc 没正常跑完（缺少原生包、配置错误等）却没有解析出错误：原样报出来，不能当成通过
+  if (r.status !== 0 && !rows.length) rows.push({ target, file: '(tsc 没能运行)', line: 0, col: 0, code: `exit ${r.status}`, msg: out.trim() || '没有输出' });
   return rows;
 }
 

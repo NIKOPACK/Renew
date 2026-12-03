@@ -143,18 +143,18 @@ interface CardState {
   due?: number;
   /** 间隔天数，0 表示当天再来 */
   ivl?: number;
-  /** 外部课程的卡片 */
-  ext?: any;
-  /** 已移出错题本 */
-  cl?: any;
-  /** 已攻克的错题 */
-  won?: any;
+  /** 外部课程按进度标成已学的卡片（还没真正复习过） */
+  ext?: 1;
+  /** 1 = 已移出错题本（手动移出或已攻克），0 = 放回错题本；再答错时删掉 */
+  cl?: 0 | 1;
+  /** 攻克时间，0 = 放回错题本；再答错时删掉 */
+  won?: number;
 }
 
 interface SrsDoc { c: Record<string, CardState>; _t?: number }
 
-/** 文件引用（115-files.js）：a 云端文件 id；l 本机文件 key；m 只在本次打开时的内存里 */
-interface FileRef { a?: string; l?: string; m?: string; size?: number }
+/** 文件引用（115-files.js）：a 云端文件 id；l 本机文件 key；m 只在本次打开时的内存里；u 外链图片地址（笔记里插入的网络图片） */
+interface FileRef { a?: string; l?: string; m?: string; u?: string; size?: number }
 
 /** 我的笔记 note/<id> */
 interface Note {
