@@ -5,6 +5,7 @@ const Cap = { qs: [], course: '', scope: 'all', imgs: [], urls: [], stage: '', t
 const capC = cid => cid === '_new' ? [...COURSES.values()].find(x => !x.builtin && x.title === '我的题目') || { id: '_new', title: '我的题目', chapters: [] } : COURSES.get(cid);
 const CAP_TYPES = { choice: '单选', multi: '多选', tf: '判断', qa: '其他' };
 function capSecs(cid) { const c = COURSES.get(cid); return c ? courseSecs(c) : []; }
+/** @param {{ course?: string, files?: File[] }} [o] */
 function captureSheet({ course, files } = {}) {
   const cs = shownCourses(), st = { src: files?.length ? 'img' : 'img', scope: 'all', course: COURSES.has(course) ? course : activeCourses()[0]?.id || cs[0]?.id || '_new', files: files || [], text: '' };
   const body = h(`<div style="display:flex;flex-direction:column;gap:14px">
@@ -93,7 +94,7 @@ async function capRecognize(c, imgs, text, scope = 'all', signal) {
   const p = recogPrompt(c, imgs.length, text), opt = { cache: false, signal, ...(imgs.length ? { images: imgs } : {}) }, F = AI.pick(imgs.length > 0).fn;
   const [r1, r2] = await Promise.allSettled([F.json(p, opt), F.json(p, opt)]);
   if (r1.status !== 'fulfilled' && r2.status !== 'fulfilled') throw r1.reason;
-  const A = (r1.status === 'fulfilled' ? r1.value : r2.value)?.questions || [], B = r1.status === 'fulfilled' && r2.status === 'fulfilled' ? r2.value?.questions || [] : null;
+  const A = (r1.status === 'fulfilled' ? r1.value : r2.status === 'fulfilled' ? r2.value : undefined)?.questions || [], B = r1.status === 'fulfilled' && r2.status === 'fulfilled' ? r2.value?.questions || [] : null;
   const qa = A.map(q => cleanQ(q, c, imgs.length)).filter(q => q.stem), qb = B ? B.map(q => cleanQ(q, c, imgs.length)).filter(q => q.stem) : null, out = [];
   for (let i = 0; i < qa.length; i++) {
     const a = qa[i], b = qb ? qb.find(x => x.page === a.page && x.no && x.no === a.no) || (qb.length === qa.length ? qb[i] : null) : null;

@@ -59,7 +59,7 @@ const JSON_HINT = '\n\n只输出一个 JSON，不要任何解释文字，不要�
 async function anthropicClient(cfg) {
   if (!window.Anthropic) await loadScript(VENDOR.anthropic);
   // 用户自己的 Key 只保存在本机并直接发往 Anthropic，所以允许在客户端使用
-  return new Anthropic({ apiKey: cfg.key, dangerouslyAllowBrowser: true, ...(cfg.base ? { baseURL: cfg.base } : {}), maxRetries: 2 });
+  return new window.Anthropic({ apiKey: cfg.key, dangerouslyAllowBrowser: true, ...(cfg.base ? { baseURL: cfg.base } : {}), maxRetries: 2 });
 }
 function anthropicErr(e, text) {
   const A = window.Anthropic;
@@ -74,6 +74,7 @@ function anthropicErr(e, text) {
 }
 async function anthropicRun(cfg, input, opts = {}) {
   const client = await anthropicClient(cfg), signal = opts.signal;
+  /** @type {{ role: string, content: any[] }[]} */
   const msgs = normInput(input).map(m => ({ role: m.role, content: [{ type: 'text', text: m.content }] }));
   if (opts.images?.length) { const last = msgs.filter(m => m.role === 'user').pop(); const imgs = await Promise.all(opts.images.map(imgPart)); last.content.unshift(...imgs.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } }))); }
   const tools = opts.tools || [], defs = tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema, eager_input_streaming: true }));
@@ -169,6 +170,7 @@ async function oaTurn(cfg, body, signal, onDelta) {
 async function openaiRun(cfg, input, opts = {}) {
   if (!cfg.model) throw AIErr('no_model');
   const signal = opts.signal, tools = opts.tools || [];
+  /** @type {any[]} 之后会追加带 tool_calls / tool_call_id 的消息 */
   const msgs = normInput(input).map(m => ({ role: m.role, content: m.content }));
   if (opts.images?.length) {
     const last = msgs.filter(m => m.role === 'user').pop(), imgs = await Promise.all(opts.images.map(imgPart));

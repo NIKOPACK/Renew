@@ -1,7 +1,11 @@
 /* ============ 工具 ============ */
+/* 取 / 建页面元素。类型检查只管数据结构，页面元素一律按 any 处理（不必到处标注 HTMLInputElement 之类） */
+/** @type {(s: string, el?: ParentNode) => any} */
 const $ = (s, el = document) => el.querySelector(s);
+/** @type {(s: string, el?: ParentNode) => any[]} */
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/** @type {(html: string) => any} */
 const h = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const clone = o => o == null ? o : JSON.parse(JSON.stringify(o));
@@ -16,7 +20,7 @@ function dayKey(ts = Date.now()) { const d = new Date(ts - CUT); return `${d.get
 function dayStart(ts = Date.now()) { const d = new Date(ts - CUT); d.setHours(0, 0, 0, 0); return d.getTime() + CUT; }
 const endOfToday = () => dayStart() + DAY;
 function keyToDate(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); }
-function daysBetween(a, b) { return Math.round((keyToDate(b) - keyToDate(a)) / DAY); }
+function daysBetween(a, b) { return Math.round((keyToDate(b).getTime() - keyToDate(a).getTime()) / DAY); }
 function addDays(k, n) { const d = keyToDate(k); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
 const WEEK = '日一二三四五六';
 function fmtIvl(ms) {

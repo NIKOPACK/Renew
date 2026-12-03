@@ -1,5 +1,6 @@
 /* ============ 界面（v4：iOS 风格） ============ */
 /* 课程封面：按课程名、分类中的关键词选学科图标（课程可用 icon 字段指定），渐变底 + 白色双色图标 */
+/** @type {[RegExp, string][]} */
 const TOPIC_ICONS = [
   [/数据结构|算法|algorithm|data struct|leetcode/i, 'tree'], [/组成原理|计算机组成|体系结构|硬件|芯片|cpu|电路|单片机/i, 'cpu'],
   [/操作系统|linux|unix|shell|命令行|\bos\b/i, 'terminal'], [/计算机网络|网络|tcp|http|通信/i, 'network'],
@@ -11,7 +12,7 @@ const TOPIC_ICONS = [
   [/音乐|music|乐理/i, 'music'], [/美术|设计|绘画|艺术|design|art/i, 'palette'], [/语文|文学|古诗|写作|阅读|作文/i, 'nib'],
   [/考研|考试|备考|exam/i, 'student']
 ];
-const courseIcon = c => c.icon && IC[c.icon] ? c.icon : (TOPIC_ICONS.find(([re]) => re.test(`${c.title} ${c.cat || ''}`)) || [, 'bookopen'])[1];
+const courseIcon = c => c.icon && IC[c.icon] ? c.icon : (TOPIC_ICONS.find(([re]) => re.test(`${c.title} ${c.cat || ''}`)) || ['', 'bookopen'])[1];
 const courseMark = (c, cls = 'tico') => `<span class="${cls}" style="--c:${c.color}">${tileIco(courseIcon(c))}</span>`;
 const coverHTML = (c, extra = '') => `<div class="cover" style="--c:${c.color}"><span class="cat">${esc(c.cat)}</span><b>${esc(c.title)}</b><span class="art">${tileIco(courseIcon(c))}</span>${extra}</div>`;
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
@@ -199,6 +200,7 @@ function causeRow(p) {
 }
 function rateBar(p, n) {
   const base = p.g != null ? p.snap : getSt(p.it), now = Date.now(), st = p.g != null ? getSt(p.it) : null;
+  /** @type {[number, string][]} */
   const opts = n === 3 ? [[1, '没懂'], [3, '记住了'], [4, '太简单']] : [[1, '忘了'], [2, '模糊'], [3, '记得'], [4, '简单']];
   return `${st ? `<div class="rated">${fmtNext(st)}</div>` : ''}<div class="rates ${n === 3 ? 'r3' : ''} ${p.g != null ? 'done' : ''}">${opts.map(([g, l]) => { const s = schedule(base, g, now); return `<button class="rate ${p.g === g ? 'on' : ''}" data-act="rate" data-g="${g}" ${p.auto === false && g > 1 ? 'disabled title="答错的题按「忘了」安排复习"' : ''}><b>${l}</b><small>${s.ivl ? fmtDays(s.ivl) : fmtIvl(s.due - now)}</small></button>`; }).join('')}</div>`;
 }

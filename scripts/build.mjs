@@ -9,6 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { build as esbuild } from 'esbuild';
+import { segments, join } from './sources.mjs';
+import { lintTarget, report } from './lint.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'build', 'data');
@@ -25,7 +27,6 @@ function buildContent() {
   process.stdout.write(execFileSync(py, [path.join(ROOT, 'scripts/build_content.py'), DATA, ...dirs], { encoding: 'utf8' }));
 }
 
-const coreFiles = fs.readdirSync(path.join(ROOT, 'src/js')).filter(f => f.endsWith('.js')).sort();
 const css = r('src/css/app.css'), body = r('src/body.html').trim();
 // KaTeX 样式：只保留 woff2 字体（所有现代浏览器都支持）；inline 为 true 时把字体转成 data URI
 const KX = path.join(ROOT, 'node_modules/katex/dist');
@@ -33,25 +34,22 @@ function katexCSS(inline) {
   return fs.readFileSync(path.join(KX, 'katex.min.css'), 'utf8').replace(/src:url\(fonts\/([\w-]+)\.woff2\) format\("woff2"\)(,url\([^)]*\) format\("[\w]+"\))*/g, (_, f) =>
     `src:url(${inline ? 'data:font/woff2;base64,' + fs.readFileSync(path.join(KX, 'fonts', f + '.woff2')).toString('base64') : 'fonts/' + f + '.woff2'}) format("woff2")`);
 }
-// 隐私政策与用户协议：docs/ 下的 Markdown 是唯一来源，构建时嵌入 App；ver 取两份文件中较新的更新日期，变了就在 App 里重新征求同意
-function legal() {
-  const doc = f => r('docs/' + f).replace(/^# .*\n+/, '');
-  const privacy = doc('privacy.md'), terms = doc('terms.md');
-  const ver = [privacy, terms].map(s => (s.match(/更新日期：(\d{4}-\d{2}-\d{2})/) || [])[1]).sort().pop();
-  if (!ver) throw new Error('docs/privacy.md、docs/terms.md 缺少「更新日期：YYYY-MM-DD」');
-  return `const LEGAL = ${JSON.stringify({ ver, privacy, terms })};`;
-}
-// 平台文件在核心之前；late 文件（依赖核心定义的界面函数）插在启动模块之前
-function script(platformFiles, lateFiles = []) {
-  const parts = ['"use strict";', legal(), ...platformFiles.map(r)];
-  for (const f of coreFiles) { if (f.endsWith('-boot.js')) parts.push(...lateFiles.map(r)); parts.push(r('src/js/' + f)); }
+// 拼接源文件（顺序见 sources.mjs）。拼接前先检查：两个文件定义了同名的顶层函数 / 变量时，后一个会悄悄覆盖前一个，直接让构建失败
+function script(target) {
+  const segs = segments(target);
+  const bad = lintTarget(target, segs, { onlyRedeclare: true });
+  if (bad.length) {
+    report(bad, { oneTarget: true });
+    console.error(`\n${target}：${bad.some(p => p.fatal) ? '有语法错误' : '上面这些顶层名字重复定义了（拼接后后一个会覆盖前一个）'}，构建中止`);
+    process.exit(1);
+  }
   const b64 = f => 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'resources', f)).toString('base64');
   const brand = b64('brand-mark.png'), brandDark = b64('brand-mark-dark.png');
-  return parts.join('\n').replaceAll('__VERSION__', pkg.version).replaceAll('__BRAND_MARK_DARK__', brandDark).replaceAll('__BRAND_MARK__', brand);
+  return join(segs).replaceAll('__VERSION__', pkg.version).replaceAll('__BRAND_MARK_DARK__', brandDark).replaceAll('__BRAND_MARK__', brand);
 }
 
 function buildArtifact() {
-  const js = script(['src/platform/common.js', 'src/platform/claude.js', 'src/ai/clients.js'], ['src/ai/settings.js', 'src/ai/models.js']);
+  const js = script('artifact');
   const html = `<title>温新</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -75,7 +73,7 @@ ${js}</script>
 async function buildApp() {
   const WWW = path.join(ROOT, 'www');
   fs.rmSync(WWW, { recursive: true, force: true });
-  const js = script(['src/platform/common.js', 'src/ai/clients.js', 'src/platform/device.js'], ['src/ai/settings.js', 'src/ai/models.js']);
+  const js = script('app');
   w(path.join(WWW, 'app.js'), js);
   w(path.join(WWW, 'app.css'), css);
   w(path.join(WWW, 'index.html'), `<!doctype html>

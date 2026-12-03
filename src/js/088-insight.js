@@ -16,6 +16,7 @@ function practiceWeak(x, lab = '补弱') { const ids = weakItems(x).map(it => it
 const weakTitle = x => x.it ? x.it.title || plain(x.it.q).slice(0, 18) : x.sec.title;
 const mTag = st => `<span class="mtag"><i style="background:${st === 'none' ? 'var(--ink-3)' : M_COLOR[st]}"></i>${M_LABEL[st]}</span>`;
 const INS_TABS = [['map', '概览', 'insight'], ['mem', '记忆', 'hourglass'], ['prog', '进步', 'chart']];
+/** @param {{ course?: string, tab?: string, all?: boolean }} [o] */
 function viewInsight({ course, tab = 'map', all = false } = {}) {
   const v = $('#view'), list = shownCourses().map(courseInsight).filter(x => x.rows.length || x.n || askStats(x.c.id).sec.size || forgetForecast(x.c, 0).n);
   if (!list.length) { v.innerHTML = appbar('学情') + `<div class="wrap wide"><div class="empty">${tileIco('insight')}<b>还没有作答记录</b></div></div>`; $('[data-back]', v).onclick = back; return; }
@@ -139,7 +140,7 @@ function memorySheet(it) {
   const yTicks = []; for (let y = y0; y <= 1.0001; y += .2) yTicks.push([+y.toFixed(2), pc(y)]);
   const last = (fut.length ? fut : past.filter(Boolean)).at(-1);
   const chart = chartLine({ label: '这张卡的记忆曲线', x0: 0, x1: D, y0, y1: 1, yTicks, padR: 40,
-    notes: last ? [{ x: last[0], y: last[1], text: pc(last[1]), dx: 8, dy: 4, strong: true }] : [], xTicks: [[0, md(x0)], [X(T.now), '今天'], [D, md(T.to)]].filter(([x], i, a) => i === 1 || Math.abs(x - a[1][0]) > D * .2),
+    notes: last ? [{ x: last[0], y: last[1], text: pc(last[1]), dx: 8, dy: 4, strong: true }] : [], xTicks: /** @type {[number, string][]} */ ([[0, md(x0)], [X(T.now), '今天'], [D, md(T.to)]]).filter(([x], i, a) => i === 1 || Math.abs(x - a[1][0]) > D * .2),
     lines: [{ pts: past, color: 'var(--mm)' }, { pts: fut, color: 'var(--mm)', op: .4 }], dots, hrefs: [{ y: target, label: '目标 ' + pc(target) }], vrefs: [{ x: X(T.now), label: '' }],
     snap, tip: x => { const t = x0 + x * DAY, p = T.pts.find(q => Math.abs(X(q.t) - x) < 1e-6), r = rAt(t); return [[r == null ? '—' : pc(r), `${md(t)}${t > T.now ? '（预测）' : ''} 回忆概率`], ...(p ? [[p.ok ? '答对' : '答错', p.r != null ? `复习前约 ${pc(p.r)}` : '首次学习']] : [])]; } });
   const st = T.st, body = h(`<div style="display:flex;flex-direction:column;gap:12px"><div class="small" style="margin:0"><b>${esc(plain(it.title || it.q).slice(0, 40))}</b></div>${chart}

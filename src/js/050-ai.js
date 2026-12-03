@@ -113,6 +113,7 @@ C. $O(\\log n)$
 D. $O(n^2)$
 = A
 ?? **答案 A。** 顺序表可以通过首地址和序号直接计算出元素地址……（逐个说明干扰项错在哪里）`;
+/** @param {{ course: any, chap: any, sec: any, kpN: number, qN: number, focus?: string, material?: string, existing?: any, weak?: any, hasImages?: boolean }} o */
 function genPrompt({ course, chap, sec, kpN, qN, focus, material, existing, weak, hasImages }) {
   return `你是「${course.title}」（分类：${course.cat}）的资深教师，正在为手机刷卡学习 App 制作一小节的学习内容。
 章节：${chap.title}

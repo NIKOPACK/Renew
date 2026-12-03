@@ -70,6 +70,7 @@ async function readFile(file, st, el) {
     };
   } catch (e) { msg.textContent = 'PDF 无法解析：' + (e.message || e); }
 }
+/** @param {{ sid: string, kpN?: number, qN?: number, focus?: string, weak?: boolean }} o */
 function genSheet({ sid, kpN, qN, focus = '', weak = false }) {
   const sec = SECS.get(sid), c = COURSES.get(sec.course), ch = CHAPS.get(sec.chap), empty = !secItems(sec).length;
   kpN ??= empty ? Math.max(3, Math.min(8, sec.points.length || 4)) : 2; qN ??= empty ? 4 : 3;

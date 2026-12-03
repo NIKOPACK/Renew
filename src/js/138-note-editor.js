@@ -71,7 +71,7 @@ function nbHTML(b, i, B, { ph = '', edit = false } = {}) {
 }
 /* 键盘弹出时，工具栏贴在键盘上方 */
 if (window.visualViewport) {
-  const kb = () => { const k = Math.max(0, Math.round(innerHeight - visualViewport.height - visualViewport.offsetTop)), r = document.documentElement.style; r.setProperty('--kb', k + 'px'); r.setProperty('--nokb', k > 40 ? 0 : 1); };
+  const kb = () => { const k = Math.max(0, Math.round(innerHeight - visualViewport.height - visualViewport.offsetTop)), r = document.documentElement.style; r.setProperty('--kb', k + 'px'); r.setProperty('--nokb', k > 40 ? '0' : '1'); };
   visualViewport.addEventListener('resize', kb); visualViewport.addEventListener('scroll', kb);
 }
 
@@ -114,6 +114,7 @@ function viewNote({ id }) {
     renum();
   };
   const deactivate = () => { const el = cur; cur = null; if (el?.isConnected) el.replaceWith(disp(ix(el))); };
+  /** @param {number} i @param {number | 'end' | 'start'} [at] 光标位置 */
   const activate = (i, at = 'end') => {
     const b = B[i]; if (!b || b.t === 'img') return null;
     const old = cur; let el = nodes()[i];

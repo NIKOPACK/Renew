@@ -9,10 +9,10 @@ const M_COLOR = { good: 'var(--mg)', mid: 'var(--mm)', weak: 'var(--mw)', none: 
 
 /* --- Beta 分布分位数（正则化不完全 Beta 函数 + 二分） --- */
 function lnGamma(x) {
-  const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, .1208650973866179e-2, -.5395239384953e-5];
+  const c = [76.18009172947146, -86.50532032941678, 24.01409824083091, -1.231739572450155, .1208650973866179e-2, -.5395239384953e-5];
   let y = x, t = x + 5.5; t -= (x + .5) * Math.log(t); let s = 1.000000000190015;
   for (const v of c) s += v / ++y;
-  return -t + Math.log(2.5066282746310005 * s / x);
+  return -t + Math.log(2.5066282746310007 * s / x);
 }
 function betaCF(a, b, x) {
   const EPS = 3e-12, FP = 1e-300; let qab = a + b, qap = a + 1, qam = a - 1, c = 1, d = 1 - qab * x / qap;

@@ -2,13 +2,17 @@
 /* 每篇笔记一个文档 note/<id>：{ id, course, sec, title, body(Markdown), imgs: { key: 文件引用 }, created, updated }
    正文里用单独一行 ![说明](img:key) 引用配图；图片文件存在本机文件区（claude.ai 中存云端文件区）。 */
 const Notes = {
+  /** @type {() => Note[]} */
   all: () => Store.keys('note/').map(k => Store.get(k)).filter(n => n && n.id),
   of: (cid, sid) => Notes.all().filter(n => n.course === cid && (!sid || n.sec === sid)).sort((a, b) => b.updated - a.updated),
+  /** @type {(id: string) => Note | undefined} */
   get: id => Store.get('note/' + id),
+  /** @param {{ course: string, sec?: string | null, title?: string, body?: string }} o @returns {Note} */
   create({ course, sec = null, title = '', body = '' }) {
     const t = Date.now(), n = { id: 'n' + t.toString(36) + Math.random().toString(36).slice(2, 5), course, sec, title, body, imgs: {}, created: t, updated: t };
     Store.put('note/' + n.id, n); return n;
   },
+  /** @param {Note} n */
   save(n) { n.updated = Date.now(); Store.put('note/' + n.id, n); },
   empty: n => !n.title.trim() && !n.body.trim() && !Object.keys(n.imgs || {}).length,
   del(n) { for (const r of Object.values(n.imgs || {})) Files.del(r); Store.drop('note/' + n.id); }
@@ -20,16 +24,8 @@ const noteSnippet = n => plain(String(n.body || '').replace(new RegExp(IMG_MARK.
 /* 列表里显示的文字行：去掉图片和代码块，每行转成纯文本 */
 const noteLines = n => String(n.body || '').replace(/```[\s\S]*?```/g, '').replace(new RegExp(IMG_MARK.source, 'gm'), '').split('\n').map(l => plain(l)).filter(Boolean);
 const noteFirstImg = n => { const m = String(n.body || '').match(IMG_MARK); return m && n.imgs?.[m[2]] ? m[2] : Object.keys(n.imgs || {})[0]; };
-/* 正文 → HTML：按图片标记切开，图片位置放占位，之后异步填充 */
-function noteHTML(n) {
-  const parts = String(n.body || '').split(new RegExp(IMG_MARK.source, 'm' + 'g')); let out = '';
-  for (let i = 0; i < parts.length; i += 3) {
-    if (parts[i].trim()) out += md(parts[i]);
-    if (i + 2 < parts.length && n.imgs?.[parts[i + 2]]) { const alt = parts[i + 1]; out += `<figure class="nfig"><img data-nimg="${esc(parts[i + 2])}" alt="${esc(alt || '配图')}">${alt && alt !== '配图' ? `<figcaption>${esc(alt)}</figcaption>` : ''}</figure>`; }
-  }
-  return out || '<p class="small">还没有内容</p>';
-}
 const IMG_URLS = new Map();
+/** @param {FileRef | null | undefined} ref */
 async function noteImgSrc(ref) {
   if (!ref) return ''; if (ref.u) return ref.u;
   const k = JSON.stringify(ref); if (IMG_URLS.has(k)) return IMG_URLS.get(k);
@@ -46,6 +42,7 @@ async function shrinkImage(blob, max = 1600) {
     return await new Promise(r => cv.toBlob(b => r(b || blob), 'image/jpeg', .86));
   } catch { return blob; }
 }
+/** @param {Note} n @param {{ blob?: Blob, url?: string }} res @returns {Promise<string>} 图片 key */
 async function addNoteImage(n, res) {
   const key = 'i' + Date.now().toString(36);
   n.imgs ||= {}; n.imgs[key] = res.blob ? await Files.put(await shrinkImage(res.blob), 'image/jpeg') : { u: res.url };
@@ -140,6 +137,7 @@ function myNotesMD(c, s) {
   const cards = cardNotes(c, s);
   return `# ${s ? s.title : c.title} · 我的笔记\n\n${Notes.of(c.id, s?.id).map(noteMD).join('\n')}${cards.length ? `\n## 卡片笔记\n\n${cards.map(it => `### ${plain(it.title || it.q).slice(0, 40)}\n\n${S().notes[it.id]}\n`).join('\n')}` : ''}`;
 }
+/** @param {{ course: string, sec?: string | null, ai?: boolean }} o */
 function newNote({ course, sec, ai }) { const n = Notes.create({ course, sec: sec || null }); go('note', { id: n.id, fresh: 1, ai: ai ? 1 : 0 }); }
 
 /* 帮我写：像普通对话一样说要求、加图片 / 视频 / 文件 / 链接，AI 结合学习记录写笔记，可以接着让它改 */
@@ -167,7 +165,7 @@ function pickCourse(title, run) {
   const cs = shownCourses(); if (!cs.length) return toast('先添加一门课程');
   if (cs.length === 1) return run(cs[0]);
   const recent = Object.keys(S().hist?.[dayKey()] || {}).map(id => SECS.get(id)?.course);
-  cs.sort((a, b) => (recent.includes(b.id) - recent.includes(a.id)) || (activeCourses().includes(b) - activeCourses().includes(a)));
+  cs.sort((a, b) => (Number(recent.includes(b.id)) - Number(recent.includes(a.id))) || (Number(activeCourses().includes(b)) - Number(activeCourses().includes(a))));
   menuSheet(title, cs.map(c => ({ icon: 'book', label: c.title, sub: c.cat, run: () => run(c) })));
 }
 function viewNotebook() {

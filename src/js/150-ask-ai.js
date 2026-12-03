@@ -75,6 +75,7 @@ function askAI(it, p) {
 }
 /* 弹层里的 AI 对话（问 AI、帮我写共用）：消息 + 快捷问题 + 输入框（可带图片、视频、文件、链接）
    sys() 是放在最前面的背景说明；actions 显示在每条回复下面：{ icon, label, close?, run(text, { btn, turns }) } */
+/** @param {{ title: string, head?: string, sys: any, chips?: any[], chipsOnce?: boolean, placeholder?: string, ids?: string[], turns?: any[], actions?: any[], onSave?: Function, onAsk?: Function }} o */
 function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, placeholder, ids, turns = [], actions = [], onSave, onAsk }) {
   const body = h(`<div class="aichat">${head}<div class="chat"></div><div class="chips qk">${chips.map(([l], i) => `<button class="chip" data-q="${i}">${esc(l)}</button>`).join('')}</div></div>`);
   const box = $('.chat', body), qk = $('.qk', body);

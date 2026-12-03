@@ -15,7 +15,10 @@
     "build:app": "node scripts/build.mjs app",
     "build:artifact": "node scripts/build.mjs artifact",
     "serve": "python3 -m http.server 8780 -d www",
-    "test": "node scripts/build.mjs app && node tests/e2e.mjs",
+    "lint": "node scripts/lint.mjs",
+    "typecheck": "node scripts/typecheck.mjs",
+    "check": "node scripts/lint.mjs && node scripts/typecheck.mjs",
+    "test": "node scripts/lint.mjs && node scripts/typecheck.mjs && node scripts/build.mjs app && node tests/e2e.mjs",
     "sync": "node scripts/build.mjs app && cap sync",
     "android": "npm run sync && cap open android",
     "ios": "npm run sync && cap open ios"
@@ -38,10 +41,13 @@
     "@capacitor/ios": "^8.6.2",
     "@phosphor-icons/core": "^2.1.1",
     "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "katex": "^0.16.9",
     "mammoth": "^1.6.0",
     "pdfjs-dist": "^3.11.174",
-    "playwright": "^1.63.0"
+    "playwright": "^1.63.0",
+    "typescript": "^7.0.2"
   },
   "engines": {
     "node": ">=20"

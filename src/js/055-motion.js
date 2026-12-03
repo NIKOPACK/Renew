@@ -87,7 +87,7 @@ function navPlay(type, g) {
   }
   g.style.zIndex = gTop ? 6 : 4; v.classList.add('nav-anim'); v.style.zIndex = 5;
   if (type !== 'tab' && type !== 'fade') g.classList.add('shadow');
-  const ga = g.animate(gk, { duration: dur, easing: ease, fill: 'forwards' });
+  g.animate(gk, { duration: dur, easing: ease, fill: 'forwards' });
   const va = v.animate(vk, { duration: dur, easing: ease });
   // 新页面的悬浮按钮（fixed，不在 #view 的动画里）跟页面同一条轨迹一起进场；百分比换成像素，因为它们自身不一定是整屏宽高
   const px = k => k.map(f => ({ ...f, transform: f.transform?.replace(/translate([XY])\((-?[\d.]+)%\)/g, (_, a, n) => `translate${a}(${(n / 100 * (a === 'X' ? innerWidth : innerHeight)).toFixed(1)}px)`) }));
@@ -124,7 +124,7 @@ function navType(fx, prevImm, newImm) {
     if (e.cancelable) e.preventDefault();
   };
   const end = () => {
-    removeEventListener('touchmove', move, { passive: false });
+    removeEventListener('touchmove', move);
     if (st !== 'drag') { st = null; return; } st = null;
     const v = $('#view'), vel = dx / Math.max(1, Date.now() - t0);
     if (dx > innerWidth * .32 || (vel > .45 && dx > 40)) { v.style.transform = ''; v.classList.remove('swiping'); Motion.dragX = dx; Motion.haptic(); backBtn()?.click(); Motion.dragX = 0; }

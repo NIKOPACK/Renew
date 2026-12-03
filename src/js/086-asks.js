@@ -97,6 +97,7 @@ async function askToCard(r) {
     try { const s = await solveBlind({ t, q: p.stem, o: opt ? p.options : undefined }, 3); if (s.agree >= 2) { key = s.key; x = s.x; } else unsure = true; }
     catch (e) { toast(AI.err(e)); return; } // 出错不存，可以再试
   }
+  /** @type {Record<string, any>} 卡片：下面再补 id、来源等字段 */
   const it = opt && key ? { t: key.includes(',') ? 'multi' : 'choice', q: p.stem, o: p.options, a: key.includes(',') ? key.split(',').map(Number) : +key } : { t: 'qa', q: p.stem + (opt ? '\n\n' + p.options.map((o, j) => `${String.fromCharCode(65 + j)}. ${o}`).join('\n') : ''), a: key ? (key.startsWith('n:') ? key.slice(2) : p.answer || '') : '答案待确认', ...(key ? {} : { unk: 1 }) };
   Object.assign(it, { id: `${sec.id}-q${Date.now().toString(36)}`, pr: 1, src: 'ask', ...(x ? { x } : {}), ...(r.kps?.length ? { kps: r.kps, kpsBy: 'auto' } : {}) });
   saveItems(sec.id, [it]); r.item = it.id; if (!SECS.has(r.s)) { r.s = sec.id; r.c = sec.course; } askSave(r); logEvent('提问存为练习'); saveState(); toast(unsure ? 'AI 几次解答不一致，已加入练习，答案待确认' : '已加入练习');

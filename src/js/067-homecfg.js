@@ -7,8 +7,9 @@
 const HOME_DEFAULT = { learn: true, review: true, wrong: 0, star: 0, note: false };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /* 读配置：缺的字段补默认值，来自备份或云端的数据按类型校正 */
+/** @returns {HomeCfg} */
 function homeCfg() {
-  const s = S(); if (!isPlainObj(s.home)) s.home = {};
+  const s = S(); if (!isPlainObj(s.home)) s.home = /** @type {HomeCfg} */ ({});
   const H = s.home;
   for (const k in HOME_DEFAULT) if (typeof H[k] !== typeof HOME_DEFAULT[k]) H[k] = HOME_DEFAULT[k];
   H.wrong = Math.max(0, Math.min(30, Math.round(H.wrong) || 0)); H.star = Math.max(0, Math.min(30, Math.round(H.star) || 0));

@@ -120,7 +120,7 @@ const Viz = (() => {
       if (k !== 'f' && k !== 'p' && k !== 's' && k !== 'x' && k !== 'y') { later.push([k, rest]); continue; }
       if (k === 'x' || k === 'y') { const r = rest.match(/^(\S+?)\s*\.\.\s*(\S+)\s*(.*)$/); if (!r) throw new Error('范围写法：x 0..10 标签'); const v = [num(r[1]), num(r[2])]; if (k === 'x') { P.xr = v; P.xl = r[3]; } else { P.yr = v; P.yl = r[3]; } }
       else if (k === 'f') {
-        const q = rest.includes('|') ? rest.split('|') : (rest.match(/^(.+?)\s+([^\x00-\x7f].*)$/) || [, rest, '']).slice(1);
+        const q = rest.includes('|') ? rest.split('|') : (rest.match(/^(.+?)\s+([^\x00-\x7f].*)$/) || ['', rest, '']).slice(1);
         let ex = q[0], dom = null; const dm = ex.match(/@\s*(\S+?)\s*\.\.\s*(\S+)\s*$/); if (dm) { dom = [num(dm[1]), num(dm[2])]; ex = ex.slice(0, dm.index); }
         const name = (q[1] || '').trim(), prev = P.series[P.series.length - 1], fn = C(ex, curves.length);
         const at = (u, s) => dom && (u < dom[0] - 1e-9 || u > dom[1] + 1e-9) ? NaN : fn(u, s);
@@ -242,6 +242,7 @@ const Viz = (() => {
     if (leg) { // 图例放到曲线和标注最少的角落
       const bh = ly - T + 2, lp = curvePts.concat(refPts, pts.map(p => [Xp(p.X), Yp(p.Y)]));
       const spots = [T - 6, T + ph * .3, T + ph * .55, T + ph - bh - 12].flatMap(y => [[W - R - lw - 6, y], [L + 8, y]]);
+      /** @type {(p: number[]) => number} */
       const cnt = ([x, y]) => lp.filter(([px, py]) => px >= x - 4 && px <= x + lw + 10 && py >= y - 4 && py <= y + bh + 4).length;
       const [bx, by] = spots.reduce((b, sp) => cnt(sp) < cnt(b) ? sp : b), dx = bx - (W - R - lw - 6), dy = by - (T - 6);
       leg = `<g transform="translate(${r1(dx)} ${r1(dy)})"><rect x="${r1(W - R - lw - 6)}" y="${T - 6}" width="${r1(lw + 6)}" height="${bh}" rx="6" class="vz-leg"/>${leg}</g>`;
@@ -266,6 +267,7 @@ const Viz = (() => {
     const cyw = Math.cos(view.yaw), syw = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
     const rot = (X, Y, Z) => { const x1r = X * cyw + Z * syw, z1 = -X * syw + Z * cyw; return [x1r, Y * cp - z1 * sp, Y * sp + z1 * cp]; };
     const sc = Math.min(Wc / (Lw * 1.3), Hc / (Lw * .95)) * (view.zoom || 1), D = 4.5;
+    /** @type {(p: number[]) => number[]} */
     const prj = ([X, Y, Z]) => { const f = D / (D - Z); return [Wc / 2 + X * f * sc, Hc / 2 - Y * f * sc, Z]; };
     const W3 = (x, r, th) => rot((x - mid) * sx, r * sR * Math.cos(th), r * sR * Math.sin(th));
     // 曲面：四边形按深度从远到近画（画家算法），按法线明暗着色
@@ -447,7 +449,7 @@ const Viz = (() => {
     let slot = 0; const place = n => { if (!n.kids.length) { n.x = slot++ * (NW + GX); return; } n.kids.forEach(place); n.x = (n.kids[0].x + n.kids[n.kids.length - 1].x) / 2; };
     roots.forEach(r => { place(r); slot += .5; });
     // 二叉树只有一个孩子时，按 - 占位区分左右：已由占位节点占位实现
-    const id = 'vz' + (++uid); let ge = '', gn = '';
+    let ge = '', gn = '';
     all.forEach(n => { n.cx = n.x + NW / 2 + 10; n.cy = n.depth * (NH + GY) + NH / 2 + 10; });
     all.forEach(n => n.kids.forEach(k => { if (k.empty) return; const dx = k.cx - n.cx, dy = k.cy - n.cy, d = Math.hypot(dx, dy), s = circle ? NW / 2 : NH / 2 + 2;
       ge += `<line x1="${r1(n.cx + dx / d * s)}" y1="${r1(n.cy + dy / d * s)}" x2="${r1(k.cx - dx / d * s)}" y2="${r1(k.cy - dy / d * s)}" class="vz-edge"/>`;
