@@ -48,7 +48,7 @@ function capMock() {
         async getPending() { return { notifications: load('notif').list || [] }; }, async cancel() { save('notif', { list: [] }); },
         async schedule({ notifications }) { save('notif', { list: notifications.map(n => ({ id: n.id, title: n.title })) }); }
       },
-      App: { addListener(ev, fn) { (window.__capL ||= {})[ev] = fn; return { remove() {} }; }, minimizeApp() { log('app', 'minimize'); } },
+      App: { addListener(ev, fn) { (window.__capL ||= {})[ev] = fn; return { remove() {} }; }, minimizeApp() { log('app', 'minimize'); }, exitApp() { log('app', 'exit'); } },
       StatusBar: { async setStyle(o) { log('statusbar', o.style); } },
       SplashScreen: { async hide() {} }
     }
@@ -93,6 +93,7 @@ async function newPage(opts = {}) {
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|favicon/.test(m.text())) errors.push(m.text()); });
   if (opts.native) await page.addInitScript(capMock);
   await page.goto(URL0); await page.waitForSelector('.dayband', { timeout: 20000 });
+  if (opts.native && opts.consent !== false) await page.evaluate(() => $('.legal-gate [data-lg="yes"]')?.click()); // App 首次启动的同意页（专门的测试见「模拟原生环境」）
   return { page, ctx, errors };
 }
 const shot = (page, n) => page.screenshot({ path: path.join(SHOTS, n + '.png') });
@@ -193,8 +194,30 @@ await run('自带 Key 的 AI（DeepSeek 与 Claude）', async () => {
 });
 
 await run('模拟原生环境（Capacitor）', async () => {
-  const { page, ctx, errors } = await newPage({ native: true });
+  const { page, ctx, errors } = await newPage({ native: true, consent: false });
   check(await page.evaluate(() => Platform.id) === 'app', '识别为 App 平台');
+  // 首次启动：用户协议与隐私政策
+  await page.waitForSelector('.legal-gate'); await page.waitForTimeout(300); await shot(page, 'legal-gate');
+  check(await page.evaluate(() => /欢迎使用温新/.test($('.legal-gate h2').textContent) && getComputedStyle($('.tabbar')).visibility === 'hidden'), '首次启动显示用户协议与隐私政策，盖住整个界面');
+  await page.click('.legal-gate [data-legal="privacy"]'); await page.waitForSelector('.sheet .md.legal'); await page.waitForTimeout(400); await shot(page, 'legal-privacy');
+  check(await page.evaluate(() => { const r = $('.sheet').getBoundingClientRect(), el = document.elementFromPoint(r.left + r.width / 2, r.top + 40); return $('.sheet h2').textContent === '隐私政策' && $('.sheet').contains(el) && /温新没有账号系统/.test($('.sheet .md').textContent) && !!$('.sheet .md table'); }), '从同意页点开隐私政策：弹层在同意页上面，正文和权限表格都在');
+  await page.evaluate(() => window.__capL.backButton()); await page.waitForTimeout(500);
+  check(await page.evaluate(() => !$('.sheet-wrap') && !!$('.legal-gate')), '返回键先关掉弹层，同意页还在');
+  await page.evaluate(() => window.__capL.backButton()); await page.waitForTimeout(300);
+  check((await page.evaluate(() => sessionStorage.getItem('log:app')))?.includes('minimize') && await page.evaluate(() => !!$('.legal-gate')), '没同意时返回键只能离开 App');
+  await page.evaluate(() => sessionStorage.setItem('log:app', '[]'));
+  await page.click('.legal-gate [data-lg="no"]'); await page.waitForSelector('.sheet .acts');
+  check(await page.evaluate(() => /不同意就无法使用温新/.test($('.sheet h2').textContent)), '点「不同意」先说明原因');
+  await page.click('.sheet [data-v="1"]'); await page.waitForTimeout(400);
+  check((await page.evaluate(() => sessionStorage.getItem('log:app')))?.includes('exit'), '仍不同意：Android 退出 App');
+  await page.click('.legal-gate [data-lg="yes"]'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => !$('.legal-gate') && P().legal === LEGAL.ver && getComputedStyle($('.tabbar')).visibility === 'visible'), '同意后进入 App，并记住同意的版本');
+  await page.evaluate(() => Store.flushAll()); await page.waitForTimeout(300);
+  await page.reload(); await page.waitForSelector('.dayband'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => !$('.legal-gate')), '同意过就不再显示');
+  await page.evaluate(() => { P().legal = '2000-01-01'; legalGate(); }); await page.waitForSelector('.legal-gate');
+  check(await page.evaluate(() => /已更新/.test($('.legal-gate h2').textContent)), '协议更新后重新征求同意');
+  await page.click('.legal-gate [data-lg="yes"]'); await page.waitForTimeout(400);
   await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(600); await page.click('#start'); await page.waitForSelector('.post .rate');
   await page.locator('.post .rate[data-g="3"]').first().click(); await page.waitForTimeout(300);
   await page.evaluate(() => window.__capL.appStateChange({ isActive: false })); await page.waitForTimeout(800);
@@ -335,23 +358,24 @@ await run('模型配置与我的笔记', async () => {
   check(/\[图片\] board\.png/.test(pr) && /\[链接\]/.test(pr) && /网页正文/.test(pr), '帮我写：图片和链接（网页正文）一起交给 AI');
   check(await page.evaluate(() => $$('.sheet .ug .uatt .at').length === 2), '帮我写：消息里显示附件');
   await page.click('.sheet .am [data-a="0"]'); await page.waitForTimeout(800);
-  let n = await page.evaluate(() => { const n = Notes.get(Nav.stack.at(-1).params.id); return n && { body: n.body, title: n.title, sec: n.sec, ta: $('#ne-body').value, imgs: Object.keys(n.imgs || {}).length }; });
-  check(n && /共 2 章/.test(n.body) && n.ta === n.body && n.title && n.sec === 'learn1s1', 'AI 草稿放进笔记，自动起标题并关联小节');
+  let n = await page.evaluate(() => { const n = Notes.get(Nav.stack.at(-1).params.id); return n && { body: n.body, title: n.title, sec: n.sec, shown: $('#ne-body').textContent, imgs: Object.keys(n.imgs || {}).length }; });
+  check(n && /共 2 章/.test(n.body) && /共 2 章/.test(n.shown) && n.title && n.sec === 'learn1s1', 'AI 草稿放进笔记，自动起标题并关联小节');
   check(n.imgs === 1 && /!\[配图\]\(img:/.test(n.body), '帮我写：附带的图片一起放进笔记');
-  await page.click('#ne-body'); await page.keyboard.press('End'); await page.keyboard.type('\n自己补一句。'); await page.waitForTimeout(900);
+  await page.click('#ne-tail'); await page.keyboard.type('自己补一句。'); await page.waitForTimeout(900);
   check(await page.evaluate(() => /自己补一句/.test(Store.get('note/' + Nav.stack.at(-1).params.id).body)), '输入后自动保存');
   // 润色
-  await page.click('[data-tool="polish"]'); await page.waitForSelector('.aiacts [data-a="0"]', { timeout: 10000 });
+  await page.click('.nbar [data-nb="kbd"]'); await page.waitForTimeout(200);
+  await page.click('.nbar [data-nb="ai"]'); await page.locator('.sheet .menu button', { hasText: '润色' }).click(); await page.waitForSelector('.aiacts [data-a="0"]', { timeout: 10000 });
   await page.click('.aiacts [data-a="0"]'); await page.waitForTimeout(400);
-  check(await page.evaluate(() => $('#ne-body').value.trim() === '这门课共 2 章。'), '润色：替换原文');
+  check(await page.evaluate(() => { const n = Notes.get(Nav.stack.at(-1).params.id); return /^这门课共 2 章。/.test(n.body) && $('#ne-body .nbk.t-p').textContent === '这门课共 2 章。' && $$('#ne-body .t-img').length === 1; }), '润色：替换原文；AI 结果里丢了的图片仍留在笔记末尾');
   // 插入本机图片（AI 配图已去掉）
-  check(await page.evaluate(() => !$('[data-tool="art"]') && !!$('[data-tool="pic"]')), '笔记工具里没有 AI 配图，保留插入图片');
-  const [fcPic] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-tool="pic"]')]);
+  check(await page.evaluate(() => !$('[data-tool="art"]') && !!$('.nbar [data-nb="pic"]')), '笔记工具栏里没有 AI 配图，保留插入图片');
+  const [fcPic] = await Promise.all([page.waitForEvent('filechooser'), page.click('.nbar [data-nb="pic"]')]);
   await fcPic.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG }); await page.waitForTimeout(900);
-  n = await page.evaluate(async () => { const n = Notes.get(Nav.stack.at(-1).params.id), k = Object.keys(n.imgs).at(-1); const b = k && await Files.get(n.imgs[k]); return { k, marker: new RegExp('\\(img:' + k + '\\)').test(n.body), size: b?.size || 0, thumbs: $$('.nimgs .nth').length }; });
-  check(n.k && n.marker && n.size > 0 && n.thumbs === 2, '插入的图片存入本机文件区并插入正文');
-  await page.click('#ne-mode'); await page.waitForTimeout(700); await shot(page, 'note-read');
-  check(await page.evaluate(() => !!$('.nread .nfig img')?.src.startsWith('blob:') && /这门课共 2 章/.test($('.nread .md').textContent)), '预览：渲染正文和配图');
+  n = await page.evaluate(async () => { const n = Notes.get(Nav.stack.at(-1).params.id), k = Object.keys(n.imgs).at(-1); const b = k && await Files.get(n.imgs[k]); return { k, marker: new RegExp('\\(img:' + k + '\\)').test(n.body), size: b?.size || 0, shown: $$('#ne-body .t-img img').length }; });
+  check(n.k && n.marker && n.size > 0 && n.shown === 2, '插入的图片存入本机文件区并插入正文');
+  await page.waitForTimeout(400); await shot(page, 'note-read');
+  check(await page.evaluate(() => !!$('#ne-body .t-img img')?.src.startsWith('blob:') && /这门课共 2 章/.test($('#ne-body').textContent) && !$('#ne-mode') && !$('#ne-body textarea')), '同一页里直接显示排版后的正文和配图（不再分预览 / 编辑）');
   // 我的笔记列表
   await page.click('[data-back]'); await page.waitForTimeout(500);
   await page.evaluate(() => go('notes', { course: 'learn', tab: 'mine' })); await page.waitForTimeout(700); await shot(page, 'my-notes');
@@ -512,11 +536,12 @@ await run('AI 回复里的图：助手、问 AI、笔记；Mermaid 兼容；放�
   check(/```plot/.test(JSON.stringify(reqs.at(-1)?.messages || [])), '问 AI 的提示里有作图说明');
   await page.evaluate(() => $$('.sheet [data-close]').forEach(b => b.click())); await page.waitForTimeout(400);
   // 笔记里的 AI
-  await page.evaluate(() => newNote({ course: 'learn', sec: 'learn1s1' })); await page.waitForSelector('#ne-body');
-  await page.fill('#ne-body', '遗忘曲线先快后慢'); await page.click('[data-tool="expand"]'); await page.waitForSelector('.aiacts [data-a="1"]', { timeout: 15000 });
+  await page.evaluate(() => newNote({ course: 'learn', sec: 'learn1s1' })); await page.waitForSelector('#ne-body .nbk');
+  await page.click('#ne-body .nbk'); await page.keyboard.type('遗忘曲线先快后慢');
+  await page.click('.nbar [data-nb="ai"]'); await page.locator('.sheet .menu button', { hasText: '扩写' }).click(); await page.waitForSelector('.aiacts [data-a="1"]', { timeout: 15000 });
   check(await page.evaluate(() => $$('.aout figure.viz svg.vz').length) === 4 && /```plot/.test(JSON.stringify(reqs.at(-1)?.messages || [])), '笔记 AI 扩写的结果画出图，提示里有作图说明');
-  await page.click('.aiacts [data-a="1"]'); await page.waitForTimeout(300); await page.click('#ne-mode'); await page.waitForTimeout(500);
-  check(await page.evaluate(() => $$('.nread figure.viz svg.vz').length) === 4, '图保存在笔记里，预览时显示');
+  await page.click('.aiacts [data-a="1"]'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => $$('#ne-body figure.viz svg.vz').length) === 4, '图保存在笔记里，直接显示出来');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
@@ -1431,9 +1456,72 @@ await run('主动回忆：复习时先回忆再显示要点', async () => {
   await ctx.close();
 });
 
+await run('笔记编辑器：所见即所得、快捷输入、待办、工具栏', async () => {
+  const { page, ctx, errors } = await newPage();
+  // Markdown 与块互转：常见写法原样往返
+  check(await page.evaluate(() => { const t = '# 标题\n\n段落一\n第二行\n\n- 甲\n  - 乙\n1. 一\n2. 二\n- [x] 做完\n- [ ] 没做\n\n> 引用\n\n```plot\ny=x\n```\n\n$$\na^2\n$$\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n![配图](img:i1)'; return nbSer(nbParse(t)) === t; }), '笔记正文按块解析后再写回，Markdown 不变');
+  const id = await page.evaluate(() => Notes.create({ course: 'learn', sec: 'learn1s1', title: '遗忘曲线', body: '今天学到**遗忘曲线**。\n\n## 我的理解\n\n- 先快后慢\n- 复习能拉回来\n\n> 还没想通的地方\n\n- [ ] 明天复习' }).id);
+  await page.evaluate(id => go('note', { id }), id); await page.waitForSelector('#ne-body .nbk'); await page.waitForTimeout(400);
+  check(await page.evaluate(() => getComputedStyle($('.tabbar')).visibility === 'hidden' && !!$('.nbar') && !$('#ne-mode') && !$('.card.doc')), '笔记页是一整张画布：没有预览 / 编辑切换，底部标签栏换成笔记工具栏');
+  check(await page.evaluate(() => !/\*\*|##|- \[/.test($('#ne-body').textContent) && !!$('#ne-body .t-h2') && $$('#ne-body .t-ul').length === 2 && !!$('#ne-body .t-quote') && !!$('#ne-body .t-todo [data-x]') && !!$('#ne-body .t-p strong')), '不在编辑的内容显示排版后的样子（加粗、标题、列表、引用、待办），看不到 Markdown 符号');
+  // 点一段开始编辑：只有这一段变成文本框
+  await page.click('#ne-body .t-h2'); await page.waitForTimeout(150);
+  check(await page.evaluate(() => $$('#ne-body textarea').length === 1 && $('#ne-body .t-h2 textarea')?.value === '我的理解' && document.activeElement === $('#ne-body .t-h2 textarea') && getComputedStyle($('.nbar [data-nb="kbd"]')).display !== 'none'), '点哪段编辑哪段：标题编辑时不带 ## 符号，工具栏出现「收起键盘」');
+  await page.keyboard.press('End'); await page.keyboard.type('（补充）'); await page.waitForTimeout(700);
+  check(await page.evaluate(id => /## 我的理解（补充）/.test(Store.get('note/' + id).body), id), '输入后自动保存回 Markdown');
+  // 待办：点方框勾选
+  await page.click('#ne-body .t-todo [data-x]'); await page.waitForTimeout(700);
+  check(await page.evaluate(id => /- \[x\] 明天复习/.test(Store.get('note/' + id).body) && $('#ne-body .t-todo').classList.contains('on'), id), '点方框勾选待办');
+  // 末尾空白处：新起一段，快捷输入
+  await page.click('#ne-tail'); await page.keyboard.type('- 第一条'); await page.waitForTimeout(100);
+  check(await page.evaluate(() => { const a = $('#ne-body .nbk.act'); return a?.classList.contains('t-ul') && $('textarea', a).value === '第一条'; }), '开头输入「- 」变成列表');
+  await page.keyboard.press('Enter'); await page.keyboard.type('第二条');
+  check(await page.evaluate(() => { const a = $('#ne-body .nbk.act'); return a?.classList.contains('t-ul') && $('textarea', a).value === '第二条' && $$('#ne-body .t-ul').length === 4; }), '列表里回车：接着是下一条');
+  await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+  check(await page.evaluate(() => $('#ne-body .nbk.act')?.classList.contains('t-p')), '空的列表项里回车：变回正文');
+  await page.keyboard.type('[] 做题'); await page.waitForTimeout(100);
+  check(await page.evaluate(() => $('#ne-body .nbk.act')?.classList.contains('t-todo')), '开头输入「[] 」变成待办');
+  await page.keyboard.press('Home'); await page.keyboard.press('Backspace');
+  check(await page.evaluate(() => { const a = $('#ne-body .nbk.act'); return a?.classList.contains('t-p') && $('textarea', a).value === '做题'; }), '行首退格：先变回正文');
+  await page.keyboard.press('Backspace'); await page.waitForTimeout(700);
+  check(await page.evaluate(id => { const a = $('#ne-body .nbk.act'); return a?.classList.contains('t-ul') && $('textarea', a).value === '第二条做题' && /- 第二条做题\n?$/.test(Store.get('note/' + id).body.trim()); }, id), '再退格：和上一段合并');
+  await page.keyboard.type('# '); await page.waitForTimeout(100);
+  check(await page.evaluate(() => $('#ne-body .nbk.act')?.classList.contains('t-ul')), '列表项中间输入 # 不会误变成标题');
+  await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
+  // 工具栏：转换为
+  await page.click('.nbar [data-nb="type"]'); await page.waitForSelector('.sheet .menu'); await page.locator('.sheet .menu button', { hasText: '中标题' }).click(); await page.waitForTimeout(700);
+  check(await page.evaluate(id => /\n## 第二条做题$/.test(Store.get('note/' + id).body.trim()) && !!$$('#ne-body .t-h2').at(-1), id), '工具栏「转换为」：列表项改成标题');
+  // 工具栏：待办（没有在编辑的段落时，在末尾新加一条）
+  await page.click('.nbar [data-nb="todo"]'); await page.keyboard.type('背公式'); await page.waitForTimeout(700);
+  check(await page.evaluate(id => /- \[ \] 背公式$/.test(Store.get('note/' + id).body.trim()), id), '工具栏「待办」：新加一条待办');
+  // 标题里回车跳到正文
+  await page.click('#ne-title'); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await page.waitForTimeout(100);
+  check(await page.evaluate(() => $('#ne-title').value === '遗忘曲线' && document.activeElement === $('#ne-body .nbk:first-child textarea')), '标题里回车：跳到正文第一段');
+  await page.click('.nbar [data-nb="kbd"]'); await page.waitForTimeout(200);
+  check(await page.evaluate(() => !$('#ne-body textarea') && getComputedStyle($('.nbar [data-nb="kbd"]')).display === 'none'), '收起键盘：回到排版后的样子');
+  await shot(page, 'note-editor');
+  // 笔记列表：没写标题时第一行当标题，不重复
+  await page.evaluate(() => Notes.create({ course: 'learn', title: '', body: '第一行当标题\n\n第二行做摘要' }));
+  await page.click('[data-back]'); await page.waitForTimeout(300); await page.evaluate(() => go('notebook', {}, { tab: true })); await page.waitForTimeout(500);
+  check(await page.evaluate(() => { const c = $$('.ncard').find(x => /第一行当标题/.test(x.textContent)); return c && $('b', c).textContent === '第一行当标题' && $('p', c).textContent === '第二行做摘要'; }), '笔记列表：没写标题时第一行当标题，摘要不重复');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('设置精简、搜索笔记、清空记录', async () => {
   const { page, ctx, errors } = await newPage();
+  check(await page.evaluate(() => !$('.legal-gate')), '网页版不弹同意页（不收集数据，也不经过应用商店）');
   await page.evaluate(() => go('settings')); await page.waitForTimeout(500);
+  await page.click('#view [data-legal="terms"]'); await page.waitForSelector('.sheet .md.legal');
+  check(await page.evaluate(() => $('.sheet h2').textContent === '用户协议' && /AI 生成的讲解/.test($('.sheet .md').textContent) && !/温新用户协议/.test($('.sheet .md').textContent)), '设置 → 关于 → 用户协议');
+  await page.click('.sheet [data-close]'); await page.waitForTimeout(400);
+  await page.click('#view [data-legal="privacy"]'); await page.waitForSelector('.sheet .md.legal');
+  check(await page.evaluate(() => $('.sheet h2').textContent === '隐私政策' && /更新日期：\d{4}-\d{2}-\d{2}/.test($('.sheet .md').textContent)), '设置 → 关于 → 隐私政策');
+  await page.click('.sheet [data-close]'); await page.waitForTimeout(400);
+  await page.click('#s-ai'); await page.waitForSelector('.sheet .lockn [data-legal]');
+  await page.click('.sheet .lockn [data-legal]'); await page.waitForTimeout(400);
+  check(await page.evaluate(() => $$('.sheet h2').map(x => x.textContent).join('|') === 'AI 服务|隐私政策'), 'AI 服务弹层说明内容会发给服务商，并能打开隐私政策');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300); await page.keyboard.press('Escape'); await page.waitForTimeout(400);
   check(await page.evaluate(() => !$('#view input[type=range]') && !$('#view .preview') && /阅读排版/.test($('#s-typo').textContent)), '设置页不再摊开排版滑块，只留「阅读排版」一行');
   check(await page.evaluate(() => { const g = $$('#view .gh').find(x => x.textContent.trim() === '复习'); return !!g && !!g.nextElementSibling.querySelector('#s-recall'); }), '「主动回忆」放在「复习」分组');
   await page.click('#s-typo'); await page.waitForSelector('.sheet #t-fs');

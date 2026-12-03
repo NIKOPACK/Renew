@@ -45,7 +45,8 @@ function md(src, opt = {}) {
           else if (last.sub.length) last.sub[last.sub.length - 1] += '<br>' + ln.trim(); else last.t += '<br>' + ln.trim();
           i++;
         }
-        out.push(`<${ordered ? 'ol' : 'ul'}>${items.map(x => `<li>${inl(x.t)}${x.sub.length ? `<ul class="sub">${x.sub.map(y => `<li>${inl(y)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`);
+        const li = t => { const m = t.match(/^\[([ xX])\]\s+/); return m ? `<li class="tdo${m[1] === ' ' ? '' : ' on'}"><span class="tdk"></span>${inl(t.slice(m[0].length))}` : `<li>${inl(t)}`; };
+        out.push(`<${ordered ? 'ol' : 'ul'}>${items.map(x => `${li(x.t)}${x.sub.length ? `<ul class="sub">${x.sub.map(y => `<li>${inl(y)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`);
         continue;
       }
       if (/^#{1,4}\s/.test(l)) { out.push(`<h4>${inl(l.replace(/^#+\s/, ''))}</h4>`); i++; continue; }
@@ -59,6 +60,6 @@ function md(src, opt = {}) {
   for (let k = 0; k < 3 && html.includes('\u0000'); k++) html = html.replace(/\u0000(\d+)\u0000/g, (_, n) => slots[n]);
   return html;
 }
-const plain = s => String(s || '').split('\n').map(l => l.replace(/^\s*>\s*\[!\w+\]\s*/, '').replace(/^\s*(?:[-*]|\d+[.)]|#{1,4}|>)\s+/, '').replace(/^\s*\|?[\s:|-]+\|?\s*$/, '')).join(' ')
+const plain = s => String(s || '').split('\n').map(l => l.replace(/^\s*>\s*\[!\w+\]\s*/, '').replace(/^\s*(?:[-*]|\d+[.)]|#{1,4}|>)\s+(?:\[[ xX]\]\s+)?/, '').replace(/^\s*\|?[\s:|-]+\|?\s*$/, '')).join(' ')
   .replace(/```[\s\S]*?```/g, ' ').replace(/\$\$?([^$]+)\$\$?/g, '$1').replace(/\\(?:mathrm|text|operatorname)\{([^}]*)\}/g, '$1').replace(/\\([a-zA-Z]+)/g, '$1').replace(/[{}]/g, '')
   .replace(/\*\*/g, '').replace(/`|==(?=\S)|\|/g, ' ').replace(/\s+/g, ' ').trim();

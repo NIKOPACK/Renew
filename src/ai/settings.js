@@ -40,7 +40,7 @@ async function aiConfigSheet(kind = 'chat') {
     <div id="ai-f" style="display:flex;flex-direction:column;gap:12px"></div>
     <div id="ai-msg" class="small" style="min-height:1.2em"></div>
     <div class="acts"><button class="btn" id="ai-test">${ico('sync')}测试</button><button class="btn pri" id="ai-save">${ico('check')}保存</button></div>
-    <p class="lockn">${ico('lock')}仅存本机</p>
+    <p class="lockn">${ico('lock')}Key 仅存本机；使用 AI 时，相关内容会直接发给所选服务商 · <button class="lk" data-legal="privacy">隐私政策</button></p>
   </div>`);
   const s = sheet(AN ? '分析模型' : 'AI 服务', body), msg = t => $('#ai-msg', body).innerHTML = t;
   const draw = () => {

@@ -383,6 +383,8 @@ function viewSettings() {
     ${hc.length ? `<button class="rowi" id="s-unhidec"><span class="tico" style="--c:#6e7582">${tileIco('book')}</span><span class="grow"><div class="t">恢复隐藏的课程</div></span></button>` : ''}
     <button class="rowi" id="s-reset"><span class="tico" style="--c:var(--bad)">${tileIco('trash')}</span><span class="grow"><div class="t" style="color:var(--bad)">清空学习记录</div></span></button>
   </div>
+  <div class="gh"><b>关于</b></div>
+  <div class="group"><button class="rowi" data-legal="terms"><span class="grow"><div class="t">用户协议</div></span>${ico('chev', 'chev')}</button><button class="rowi" data-legal="privacy"><span class="grow"><div class="t">隐私政策</div></span>${ico('chev', 'chev')}</button></div>
   <div class="gf">温新 ${APP_VERSION} · 开源软件（MIT）· github.com/NIKOPACK/Renew</div>
   </div></div>`;
   $('[data-back]', v).onclick = back; $('#s-plan', v).onclick = planSheet;

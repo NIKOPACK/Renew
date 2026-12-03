@@ -32,7 +32,7 @@ function render(anim, restore) {
   $$('body > [data-navfix]').forEach(e => e.remove()); // 上一次转场临时移出的悬浮栏，视图重绘后已过时
   Feed.obs?.disconnect();
   if (typeof Speech !== 'undefined') Speech.stop();
-  const prevImm = document.body.classList.contains('immersive'), newImm = top.view === 'session' || top.view === 'ai';
+  const prevImm = document.body.classList.contains('immersive'), newImm = top.view === 'session' || top.view === 'ai' || top.view === 'note'; // 写笔记时收起底部标签栏，换成笔记工具栏
   const fx = anim ? navType(Nav.fx, prevImm, newImm) : null; Nav.fx = null;
   const ghost = anim && v.firstElementChild && !v.querySelector('.loading') ? navCapture(fx) : null;
   document.body.classList.toggle('immersive', newImm);
