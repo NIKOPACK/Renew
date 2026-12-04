@@ -34,20 +34,20 @@ const NativeFS = {
     if (!json.length) Object.assign(out, await WebDocs.loadDocs()); // 首次启动：迁移浏览器里已有的数据
     return out;
   },
-  writeDoc(p, o) { this.gen.set(p, (this.gen.get(p) || 0) + 1); this.drops.delete(p); this.pending.set(p, JSON.stringify(o)); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 400); },
+  writeDoc(p, o) { this.gen.set(p, (this.gen.get(p) || 0) + 1); this.drops.delete(p); this.pending.set(p, o); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 400); },
   dropDoc(p) { this.gen.set(p, (this.gen.get(p) || 0) + 1); this.pending.delete(p); this.drops.add(p); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 400); },
   saveKeys() {},
   async flush() {
-    clearTimeout(this.timer); const fs = Plug('Filesystem'), jobs = [...this.pending].map(([p, data]) => [p, data, this.gen.get(p)]), dels = [...this.drops]; this.pending.clear(); this.drops.clear();
+    clearTimeout(this.timer); const fs = Plug('Filesystem'), jobs = [...this.pending].map(([p, o]) => [p, o, this.gen.get(p)]), dels = [...this.drops]; this.pending.clear(); this.drops.clear();
     let failed = false;
     await Promise.all([
       ...dels.map(p => fs.deleteFile({ path: this.docPath(p), directory: this.D }).catch(() => {})),
-      ...jobs.map(async ([p, data, g]) => {
-        const to = this.docPath(p), tmp = to + '.tmp';
+      ...jobs.map(async ([p, o, g]) => {
+        const data = JSON.stringify(o), to = this.docPath(p), tmp = to + '.tmp'; // 到写文件时才序列化，点击时不做
         try { await fs.writeFile({ path: tmp, data, directory: this.D, encoding: 'utf8', recursive: true }); await fs.rename({ from: tmp, to, directory: this.D, toDirectory: this.D }); }
         catch {
           try { await fs.writeFile({ path: to, data, directory: this.D, encoding: 'utf8', recursive: true }); }
-          catch { if (this.gen.get(p) === g) { this.pending.set(p, data); failed = true; } } // 都写不进（比如存储满了）：期间没有更新的内容就放回队列，稍后重试
+          catch { if (this.gen.get(p) === g) { this.pending.set(p, o); failed = true; } } // 都写不进（比如存储满了）：期间没有更新的内容就放回队列，稍后重试
         }
       })
     ]);

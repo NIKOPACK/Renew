@@ -54,14 +54,18 @@ const IDB = { // 网页环境的本机库：f 存二进制文件，d 存学习�
   async all(st = 'd') {
     const db = await this.open();
     return new Promise((res, rej) => {
-      const out = {}, t = db.transaction(st, 'readonly'), req = t.objectStore(st).openCursor();
-      req.onsuccess = () => { const c = req.result; if (c) { out[c.key] = c.value; c.continue(); } else res(out); };
-      req.onerror = () => rej(req.error); t.onabort = () => rej(t.error || new Error('IndexedDB 事务中止'));
+      // 同一个事务里一次取出全部键和值（两者顺序一致），比游标逐条读快
+      const t = db.transaction(st, 'readonly'), s = t.objectStore(st), ks = s.getAllKeys(), vs = s.getAll();
+      t.oncomplete = () => { const out = {}; ks.result.forEach((k, i) => { out[String(k)] = vs.result[i]; }); res(out); };
+      t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('IndexedDB 事务中止'));
     });
   }
 };
 const WebDocs = {
   idb: false, inflight: new Set(),
+  // 写入先进待写表，400ms 后合并成一次写入（评分一次会改好几份文档），点击时不做序列化和写盘；页面隐藏时 flushAll 会立刻写完
+  pend: new Map(), tm: 0,
+  _drain() { clearTimeout(WebDocs.tm); WebDocs.tm = 0; for (const [p, o] of WebDocs.pend) WebDocs._track(IDB.put(p, o, 'd').catch(() => WebDocs.lsKeep(p, o))); WebDocs.pend.clear(); },
   _track(p) { WebDocs.inflight.add(p); p.finally(() => WebDocs.inflight.delete(p)); return p; },
   async loadDocs() {
     const lsDocs = {};
@@ -79,17 +83,18 @@ const WebDocs = {
     } catch { WebDocs.idb = false; return lsDocs; }
   },
   writeDoc(p, o) {
-    if (WebDocs.idb) WebDocs._track(IDB.put(p, o, 'd').catch(() => WebDocs.lsKeep(p, o)));
+    if (WebDocs.idb) { WebDocs.pend.set(p, o); WebDocs.tm ||= setTimeout(WebDocs._drain, 400); }
     else lsSet('d:' + p, o);
   },
   dropDoc(p) {
+    WebDocs.pend.delete(p);
     if (WebDocs.idb) WebDocs._track(IDB.del(p, 'd').catch(() => {}));
     lsDel('d:' + p);
   },
   saveKeys(keys) { if (!WebDocs.idb) lsSet('keys', keys); },
   // IndexedDB 写入失败时改存 localStorage，并登记到 keys：下次启动 loadDocs 按 keys 读回来，比 IndexedDB 里的新就迁回去
   lsKeep(p, o) { lsSet('d:' + p, o); const ks = lsGet('keys') || []; if (!ks.includes(p)) lsSet('keys', [...ks, p]); },
-  async flush() { await Promise.all([...WebDocs.inflight]); }
+  async flush() { WebDocs._drain(); await Promise.all([...WebDocs.inflight]); }
 };
 const IdbBlobs = { put: (k, b) => IDB.put(k, b), get: k => IDB.get(k), del: k => IDB.del(k) };
 const webHaptic = k => { if (navigator.vibrate) navigator.vibrate(k === 'bad' ? [16, 60, 16] : k === 'ok' ? 14 : 8); };

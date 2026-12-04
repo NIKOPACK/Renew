@@ -1,6 +1,11 @@
 /* ============ Markdown + 公式 ============ */
+/* 渲染结果缓存：同样的公式（重绘、切卡片时反复出现）不再重新排版；最多留 500 条，满了先丢最早的 */
+const TEXC = new Map();
 function tex(src, display) {
-  if (window.katex) { try { return katex.renderToString(src, { output: 'htmlAndMathml', displayMode: display, throwOnError: false, strict: false }); } catch {} }
+  if (window.katex) {
+    const k = (display ? 'D' : 'I') + src; let v = TEXC.get(k); if (v !== undefined) return v;
+    try { v = katex.renderToString(src, { output: 'htmlAndMathml', displayMode: display, throwOnError: false, strict: false }); TEXC.set(k, v); if (TEXC.size > 500) TEXC.delete(TEXC.keys().next().value); return v; } catch {}
+  }
   return `<code class="tex">${esc(src)}</code>`;
 }
 const CALLOUT = { analogy: ['打个比方', 'spark'], key: ['重点', 'star'], example: ['例题', 'pen'], warn: ['易错', 'alert'], exam: ['怎么考', 'target'], tip: ['记忆', 'bulb'], why: ['为什么', 'chat'], note: ['补充', 'list'] };

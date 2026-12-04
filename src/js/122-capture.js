@@ -15,13 +15,17 @@ function captureSheet({ course, files } = {}) {
     <label class="field"><span>课程</span><select class="inp" id="cp-c">${cs.map(c => `<option value="${c.id}" ${c.id === st.course ? 'selected' : ''}>${esc(c.title)}</option>`).join('')}<option value="_new" ${st.course === '_new' ? 'selected' : ''}>＋ 我的题目</option></select></label>
     <button class="btn pri block" id="cp-go">${ico('scan')}识别</button></div>`);
   const s = sheet('录题', body);
+  let thumbs = []; s.onclose = () => thumbs.forEach(u => URL.revokeObjectURL(u));
   const draw = () => {
     const el = $('#cp-in', body);
     if (st.src === 'text') { el.innerHTML = `<textarea class="inp" id="cp-t" placeholder="粘贴题目" style="min-height:160px">${esc(st.text)}</textarea>`; $('#cp-t', el).oninput = e => st.text = e.target.value; return; }
     const lim = AI.pick(true).lim?.images;
     if (!lim) { el.innerHTML = `<p class="small" style="margin:0">${AI.A ? '当前模型不能看图片，请换成支持图片的模型，或改用文字。' : esc(AI.need)}</p><button class="btn soft sm" id="cp-set" style="margin-top:8px">${ico('gear')}设置模型</button>`; $('#cp-set', el).onclick = async () => { const cs = await aiConfigSheet(AI.fn ? 'an' : 'chat'); if (cs) { const prev = cs.onclose; cs.onclose = () => { prev?.(); setTimeout(draw, 120); }; } }; return; }
     el.innerHTML = `<input type="file" class="inp" id="cp-f" ${st.src === 'img' ? `accept="${lim.mediaTypes.join(',')}" multiple` : 'accept=".pdf,application/pdf"'}><div class="thumbs" id="cp-th"></div>`;
-    const th = () => { $('#cp-th', el).innerHTML = st.src === 'img' ? st.files.map(f => `<img alt="" src="${URL.createObjectURL(f)}">`).join('') : st.files[0] ? `<span class="small">${esc(st.files[0].name)}</span>` : ''; };
+    const th = () => {
+      thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = st.src === 'img' ? st.files.map(f => URL.createObjectURL(f)) : []; // 换照片时释放上一批缩略图
+      $('#cp-th', el).innerHTML = st.src === 'img' ? thumbs.map(u => `<img alt="" src="${u}">`).join('') : st.files[0] ? `<span class="small">${esc(st.files[0].name)}</span>` : '';
+    };
     $('#cp-f', el).onchange = e => { st.files = [...e.target.files]; th(); }; th();
   };
   $$('#cp-src button', body).forEach(b => b.onclick = () => { st.src = b.dataset.s; if (st.src !== 'img') st.files = []; $$('#cp-src button', body).forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); });
@@ -175,7 +179,7 @@ function bindCapCard(el) {
   $('[data-del]', el).onclick = () => { q.del = true; capRedraw(q); };
   $('[data-zoom]', el)?.addEventListener('click', () => imgSheet(q.url));
 }
-function imgSheet(url) { sheet('原题', h(`<div class="img-full"><img alt="原题" src="${url}"></div>`)); }
+function imgSheet(url) { return sheet('原题', h(`<div class="img-full"><img alt="原题" src="${url}"></div>`)); }
 function capFoot() {
   const f = $('#cap-foot'); if (!f) return;
   const live = Cap.qs.filter(q => !q.del), w = live.filter(q => q.ok === false).length, unk = live.filter(q => q.ok == null).length;

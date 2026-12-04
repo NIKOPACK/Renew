@@ -132,7 +132,7 @@ function onFeedClick(e) {
   if (act === 'rate') return rate(p, +t.dataset.g, true);
   if (act === 'cause') { const r = p.att; if (!r) return; const c = t.dataset.c, off = r.cause === c && r.by === 'me'; setCause(r, off ? null : c, 'me'); Motion.haptic(); rerender(p, off ? null : 'cause'); if (!off && P().autoNext !== false) advance(p); return; }
   if (act === 'cause-ai') return diagnoseCause(p);
-  if (act === 'orig') { Files.get(it.img).then(b => b ? imgSheet(URL.createObjectURL(b)) : toast('原图不在这台设备上')); return; }
+  if (act === 'orig') { Files.get(it.img).then(b => { if (!b) return toast('原图不在这台设备上'); const u = URL.createObjectURL(b); imgSheet(u).onclose = () => URL.revokeObjectURL(u); }); return; }
   if (act === 'ask') return askAI(it, p);
   if (act === 'opt') {
     const i = +t.dataset.i;

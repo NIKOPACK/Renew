@@ -219,8 +219,11 @@ const Viz = (() => {
       } else {
         const vx = Xp(r.v), w = tw(r.name, 11), right = vx + 4 + w <= W - R - 2;
         const lx = right ? vx + 4 : vx - 4, al = right ? 'start' : 'end', bx0 = right ? lx : lx - w, bx1 = bx0 + w;
-        const score = y => {
-          const hits = curvePts.filter(([px, py]) => px >= bx0 - 4 && px <= bx1 + 4 && py >= y - 9 && py <= y + 9).length;
+        // 候选位置会被比较多次：每个 y 只算一次；曲线上的点先按标签的 x 范围筛一遍
+        const col = curvePts.filter(([px]) => px >= bx0 - 4 && px <= bx1 + 4);
+        const memo = new Map(), score = y => { let v = memo.get(y); if (v === undefined) { v = score0(y); memo.set(y, v); } return v; };
+        const score0 = y => {
+          let hits = 0; for (const [, py] of col) if (py >= y - 9 && py <= y + 9) hits++;
           const overlap = refBoxes.some(([ax0, ay0, ax1, ay1]) => bx0 - 4 <= ax1 && bx1 + 4 >= ax0 && y - 9 <= ay1 && y + 9 >= ay0) ? 100 : 0;
           return hits + overlap;
         };
@@ -242,8 +245,10 @@ const Viz = (() => {
     if (leg) { // 图例放到曲线和标注最少的角落
       const bh = ly - T + 2, lp = curvePts.concat(refPts, pts.map(p => [Xp(p.X), Yp(p.Y)]));
       const spots = [T - 6, T + ph * .3, T + ph * .55, T + ph - bh - 12].flatMap(y => [[W - R - lw - 6, y], [L + 8, y]]);
+      /** @type {Map<number[], number>} */
+      const cm = new Map();
       /** @type {(p: number[]) => number} */
-      const cnt = ([x, y]) => lp.filter(([px, py]) => px >= x - 4 && px <= x + lw + 10 && py >= y - 4 && py <= y + bh + 4).length;
+      const cnt = sp => { let v = cm.get(sp); if (v === undefined) { const [x, y] = sp; v = 0; for (const [px, py] of lp) if (px >= x - 4 && px <= x + lw + 10 && py >= y - 4 && py <= y + bh + 4) v++; cm.set(sp, v); } return v; }; // 每个候选位置只数一次
       const [bx, by] = spots.reduce((b, sp) => cnt(sp) < cnt(b) ? sp : b), dx = bx - (W - R - lw - 6), dy = by - (T - 6);
       leg = `<g transform="translate(${r1(dx)} ${r1(dy)})"><rect x="${r1(W - R - lw - 6)}" y="${T - 6}" width="${r1(lw + 6)}" height="${bh}" rx="6" class="vz-leg"/>${leg}</g>`;
     }
