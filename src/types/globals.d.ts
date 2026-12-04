@@ -33,6 +33,8 @@ interface Element {
   blur(): void;
   readonly dataset: DOMStringMap;
 }
+// 只有 Chromium 内核有（TypeScript 的 DOM 类型里还没有），用来判断浏览器内核
+interface Navigator { readonly userAgentData?: object }
 
 /** 平台接口：src/platform/device.js（App / 浏览器）和 claude.js（claude.ai）各实现一份，核心代码只通过它访问平台能力 */
 interface PlatformAPI {

@@ -11,32 +11,46 @@ const VENDOR = { pdf: 'vendor/pdf.min.js', pdfWorker: 'vendor/pdf.worker.min.js'
 const NativeFS = {
   D: 'DATA',
   docPath: p => 'docs/' + encodeURIComponent(p) + '.json',
-  pending: new Map(), drops: new Set(), timer: 0,
+  pending: new Map(), drops: new Set(), timer: 0, wait: 0,
+  gen: new Map(), // 每个文档的写入 / 删除次数：写失败要放回队列时，用它判断期间有没有更新的内容
   async loadDocs() {
     const fs = Plug('Filesystem'), out = {};
     let files = [];
     try { files = (await fs.readdir({ path: 'docs', directory: this.D })).files || []; }
     catch { try { await fs.mkdir({ path: 'docs', directory: this.D, recursive: true }); } catch {} }
-    await Promise.all(files.map(async f => {
-      const name = typeof f === 'string' ? f : f.name; if (!name.endsWith('.json')) return;
-      try { const r = await fs.readFile({ path: 'docs/' + name, directory: this.D, encoding: 'utf8' }); out[decodeURIComponent(name.slice(0, -5))] = JSON.parse(r.data); } catch {}
+    const names = files.map(f => typeof f === 'string' ? f : f.name), json = names.filter(n => n.endsWith('.json'));
+    const read = async name => JSON.parse((await fs.readFile({ path: 'docs/' + name, directory: this.D, encoding: 'utf8' })).data);
+    await Promise.all(json.map(async name => {
+      let p; try { p = decodeURIComponent(name.slice(0, -5)); } catch { return; }
+      try { out[p] = await read(name); return; } catch {}
+      // 读不出或内容损坏：先用上次写入留下的临时文件；坏文件改名保留（不再以 .json 结尾，不会被读到，也不会被之后的保存覆盖）
+      let doc = null; if (names.includes(name + '.tmp')) try { doc = await read(name + '.tmp'); } catch {}
+      try { await fs.rename({ from: 'docs/' + name, to: `docs/${name}.${Date.now()}.bad`, directory: this.D, toDirectory: this.D }); } catch {}
+      if (doc) { out[p] = doc; this.writeDoc(p, doc); }
+      console.warn(doc ? '文档损坏，已从临时文件恢复' : '文档损坏，原文件已改名保留', p);
     }));
-    if (!Object.keys(out).length) Object.assign(out, await WebDocs.loadDocs()); // 首次启动：迁移浏览器里已有的数据
+    if (!json.length) Object.assign(out, await WebDocs.loadDocs()); // 首次启动：迁移浏览器里已有的数据
     return out;
   },
-  writeDoc(p, o) { this.drops.delete(p); this.pending.set(p, JSON.stringify(o)); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 400); },
-  dropDoc(p) { this.pending.delete(p); this.drops.add(p); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 400); },
+  writeDoc(p, o) { this.gen.set(p, (this.gen.get(p) || 0) + 1); this.drops.delete(p); this.pending.set(p, JSON.stringify(o)); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 400); },
+  dropDoc(p) { this.gen.set(p, (this.gen.get(p) || 0) + 1); this.pending.delete(p); this.drops.add(p); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 400); },
   saveKeys() {},
   async flush() {
-    clearTimeout(this.timer); const fs = Plug('Filesystem'), jobs = [...this.pending], dels = [...this.drops]; this.pending.clear(); this.drops.clear();
+    clearTimeout(this.timer); const fs = Plug('Filesystem'), jobs = [...this.pending].map(([p, data]) => [p, data, this.gen.get(p)]), dels = [...this.drops]; this.pending.clear(); this.drops.clear();
+    let failed = false;
     await Promise.all([
       ...dels.map(p => fs.deleteFile({ path: this.docPath(p), directory: this.D }).catch(() => {})),
-      ...jobs.map(async ([p, data]) => {
+      ...jobs.map(async ([p, data, g]) => {
         const to = this.docPath(p), tmp = to + '.tmp';
         try { await fs.writeFile({ path: tmp, data, directory: this.D, encoding: 'utf8', recursive: true }); await fs.rename({ from: tmp, to, directory: this.D, toDirectory: this.D }); }
-        catch { try { await fs.writeFile({ path: to, data, directory: this.D, encoding: 'utf8', recursive: true }); } catch {} }
+        catch {
+          try { await fs.writeFile({ path: to, data, directory: this.D, encoding: 'utf8', recursive: true }); }
+          catch { if (this.gen.get(p) === g) { this.pending.set(p, data); failed = true; } } // 都写不进（比如存储满了）：期间没有更新的内容就放回队列，稍后重试
+        }
       })
     ]);
+    if (failed) { this.wait = Math.min((this.wait || 1000) * 2, 60000); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), this.wait); } // 重试间隔逐次加倍，最长 1 分钟
+    else if (jobs.length) this.wait = 0;
   },
   blobs: {
     async put(k, blob) { await Plug('Filesystem').writeFile({ path: 'blobs/' + k, data: await blobToB64(blob), directory: 'DATA', recursive: true }); lsSet('bt:' + k, blob.type || ''); },
@@ -53,7 +67,8 @@ const Platform = {
   aiNeed: '先在「设置 → AI 服务」里填写 API Key', aiNeedShort: '先设置 AI 服务',
   cloudLabel: '', cloudSub: '', cloudNote: '',
   async init() {
-    if (!NATIVE) return;
+    // 网页版：请浏览器把本站存储标为持久，空间紧张时不被自动清理。只在 Chromium 内核上调用（按使用情况自动决定、不弹窗；Firefox 会弹窗询问）
+    if (!NATIVE) { if (navigator.userAgentData && navigator.storage?.persist) navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {}); return; }
     document.documentElement.classList.add('native', 'native-' + CAP.getPlatform());
   },
   started() {

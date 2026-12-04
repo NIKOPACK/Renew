@@ -243,6 +243,50 @@ await run('模拟原生环境（Capacitor）', async () => {
   await ctx.close();
 });
 
+await run('存储出错：写入失败、文件损坏', async () => {
+  // 网页版：IndexedDB 事务被中止（存储满时就是这样）——不能一直挂着，要改存 localStorage，下次启动读回来
+  const { page, ctx, errors } = await newPage();
+  await page.evaluate(async () => { P().fs = 21; savePrefs(); await Store.flushAll(); });
+  const ab = await page.evaluate(async () => {
+    const orig = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...a) { const req = orig.apply(this, a), t = this.transaction; req.addEventListener('success', () => { try { t.abort(); } catch {} }); return req; };
+    P().fs = 22; savePrefs();
+    const done = await Promise.race([Store.flushAll().then(() => true), new Promise(r => setTimeout(() => r(false), 4000))]);
+    IDBObjectStore.prototype.put = orig;
+    return { done, keys: JSON.parse(localStorage.getItem('xl:keys') || '[]').includes('app/prefs') };
+  });
+  check(ab.done && ab.keys, '网页版：写入被中止时不卡住，改存到 localStorage 并登记');
+  await page.reload(); await page.waitForSelector('.dayband');
+  check(await page.evaluate(() => P().fs) === 22, '网页版：重启后读回改存的数据');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+
+  // App：文件写坏了先用临时文件恢复，恢复不了的坏文件改名保留；写不进去的稍后重试
+  const n = await newPage({ native: true }), p = n.page;
+  const F = 'DATA:docs/', fsGet = () => p.evaluate(() => JSON.parse(sessionStorage.getItem('fs') || '{}'));
+  const fsSet = f => p.evaluate(f => sessionStorage.setItem('fs', JSON.stringify(f)), f);
+  await p.evaluate(async () => { P().fs = 19; savePrefs(); S().stars.x1 = 1; saveState(); await Store.flushAll(); });
+  let f = await fsGet();
+  const prefs = f[F + 'app%2Fprefs.json'], state = f[F + 'app%2Fstate.json'];
+  check(!!prefs && !!state, 'App：学习数据和设置各存一个文件');
+  f[F + 'app%2Fprefs.json'] = prefs.slice(0, 20); f[F + 'app%2Fprefs.json.tmp'] = prefs; // 改名前崩溃：正式文件损坏，临时文件完整
+  f[F + 'app%2Fstate.json'] = state.slice(0, 30); await fsSet(f); // 没有临时文件可用
+  await p.reload(); await p.waitForSelector('.dayband'); await p.waitForTimeout(700);
+  f = await fsGet(); const bad = Object.keys(f).filter(k => k.endsWith('.bad'));
+  check(await p.evaluate(() => P().fs) === 19 && JSON.parse(f[F + 'app%2Fprefs.json']).fs === 19, 'App：设置文件损坏，从临时文件恢复并重新写好');
+  check(bad.some(k => k.startsWith(F + 'app%2Fstate.json.') && f[k] === state.slice(0, 30)) && await p.evaluate(() => !S().stars.x1), 'App：恢复不了的学习数据文件改名保留，不被新数据覆盖，App 照常打开');
+  await p.evaluate(async () => {
+    const fs = Capacitor.Plugins.Filesystem, w = fs.writeFile; window.__w = w; fs.writeFile = async () => { throw new Error('No space left on device'); };
+    P().fs = 23; savePrefs(); await Store.flushAll();
+    fs.writeFile = window.__w;
+  });
+  check(JSON.parse((await fsGet())[F + 'app%2Fprefs.json']).fs === 19 && await p.evaluate(() => NativeFS.pending.has('app/prefs')), 'App：写不进去时留在队列里');
+  await p.waitForTimeout(2500);
+  check(JSON.parse((await fsGet())[F + 'app%2Fprefs.json']).fs === 23, 'App：稍后自动重试写入成功');
+  check(!n.errors.length, '没有脚本错误' + (n.errors.length ? '：' + n.errors.join(' | ') : ''));
+  await n.ctx.close();
+});
+
 await run('所有卡片的排版与公式', async () => {
   const { page, ctx } = await newPage();
   const r = await page.evaluate(() => {

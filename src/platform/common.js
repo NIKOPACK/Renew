@@ -42,7 +42,11 @@ const IDB = { // 网页环境的本机库：f 存二进制文件，d 存学习�
   },
   async tx(mode, fn, st = 'f') {
     const db = await this.open();
-    return new Promise((res, rej) => { const t = db.transaction(st, mode), req = fn(t.objectStore(st)); t.oncomplete = () => res(req?.result); t.onerror = () => rej(t.error); });
+    // 写入要等真正落盘才算完成（strict）；存储满等情况下事务会直接 abort，不 reject 的话调用方会一直等、也不会改存别处
+    return new Promise((res, rej) => {
+      const t = db.transaction(st, mode, mode === 'readwrite' ? { durability: 'strict' } : undefined), req = fn(t.objectStore(st));
+      t.oncomplete = () => res(req?.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('IndexedDB 事务中止'));
+    });
   },
   put(k, v, st = 'f') { return this.tx('readwrite', s => s.put(v, k), st); },
   get(k, st = 'f') { return this.tx('readonly', s => s.get(k), st); },
@@ -52,7 +56,7 @@ const IDB = { // 网页环境的本机库：f 存二进制文件，d 存学习�
     return new Promise((res, rej) => {
       const out = {}, t = db.transaction(st, 'readonly'), req = t.objectStore(st).openCursor();
       req.onsuccess = () => { const c = req.result; if (c) { out[c.key] = c.value; c.continue(); } else res(out); };
-      req.onerror = () => rej(req.error);
+      req.onerror = () => rej(req.error); t.onabort = () => rej(t.error || new Error('IndexedDB 事务中止'));
     });
   }
 };
@@ -75,7 +79,7 @@ const WebDocs = {
     } catch { WebDocs.idb = false; return lsDocs; }
   },
   writeDoc(p, o) {
-    if (WebDocs.idb) WebDocs._track(IDB.put(p, o, 'd').catch(() => lsSet('d:' + p, o)));
+    if (WebDocs.idb) WebDocs._track(IDB.put(p, o, 'd').catch(() => WebDocs.lsKeep(p, o)));
     else lsSet('d:' + p, o);
   },
   dropDoc(p) {
@@ -83,6 +87,8 @@ const WebDocs = {
     lsDel('d:' + p);
   },
   saveKeys(keys) { if (!WebDocs.idb) lsSet('keys', keys); },
+  // IndexedDB 写入失败时改存 localStorage，并登记到 keys：下次启动 loadDocs 按 keys 读回来，比 IndexedDB 里的新就迁回去
+  lsKeep(p, o) { lsSet('d:' + p, o); const ks = lsGet('keys') || []; if (!ks.includes(p)) lsSet('keys', [...ks, p]); },
   async flush() { await Promise.all([...WebDocs.inflight]); }
 };
 const IdbBlobs = { put: (k, b) => IDB.put(k, b), get: k => IDB.get(k), del: k => IDB.del(k) };
