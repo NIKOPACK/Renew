@@ -13,7 +13,7 @@ function renderTabbar() {
 }
 function go(view, params = {}, opt = {}) {
   if (opt.tab && !opt.force && Nav.stack[Nav.stack.length - 1]?.view === 'capture' && typeof capDirty === 'function' && capDirty()) { confirmBox('放弃录入', '识别结果还没有入库。', '放弃', true).then(ok => { if (ok) { capCancel(); go(view, params, { ...opt, force: true }); } }); return; }
-  const cur = Nav.stack[Nav.stack.length - 1]; if (cur) cur.y = scrollY;
+  const cur = Nav.stack[Nav.stack.length - 1]; if (cur) { cur.y = scrollY; cur.fk = focusKey(document.activeElement); }
   let keep = false;
   if (opt.tab) {
     if (Nav.stack.length === 1) TabY[Nav.tab] = scrollY;
@@ -26,8 +26,17 @@ function go(view, params = {}, opt = {}) {
 }
 function back() { if (Nav.stack.length > 1) { Nav.stack.pop(); Nav.fx = 'pop'; render(true, true); } else go(Nav.tab, {}, { tab: true }); }
 function openReview(kind, opt = {}) { go('session', { kind, ...opt }); }
+/* 键盘和读屏：换页后焦点放到新页标题上，返回时放回原来点进去的那一项。焦点本来不在页面里（触屏点击通常如此）就不动 */
+function focusKey(a) {
+  if (!a || !$('#view').contains(a)) return null; if (a.id) return '#' + CSS.escape(a.id);
+  const ds = Object.entries(a.dataset); return ds.length ? a.tagName.toLowerCase() + ds.map(([k, x]) => `[data-${k.replace(/[A-Z]/g, m => '-' + m.toLowerCase())}="${CSS.escape(x)}"]`).join('') : null;
+}
+function navFocus(v, key) {
+  let t = key ? $(key, v) : null; if (!t && (t = $('h1', v))) t.tabIndex = -1;
+  (t || $('[data-back]', v))?.focus({ preventScroll: true });
+}
 function render(anim, restore) {
-  const top = Nav.stack[Nav.stack.length - 1], v = $('#view');
+  const top = Nav.stack[Nav.stack.length - 1], v = $('#view'), had = !!document.activeElement && document.activeElement !== document.body;
   $$('body > [data-navfix]').forEach(e => e.remove()); // 上一次转场临时移出的悬浮栏，视图重绘后已过时
   Feed.obs?.disconnect();
   if (typeof Speech !== 'undefined') Speech.stop();
@@ -39,6 +48,7 @@ function render(anim, restore) {
   const fn = { today: viewToday, library: viewLibrary, course: viewCourse, section: viewSection, review: viewReview, ai: viewAI, settings: viewSettings, session: viewSession, materials: viewMaterials, notebook: viewNotebook, cmats: viewCourseMats, material: viewMaterial, notes: viewNotes, note: viewNote, search: viewSearch, insight: viewInsight, rvhub: viewRvhub, wrongbook: viewWrongbook, capture: viewCapture }[top.view];
   fn(top.params || {});
   renderTabbar(); updatePill();
+  if (anim && had && (!document.activeElement || document.activeElement === document.body)) navFocus(v, restore ? top.fk : null);
   if (anim) { v.classList.remove('enter', 'solo'); void v.offsetWidth; v.classList.add('enter'); if (!ghost && !['next', 'prev'].includes(fx)) v.classList.add('solo'); }
   scrollTo(0, restore ? top.y || 0 : 0);
   if (anim) { navPlay(fx, ghost); Motion.count(v); }

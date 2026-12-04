@@ -1,5 +1,17 @@
 /* ============ 弹层 ============ */
 let sheetSeq = 0;
+/* 弹层是模态的：打开时焦点移到标题，背后的页面和下层弹层设为 inert（读屏、Tab 都进不去），关闭时撤掉。
+   正在输入（输入框、可编辑区域里有焦点）时不动焦点也不设 inert，免得收起键盘、丢掉光标位置 */
+const openSheets = [];
+const typingIn = a => !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+function syncInert() {
+  const top = openSheets.at(-1), a = document.activeElement, keep = typingIn(a) && !top?.contains(a);
+  /** @type {Set<HTMLElement>} */
+  const want = new Set(top && !keep ? /** @type {HTMLElement[]} */ ([...document.body.children]).filter(el => el !== top && !el.matches('.toast, script')) : []); // 提示条要照常播报
+  // 撤销时在整个页面里找：转场会把悬浮栏在 body 和页面之间挪来挪去，标记过的元素可能已经不在 body 下
+  for (const el of $$('[data-sheet-inert]')) if (!want.has(el)) { el.inert = false; delete el.dataset.sheetInert; }
+  for (const el of want) if (!el.inert) { el.inert = true; el.dataset.sheetInert = '1'; }
+}
 function sheet(title, body) {
   const tid = 'sh-t-' + (++sheetSeq), prevFocus = document.activeElement;
   const w = h(`<div class="sheet-wrap"><div class="sheet-bg"></div><section class="sheet" role="dialog" aria-modal="true" aria-labelledby="${tid}"><div class="grab"></div><header class="sheet-h"><h2 id="${tid}"></h2><button class="ibtn" data-close aria-label="关闭">${ico('close')}</button></header><div class="sheet-b"></div></section></div>`);
@@ -7,6 +19,7 @@ function sheet(title, body) {
   const b = $('.sheet-b', w); if (typeof body === 'string') b.innerHTML = body; else if (body) b.append(body);
   const api = { el: w, body: b, onclose: null, closing: false, close() {
     if (api.closing) return; api.closing = true; w.style.pointerEvents = 'none';
+    const i = openSheets.indexOf(w); if (i >= 0) openSheets.splice(i, 1); syncInert();
     const sh = $('.sheet', w), from = sh.style.transform || 'translateY(0)';
     const finish = () => { w.remove(); if (prevFocus?.isConnected && !$('.sheet-wrap')) prevFocus.focus?.({ preventScroll: true }); };
     const a = Motion.anim(sh, [{ transform: from }, { transform: 'translateY(100%)' }], { duration: 280, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' });
@@ -15,7 +28,10 @@ function sheet(title, body) {
     api.onclose?.();
   } };
   $('.sheet-bg', w).onclick = () => api.close(); $('[data-close]', w).onclick = () => api.close();
-  document.body.append(w); sheetDrag(api); return api;
+  document.body.append(w); sheetDrag(api);
+  const t = $('h2', w); t.tabIndex = -1; if (!typingIn(document.activeElement)) t.focus({ preventScroll: true });
+  openSheets.push(w); syncInert();
+  return api;
 }
 function confirmBox(title, msg, ok = '确定', danger = false) {
   return new Promise(res => {

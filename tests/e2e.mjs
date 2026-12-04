@@ -243,6 +243,44 @@ await run('模拟原生环境（Capacitor）', async () => {
   await ctx.close();
 });
 
+await run('无障碍：键盘、弹层焦点、读屏文字', async () => {
+  const { page, ctx, errors } = await newPage();
+  const tabTo = async sel => { for (let i = 0; i < 40; i++) { await page.keyboard.press('Tab'); if (await page.evaluate(s => document.activeElement?.matches(s), sel)) return true; } return false; };
+  // 首页：用 Tab 移到「今日」条上按回车，打开的是它自己的弹层，不被当成卡片快捷键
+  check(await page.evaluate(() => /新学 \d+\/\d+.*连续打卡 \d+ 天/.test($('#db-open').getAttribute('aria-label'))), '今日条的按钮名里带上数字');
+  check(await tabTo('#db-open'), '能用 Tab 移到今日条');
+  await page.keyboard.press('Enter'); await page.waitForSelector('.sheet-wrap'); await page.waitForTimeout(300);
+  const m = await page.evaluate(() => ({ focus: document.activeElement === $('.sheet-h h2'), inert: $('#view').inert && $('.tabbar').inert, sheet: !$('.sheet-wrap').inert }));
+  check(m.focus && m.inert && m.sheet, '回车打开弹层：焦点进弹层标题，背后的页面不可操作');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => !$('#view').inert && !$('.tabbar').inert && !$('[data-sheet-inert]') && document.activeElement === $('#db-open')), '关闭弹层：撤掉 inert，焦点回到原来的按钮');
+  // 正在输入时打开弹层：不动焦点、不设 inert
+  await page.evaluate(() => { const i = h('<input id="t-in">'); $('#view').append(i); i.focus(); typoSheet(); });
+  await page.waitForTimeout(200);
+  check(await page.evaluate(() => document.activeElement?.id === 't-in' && !$('#view').inert), '正在输入时打开弹层：不抢焦点（不收起键盘）');
+  await page.evaluate(() => { $('.sheet-wrap [data-close]').click(); $('#t-in').remove(); }); await page.waitForTimeout(500);
+  // 换页：焦点到新页标题；返回时回到点进去的那一项
+  await page.click('.tabbar [data-tab="library"]'); await page.waitForTimeout(500);
+  check(await tabTo('[data-course="learn"]'), '能用 Tab 移到课程');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(700);
+  check(await page.evaluate(() => Nav.stack.at(-1).view === 'course' && document.activeElement?.tagName === 'H1'), '进入课程页：焦点在页面标题上');
+  await page.evaluate(() => back()); await page.waitForTimeout(700);
+  check(await page.evaluate(() => document.activeElement?.matches('[data-course="learn"]')), '返回：焦点回到刚才的课程');
+  // 作答结果在 live region 里；小节状态圆点有文字
+  await page.evaluate(() => go('course', { id: 'learn' })); await page.waitForTimeout(500);
+  check(await page.evaluate(() => $$('.sti').every(x => x.getAttribute('aria-label') || x.getAttribute('aria-hidden') === 'true')), '小节状态圆点有读屏文字（或右边已有文字时隐藏）');
+  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(500); await page.click('#start'); await page.waitForSelector('.post');
+  await page.evaluate(() => document.querySelector('[data-step="practice"]').click()); await page.waitForSelector('.post .opt'); await page.waitForTimeout(400);
+  check(await tabTo('.post .opt'), '能用 Tab 移到选项');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => $('.post .verdict')?.getAttribute('role') === 'status'), '作答结果放在 role=status 里，读屏会播报');
+  check(await page.evaluate(() => !!document.activeElement?.closest('.post')), '作答后卡片重绘，焦点仍留在这张卡片里');
+  // 关掉动效时页面内滚动直接跳过去
+  check(await page.evaluate(() => { const a = Motion.scroll(); P().motion = false; const b = Motion.scroll(); P().motion = true; return a === 'smooth' && b === 'auto'; }), '关掉动效后页面内滚动不再平滑滚动');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('存储出错：写入失败、文件损坏', async () => {
   // 网页版：IndexedDB 事务被中止（存储满时就是这样）——不能一直挂着，要改存 localStorage，下次启动读回来
   const { page, ctx, errors } = await newPage();

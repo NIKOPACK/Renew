@@ -14,7 +14,7 @@ function viewNotes({ course, sec, tab }) {
   <button class="btn block" id="nt-exp">${ico('download')}导出为 Markdown</button></div></div>`;
   $('[data-back]', v).onclick = back; $('#nt-typo').onclick = typoSheet; bindNoteTabs(v);
   $('#nt-exp').onclick = () => Files.save((s ? s.title : c.title) + '.md', s ? sectionMD(s, '#') : courseMD(c), 'text/markdown');
-  $$('[data-jump]', v).forEach(b => b.onclick = () => { const t = $('#n-' + b.dataset.jump); if (t) scrollTo({ top: t.getBoundingClientRect().top + scrollY - 70, behavior: 'smooth' }); });
+  $$('[data-jump]', v).forEach(b => b.onclick = () => { const t = $('#n-' + b.dataset.jump); if (t) scrollTo({ top: t.getBoundingClientRect().top + scrollY - 70, behavior: Motion.scroll() }); });
   v.insertAdjacentHTML('afterbegin', '<div class="readprog"><i id="nt-bar"></i></div>');
   $('#nt-bms').onclick = () => bookmarkSheet(c);
   const top = Nav.stack[Nav.stack.length - 1], pos = Reading.get(c.id), jump = top.params.jump;

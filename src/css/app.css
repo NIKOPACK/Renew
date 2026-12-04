@@ -84,6 +84,12 @@ a{color:var(--accent)}
 .ic{width:22px;height:22px;flex:none}
 .num{font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* 减弱动效时加载指示不转圈，改成明暗变化（完全停住看起来像卡死了） */
+@keyframes breathe{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.spin{animation:breathe 1.6s ease-in-out infinite!important}}
+.nomotion .spin{animation:breathe 1.6s ease-in-out infinite!important}
+/* 程序移过去的焦点（换页后的标题、弹层标题、重绘后的卡片）不画焦点框：它们本身不能操作 */
+h1[tabindex="-1"]:focus,.sheet-h h2:focus,.post[tabindex="-1"]:focus{outline:none}
 .wrap{max-width:680px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 #view{min-height:60vh}
 #view.enter.solo>*{animation:enter .3s cubic-bezier(.2,.8,.2,1)}

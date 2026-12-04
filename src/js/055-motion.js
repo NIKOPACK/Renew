@@ -3,6 +3,8 @@ const Motion = {
   E: 'cubic-bezier(.32,.72,0,1)', OUT: 'cubic-bezier(.2,.8,.2,1)', SPRING: 'cubic-bezier(.34,1.56,.64,1)',
   ghost: null, seq: 0, dragX: 0,
   ok() { return P().motion !== false && !matchMedia('(prefers-reduced-motion: reduce)').matches; },
+  /** 页面内滚动：关了动效就直接跳过去 @returns {ScrollBehavior} */
+  scroll() { return this.ok() ? 'smooth' : 'auto'; },
   anim(el, kf, o = {}) { if (!el || !this.ok() || !el.animate) return null; try { return el.animate(kf, { duration: 300, easing: this.E, ...o }); } catch { return null; } },
   haptic(k) { if (P().haptic === false) return; try { Platform.haptic(k); } catch {} },
   pop(el, s = 1.06) { return this.anim(el, [{ transform: 'scale(1)' }, { transform: `scale(${s})` }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' }); },

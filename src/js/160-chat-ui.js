@@ -49,7 +49,7 @@ function viewAI() {
   $('#ch-hist').onclick = historySheet;
   $('#ch-ctx').onclick = scopeSheet;
   $$('[data-sg]', v).forEach(b => b.onclick = () => { const q = SUGGEST[+b.dataset.sg][1]; if (b.dataset.sg === '0') cmp.set('我在书上已经学到了'); else aiSend(q); });
-  $('#ch-down').onclick = () => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+  $('#ch-down').onclick = () => scrollTo({ top: document.documentElement.scrollHeight, behavior: Motion.scroll() });
   drawMsgs(true); sync(); kbFix();
   v._sync = sync;
 }

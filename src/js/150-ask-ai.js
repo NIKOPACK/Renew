@@ -97,7 +97,7 @@ function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, pla
     if (!AI.ok) { if (Platform.aiConfigurable) { AI.require(); return; } copyText(sys() + '\n\n' + text, AI.need + '。已复制问题，可以粘贴到任意 AI'); return; }
     const pay = attPayload(att);
     turns.push({ role: 'user', content: text.trim() || '请看附件', label, att: attMeta(att), ctx: pay.text, blobs: att.filter(a => a.k === 'img').map(a => a.blob) }); draw();
-    const bubble = h(`<div class="am"><div class="md"><div class="typing"><i></i><i></i><i></i></div></div></div>`); box.append(bubble); bubble.scrollIntoView({ block: 'end', behavior: 'smooth' });
+    const bubble = h(`<div class="am"><div class="md"><div class="typing"><i></i><i></i><i></i></div></div></div>`); box.append(bubble); bubble.scrollIntoView({ block: 'end', behavior: Motion.scroll() });
     ctl = new AbortController(); cmp.sync(); let last = 0;
     try {
       const { text: out } = await AI.fn([{ role: 'user', content: sys() }, ...turns.map(t => ({ role: t.role, content: t.role === 'user' ? t.content + (t.ctx || '') : t.content }))],
@@ -105,7 +105,7 @@ function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, pla
       turns.push({ role: 'assistant', content: cleanAI(out) });
       try { onAsk?.(text.trim(), label, att); } catch {} // 有了回复才算一次提问
     } catch (e) { if (e?.text) turns.push({ role: 'assistant', content: cleanAI(e.text) }); else if (e?.code !== 'cancelled') { turns.pop(); toast(AI.err(e)); } else turns.pop(); }
-    ctl = null; cmp.sync(); onSave?.(); draw(); box.lastElementChild?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    ctl = null; cmp.sync(); onSave?.(); draw(); box.lastElementChild?.scrollIntoView({ block: 'start', behavior: Motion.scroll() });
   };
   qk.onclick = e => { const b = e.target.closest('[data-q]'); if (!b) return; const [l, t] = chips[+b.dataset.q]; send(t, [], l); };
   draw();
@@ -151,6 +151,8 @@ addEventListener('keydown', e => {
   const vw = Nav.stack[Nav.stack.length - 1]?.view;
   if ((vw !== 'session' && vw !== 'today') || $('.sheet-wrap') || Detail.cur || VizView.cur || e.metaKey || e.ctrlKey || e.altKey) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
+  // 用键盘（Tab）移到按钮、链接上时，回车和空格交给它自己（打开菜单、切换底栏等），不当作卡片快捷键；鼠标点过的按钮不算
+  if ((e.key === 'Enter' || e.key === ' ') && document.activeElement?.matches('button, a[href], summary, [role="button"]') && document.activeElement.matches(':focus-visible')) return;
   const el = currentPost(); if (!el) return; const p = Feed.posts.get(el.dataset.pk); if (!p) return;
   const k = e.key.toLowerCase(), click = sel => { const b = $(sel, el); if (b && !b.disabled) { b.click(); return true; } return false; };
   if (k === ' ' || k === 'enter') { e.preventDefault(); if (!click('[data-act="reveal"]') && !click('[data-act="submit"]')) { if (p.g != null) advance(p); } }

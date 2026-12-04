@@ -67,7 +67,15 @@ function watchPost(el) {
   Feed.vis ||= new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; const q = Feed.posts.get(e.target.dataset.pk); if (q && !q.t0) q.t0 = Date.now(); Feed.vis.unobserve(e.target); Detail.warm(e.target); }), { rootMargin: '-35% 0px -35% 0px' });
   Feed.vis.observe(el);
 }
-const rerender = (p, fx, arg) => { const el = $(`[data-pk="${p.pk}"]`); if (!el) return; el.innerHTML = postHTML(p); if (fx) postFx(el, p, fx, arg); };
+/* 重绘卡片前焦点在卡片里（键盘或读屏在用）：放回新卡片里对应的按钮，没有了就放在卡片上，不被甩回页首 */
+const focusSel = a => { const d = a?.dataset; return d?.act ? `[data-act="${CSS.escape(d.act)}"]` + ['i', 'k', 'g', 'v'].filter(x => d[x] != null).map(x => `[data-${x}="${CSS.escape(d[x])}"]`).join('') : ''; };
+const rerender = (p, fx, arg) => {
+  const el = $(`[data-pk="${p.pk}"]`); if (!el) return;
+  const a = document.activeElement, sel = a !== el && el.contains(a) ? focusSel(a) : null;
+  el.innerHTML = postHTML(p);
+  if (sel != null) { const b = sel ? $(sel, el) : null; if (b && !b.disabled) b.focus({ preventScroll: true }); else { el.tabIndex = -1; el.focus({ preventScroll: true }); } }
+  if (fx) postFx(el, p, fx, arg);
+};
 function postFx(el, p, fx, arg) {
   if (fx === 'ans') {
     const ok = p.auto; Motion.haptic(ok ? 'ok' : 'bad');

@@ -48,7 +48,8 @@ function dayBandHTML() {
   const nGoal = M.courses.reduce((s, x) => s + (x.sec ? Math.max(x.pace, x.done) : x.done), 0), rGoal = M.t.r + M.due;
   const all = nGoal + rGoal, done = M.t.n + M.t.r;
   const H = homeCfg();
-  return `<div class="dayband"><button class="db-main" id="db-open" aria-label="今日任务与统计">
+  const lab = ['今日任务与统计', H.learn ? `新学 ${M.t.n}/${nGoal}` : '', H.review ? `复习 ${M.t.r}/${rGoal}` : '', `连续打卡 ${sk} 天`].filter(Boolean).join('，'); // 图标和数字读屏读不出，写进按钮名
+  return `<div class="dayband"><button class="db-main" id="db-open" aria-label="${lab}">
       ${H.learn ? `<span class="db-k" title="新学">${ico('layers', '', 'fill')}<b class="num">${M.t.n}<small>/${nGoal}</small></b></span>` : ''}
       ${H.review ? `<span class="db-k" title="复习">${ico('review', '', 'fill')}<b class="num">${M.t.r}<small>/${rGoal}</small></b></span>` : ''}
       <span class="db-k fire${sk ? ' lit' : ''}" title="连续打卡">${ico('flame', '', 'fill')}<b class="num">${sk}</b></span>

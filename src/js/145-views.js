@@ -40,14 +40,16 @@ function viewLibrary() {
 }
 
 /* ---- 课程详情 ---- */
+/* 小节状态圆点的读屏文字；「标记已学」「暂不学」「待生成」右边已经写着，圆点不再重复 */
+const STI_LABEL = { done: '已学完', learning: '学习中', todo: '未开始' };
 function viewCourse({ id }) {
   const c = COURSES.get(id), v = $('#view'); if (!c) return back();
   const s = courseStats(c), cp = coursePlan(id), next = nextSection(c);
   const secRow = sec => { const st = secStatus(sec), p = secProg(sec), all = p.kp + p.q, d = p.kpd + p.qd;
     const right = next && next.id === sec.id ? '<span class="pill acc">下一节</span>' : st === 'empty' ? '<span class="pill">待生成</span>' : st === 'external' ? '<span class="pill warn">标记已学</span>' : st === 'skip' ? '<span class="pill">暂不学</span>' : st === 'learning' ? `<span class="r num">${d}/${all}</span>` : st === 'done' ? '' : `<span class="r num">${all}</span>`;
-    return `<button class="rowi" data-sec="${sec.id}"><span class="sti" data-s="${st}" style="--p:${pct(d, all)}%">${st === 'done' ? ico('check') : st === 'external' ? ico('sync') : ''}</span><span class="grow"><div class="t">${esc(sec.title)}</div></span>${secMastery(sec).st === 'weak' ? '<span class="wdot" title="薄弱"></span>' : ''}${right}${ico('chev', 'chev')}</button>`; };
+    return `<button class="rowi" data-sec="${sec.id}"><span class="sti" data-s="${st}" style="--p:${pct(d, all)}%" ${STI_LABEL[st] ? `role="img" aria-label="${STI_LABEL[st]}"` : 'aria-hidden="true"'}>${st === 'done' ? ico('check') : st === 'external' ? ico('sync') : ''}</span><span class="grow"><div class="t">${esc(sec.title)}</div></span>${secMastery(sec).st === 'weak' ? '<span class="wdot" title="薄弱" role="img" aria-label="薄弱"></span>' : ''}${right}${ico('chev', 'chev')}</button>`; };
   v.innerHTML = appbar('', `<button class="ibtn" id="cmore" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap wide"><div class="stack">
-  <div class="chead">${coverHTML(c)}<div class="grow"><h1>${esc(c.title)}</h1><div class="m cmeta"><span>${ico('list')}${s.secs}</span>${s.due ? `<span class="due">${ico('review')}${s.due}</span>` : ''}<span class="pc">${pct(s.learned, s.items)}%</span>${(() => { const w = courseInsight(c).weak.length; return w ? `<button class="cm-weak" id="cins">${ico('alert')}${w}</button>` : ''; })()}</div><div class="pbar" style="margin-top:8px"><i style="width:${pct(s.learned, s.items)}%;background:${c.color}"></i></div></div></div>
+  <div class="chead">${coverHTML(c)}<div class="grow"><h1>${esc(c.title)}</h1><div class="m cmeta"><span>${ico('list')}${s.secs}</span>${s.due ? `<span class="due">${ico('review')}${s.due}</span>` : ''}<span class="pc">${pct(s.learned, s.items)}%</span>${(() => { const w = courseInsight(c).weak.length; return w ? `<button class="cm-weak" id="cins" aria-label="薄弱知识点 ${w} 个">${ico('alert')}${w}</button>` : ''; })()}</div><div class="pbar" style="margin-top:8px"><i style="width:${pct(s.learned, s.items)}%;background:${c.color}"></i></div></div></div>
   ${next ? `<button class="btn pri block" id="cont">${ico('play', '', 'fill')}${secStatus(next) === 'learning' ? '继续' : '开始'}：${esc(next.title)}</button>` : `<button class="btn soft block" data-review-course="${esc(c.id)}">${ico('review')}复习这门课</button>`}
   <div class="qa4"><button id="cnotes"><span class="ib">${tileIco('doc')}</span>讲义</button><button id="cmat"><span class="ib">${tileIco('folder')}</span>资料</button>${next ? `<button id="crev"><span class="ib">${tileIco('review')}</span>复习</button>` : ''}<button id="cinsb"><span class="ib">${tileIco('insight')}</span>学情</button></div>
   ${s.emptySecs ? `<div class="group"><button class="rowi" id="cgen"><span class="grow"><div class="t" style="color:var(--accent)">AI 生成 ${s.emptySecs} 个空小节</div></span>${ico('chev', 'chev')}</button></div>` : ''}
@@ -189,7 +191,7 @@ function panel(key, label, icon, content, open, cls = '') {
 function verdict(p) {
   if (p.auto == null) return '';
   const rep = p.att && p.auto === false ? sameWrongCount(p.att) : 0;
-  return `<div class="verdict ${p.auto ? 'ok' : 'no'}">${ico(p.auto ? 'check' : 'x')}${p.auto ? '正确' : '错误'}${rep >= 2 ? `<span class="rep" title="第 ${rep} 次选同一个错项">${ico('repeat')}${esc(ansLabel(p.it, p.att.ans))} ×${rep}</span>` : ''}<span class="key">答案 ${ansText(p.it)}</span></div>${causeRow(p)}`;
+  return `<div class="verdict ${p.auto ? 'ok' : 'no'}" role="status">${ico(p.auto ? 'check' : 'x')}${p.auto ? '正确' : '错误'}${rep >= 2 ? `<span class="rep" title="第 ${rep} 次选同一个错项">${ico('repeat')}${esc(ansLabel(p.it, p.att.ans))} ×${rep}</span>` : ''}<span class="key">答案 ${ansText(p.it)}</span></div>${causeRow(p)}`;
 }
 const ansLabel = (it, a) => it.t === 'tf' ? (a ? '对' : '错') : [].concat(a ?? []).map(i => String.fromCharCode(65 + i)).join('');
 /* 答错后的错因：6 个图标，规则推荐的描边，点一下确认，再点取消 */
