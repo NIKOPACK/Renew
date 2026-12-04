@@ -8,10 +8,10 @@ on:
 permissions:
   contents: read
 
-# 同一个分支 / PR 又推了新提交时，取消还在跑的旧任务
+# 同一个 PR 分支又推了新提交时，取消还在跑的旧任务；main 上的每个提交都跑完，保留各自的结果
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # 先跑不需要浏览器的检查：代码检查、类型检查、单元测试，两个目标（App 和 claude.ai 版）都构建一遍
