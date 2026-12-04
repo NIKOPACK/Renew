@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 允许通过 FileProvider 交给其他 App 的目录，只开放用到的两处：
+     拍照录题时 Capacitor 把相机照片暂存在 外部 App 专属目录/Pictures（BridgeWebChromeClient.createImageFile）
+     导出、分享的文件写在 缓存目录/share（src/platform/device.js 的 save） -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
-    <cache-path name="my_cache_images" path="." />
+    <external-files-path name="camera" path="Pictures/" />
+    <cache-path name="share" path="share/" />
 </paths>

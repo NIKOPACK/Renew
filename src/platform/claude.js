@@ -1,9 +1,16 @@
 /* ============ 平台：claude.ai Artifact（云端数据库、文件区、Claude、下载均由 claude.ai 提供） ============ */
 const APP_VERSION = '__VERSION__';
+/* 第三方库从 CDN 加载：网址（含版本号）和完整性校验值（SRI）由构建脚本按 node_modules 里的同一份文件填入（见 scripts/build.mjs） */
 const VENDOR = {
-  pdf: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
-  pdfWorker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js',
-  mammoth: 'https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js'
+  pdf: '__CDN(pdfjs-dist/build/pdf.min.js)__',
+  pdfWorker: '__CDN(pdfjs-dist/build/pdf.worker.min.js)__',
+  mammoth: '__CDN(mammoth/mammoth.browser.min.js)__'
+};
+/** @type {Record<string, string>} */
+const VENDOR_SRI = {
+  [VENDOR.pdf]: '__SRI(pdfjs-dist/build/pdf.min.js)__',
+  [VENDOR.pdfWorker]: '__SRI(pdfjs-dist/build/pdf.worker.min.js)__',
+  [VENDOR.mammoth]: '__SRI(mammoth/mammoth.browser.min.js)__'
 };
 const capUse = (name, ms = 11000) => (window.claude && typeof window.claude.use === 'function')
   ? Promise.race([window.claude.use(name), sleep(ms).then(() => null)]).catch(() => null) : Promise.resolve(null);

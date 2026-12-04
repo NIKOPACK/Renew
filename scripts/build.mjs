@@ -5,6 +5,7 @@
 // 课程内容：编译 content/ 下的课程；环境变量 RENEW_CONTENT 可以追加其他目录（用系统路径分隔符分隔），
 //          例如把私有课程放在仓库外：RENEW_CONTENT=../my-courses npm run build
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -28,6 +29,13 @@ function buildContent() {
 }
 
 const css = r('src/css/app.css'), body = r('src/body.html').trim();
+/* claude.ai 版从 CDN 加载的第三方库：网址里的版本号和完整性校验值（SRI）都按 node_modules 里的同一份文件生成
+   （CDN 上的文件和 npm 包逐字节相同），升级依赖后自动跟着变；CDN 上的文件被改动时浏览器拒绝执行。
+   源码里写 __CDN(包名/文件)__ 和 __SRI(包名/文件)__，拼接时替换（见 src/platform/claude.js） */
+const NM = path.join(ROOT, 'node_modules');
+const ver = name => JSON.parse(fs.readFileSync(path.join(NM, name, 'package.json'), 'utf8')).version;
+const sri = file => 'sha384-' + crypto.createHash('sha384').update(fs.readFileSync(path.join(NM, file))).digest('base64');
+const cdn = file => { const [name, ...rest] = file.split('/'); return `https://cdn.jsdelivr.net/npm/${name}@${ver(name)}/${rest.join('/')}`; };
 // KaTeX 样式：只保留 woff2 字体（所有现代浏览器都支持）；inline 为 true 时把字体转成 data URI
 const KX = path.join(ROOT, 'node_modules/katex/dist');
 function katexCSS(inline) {
@@ -45,7 +53,7 @@ function script(target) {
   }
   const b64 = f => 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'resources', f)).toString('base64');
   const brand = b64('brand-mark.png'), brandDark = b64('brand-mark-dark.png');
-  return join(segs).replaceAll('__VERSION__', pkg.version).replaceAll('__BRAND_MARK_DARK__', brandDark).replaceAll('__BRAND_MARK__', brand);
+  return join(segs).replace(/__CDN\(([\w./-]+)\)__/g, (_, f) => cdn(f)).replace(/__SRI\(([\w./-]+)\)__/g, (_, f) => sri(f)).replaceAll('__VERSION__', pkg.version).replaceAll('__BRAND_MARK_DARK__', brandDark).replaceAll('__BRAND_MARK__', brand);
 }
 
 function buildArtifact() {
@@ -60,7 +68,7 @@ ${css}</style>
 
 ${body}
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/${ver('katex')}/katex.min.js" integrity="${sri('katex/dist/katex.min.js')}" crossorigin="anonymous"></script>
 <script>
 ${js}</script>
 `;
@@ -107,7 +115,6 @@ ${body}
 </body>
 </html>
 `);
-  const NM = path.join(ROOT, 'node_modules');
   cp(path.join(NM, 'katex/dist/katex.min.js'), path.join(WWW, 'vendor/katex.min.js'));
   w(path.join(WWW, 'vendor/katex/katex.min.css'), katexCSS(false));
   for (const f of fs.readdirSync(path.join(KX, 'fonts')).filter(f => f.endsWith('.woff2'))) cp(path.join(KX, 'fonts', f), path.join(WWW, 'vendor/katex/fonts', f));
