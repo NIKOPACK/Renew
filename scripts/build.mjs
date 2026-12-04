@@ -81,11 +81,13 @@ ${js}</script>
 /* App 的内容安全策略：脚本只能来自 App 自带的文件（不许内联脚本和 eval），万一有内容混进页面也执行不了。
    图片、网络请求要放开 https/http：笔记里的网络图片、链接预览、自定义的 AI 服务地址都可能在任意域名上；
    样式要 'unsafe-inline'（界面大量用 style 属性），字体允许 Google Fonts（「思源黑体/宋体」选项）。
-   Capacitor 的原生桥脚本在本策略之前注入（或由 WebView 在文档开始时注入），不受影响。 */
+   Capacitor 的原生桥脚本在本策略之前注入（或由 WebView 在文档开始时注入），不受影响。
+   iOS 上页面来自自定义协议 capacitor://localhost，不依赖 'self' 对自定义协议的匹配，显式写上（Android 是 https://localhost，'self' 即可）。 */
+const SELF = "'self' capacitor://localhost";
 const CSP = [
-  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' data: https://fonts.gstatic.com", "img-src 'self' data: blob: https: http:", "media-src 'self' data: blob: https: http:",
-  "connect-src 'self' data: blob: https: http:", "worker-src 'self' blob:", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
+  `default-src ${SELF}`, `script-src ${SELF}`, `style-src ${SELF} 'unsafe-inline' https://fonts.googleapis.com`,
+  `font-src ${SELF} data: https://fonts.gstatic.com`, `img-src ${SELF} data: blob: https: http:`, `media-src ${SELF} data: blob: https: http:`,
+  `connect-src ${SELF} data: blob: https: http:`, `worker-src ${SELF} blob:`, "object-src 'none'", "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 async function buildApp() {
   const WWW = path.join(ROOT, 'www');
