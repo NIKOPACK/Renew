@@ -638,6 +638,11 @@ await run('安全校验、双端 DSL 哈希、IndexedDB 迁移与完整备份恢
   await page.fill('#ip-t', '{"app":"renew","docs":{"app/state":"bad"}}');
   await page.click('#ip-go'); await page.waitForTimeout(200);
   check(await page.evaluate(() => $('.toast')?.textContent.includes('没有找到学习数据')), '非法结构备份被安全拒绝');
+  // 备份里任何一份文档结构不对（这里是卡片 id 里带 HTML）就整份不导入，当前数据不动
+  await page.fill('#ip-t', JSON.stringify({ app: 'renew', docs: { 'app/state': {}, 'sec/learn1s1': { items: [{ id: 'x"><img src=x onerror=window.__xss=3>', t: 'kp' }] } } }));
+  await page.click('#ip-go'); await page.waitForTimeout(200);
+  check(await page.evaluate(() => $('.toast')?.textContent.includes('内容不是有效的备份') && !$('.sheet [data-v="1"]') && !window.__xss && !Store.docs['sec/learn1s1']?.items?.some(it => /</.test(it.id))), '备份里的 id 带 HTML：整份拒绝导入');
+  check(await page.evaluate(() => ['course/a', 'sec/a', 'srs/a', 'note/a', 'mat/a', 'job/a', 'att/a', 'ask/a', 'app/state'].every(k => !docProblem(k, k === 'app/state' ? defaultState() : { id: 'a' }))) && await page.evaluate(() => Object.entries(Store.docs).every(([k, v]) => !docProblem(k, v))), '结构检查：App 自己写出的数据都能通过');
   await page.fill('#ip-t', bkStr);
   await page.click('#ip-go'); await page.waitForSelector('.sheet [data-v="1"]');
   await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.click('.sheet [data-v="1"]')]);
@@ -652,6 +657,22 @@ await run('安全校验、双端 DSL 哈希、IndexedDB 迁移与完整备份恢
   });
   check(restored.hasN && restored.noExtra && restored.imgSize > 0, '导入备份：纯净恢复（清除多余旧笔记）并还原笔记配图');
   check(restored.idb, '网页端文档默认持久化到 IndexedDB');
+  // 存储里混进结构有问题的文档（旧版本或出错留下的）：先放在一边不载入，App 照常启动；学习数据的字段类型不对时换成默认值
+  await page.evaluate(async () => {
+    Platform.writeDoc('sec/learn1s1', { items: 5 });
+    Platform.writeDoc('note/zz"><img src=x onerror=window.__xss=4>', { id: 'zz', title: '坏笔记' });
+    Platform.writeDoc('app/state', { ...S(), stats: 'x', log: {}, notes: 3 });
+    await Platform.flush();
+  });
+  await page.reload(); await page.waitForSelector('.dayband', { timeout: 20000 });
+  const aside = await page.evaluate(() => ({
+    sec: !Store.docs['sec/learn1s1'] && !!Store.aside['sec/learn1s1'], note: Object.keys(Store.aside).some(k => k.startsWith('note/zz')),
+    state: isPlainObj(S().stats) && Array.isArray(S().log) && S().notes === undefined, items: secItems(courseSecs(COURSES.get('learn'))[0]).length > 0, xss: !!window.__xss,
+  }));
+  check(aside.sec && aside.note && aside.items && !aside.xss, '存储里有结构不对的文档：放在一边不载入，App 照常打开');
+  check(aside.state, '学习数据的字段类型不对：换成默认值');
+  await page.click('.tabbar [data-tab="library"]'); await page.click('[data-course="learn"]'); await page.waitForTimeout(400);
+  check(await page.locator('#view').textContent().then(t => t.length > 0), '放在一边之后课程页正常打开');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 

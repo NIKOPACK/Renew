@@ -3,9 +3,16 @@ async function boot() {
   await Platform.init();
   const aiP = AI.init(), fP = Files.ready = Files.init();
   await Store.init();
-  if (!Store.docs['app/state']) Store.docs['app/state'] = defaultState();
-  else { const d = defaultState(), m = Store.docs['app/state']; for (const k in d) if (m[k] == null) m[k] = d[k]; for (const k in d.plan) if (m.plan[k] == null) m.plan[k] = d.plan[k]; if (migrateState(m)) saveState(); }
-  Store.docs['app/prefs'] = { ...DEFAULT_PREFS, ...(Store.docs['app/prefs'] || {}) };
+  setAsideBadDocs();
+  if (!isPlainObj(Store.docs['app/state'])) Store.docs['app/state'] = defaultState();
+  else {
+    const d = defaultState(), m = Store.docs['app/state'];
+    for (const k in d) if (m[k] == null || kindOf(m[k]) !== kindOf(d[k])) m[k] = d[k];
+    for (const k in d.plan) if (m.plan[k] == null || kindOf(m.plan[k]) !== kindOf(d.plan[k])) m.plan[k] = d.plan[k];
+    for (const k of ['notes', 'hist', 'reports', 'reading']) if (m[k] != null && !isPlainObj(m[k])) delete m[k];
+    if (migrateState(m)) saveState();
+  }
+  Store.docs['app/prefs'] = { ...DEFAULT_PREFS, ...(isPlainObj(Store.docs['app/prefs']) ? Store.docs['app/prefs'] : {}) };
   applyPrefs();
   try { await loadContent(); }
   catch (e) { $('#view').innerHTML = `<div class="loading">课程数据加载失败（${esc(e.message || e)}），请检查网络后刷新。</div>`; return; }

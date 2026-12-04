@@ -6,6 +6,7 @@ const lsDel = k => { try { localStorage.removeItem(LS + k); } catch {} };
 const DOC_RE = /^(app|srs|sec|course|mat|job|note|att|ask)\//;
 const Store = {
   db: null, mode: 'local', docs: {}, timers: {}, busy: {}, again: {}, note: '',
+  aside: {}, // 结构有问题、启动时没载入的文档（见 006-docs.js），存储里的原件保留
   async init() {
     Object.assign(this.docs, await Platform.loadDocs());
     this.db = await Platform.cloudDb();
@@ -32,11 +33,11 @@ const Store = {
     for (const k of Object.keys(this.docs)) if (!seen.has(k) && DOC_RE.test(k)) this.queue(k);
     this.saveKeys();
   },
-  saveKeys() { Platform.saveKeys(Object.keys(this.docs)); },
+  saveKeys() { Platform.saveKeys([...Object.keys(this.docs), ...Object.keys(this.aside)]); },
   keys(prefix) { return Object.keys(this.docs).filter(k => k.startsWith(prefix)); },
   get(p) { return this.docs[p]; },
-  put(p, obj) { obj._t = Date.now(); this.docs[p] = obj; Platform.writeDoc(p, obj); this.saveKeys(); if (this.db) this.queue(p); },
-  drop(p) { delete this.docs[p]; Platform.dropDoc(p); this.saveKeys(); if (this.db) this.db.doc(p).delete().catch(() => {}); },
+  put(p, obj) { obj._t = Date.now(); this.docs[p] = obj; delete this.aside[p]; Platform.writeDoc(p, obj); this.saveKeys(); if (this.db) this.queue(p); },
+  drop(p) { delete this.docs[p]; delete this.aside[p]; Platform.dropDoc(p); this.saveKeys(); if (this.db) this.db.doc(p).delete().catch(() => {}); },
   queue(p, wait = 1200) { clearTimeout(this.timers[p]); this.timers[p] = setTimeout(() => this.flush(p), wait); },
   async flush(p) {
     if (!this.db || !this.docs[p]) return;

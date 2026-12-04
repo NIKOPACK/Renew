@@ -24,6 +24,8 @@
 - 课程内容和 AI 提示同样「图优先」：结构、过程、状态变化用内置作图画出来（见 [作图](docs/content-format.md#作图)）
 - 动效要尊重系统的「减弱动态效果」设置和设置页里的「界面动效」开关（使用 `Motion.anim` 等封装）
 - 不引入需要打包器的依赖；第三方库放在 `www/vendor/`，由 `scripts/build.mjs` 从 `node_modules` 复制
+- 拼进 HTML 的文字用 `esc()` 转义；外部进来的数据（课程包、备份、旧版本留下的文档）在入口用 `safeId()` 和 `src/js/006-docs.js` 的 `docProblem` 检查结构，新增文档类型或带 id 的字段时一并补上
+- App 版带内容安全策略（`scripts/build.mjs` 里的 `CSP`）：不能写内联脚本、`onclick=` 之类的属性或 `eval`；要从新的域名加载样式、字体或脚本时先改策略
 
 ## 贡献课程内容
 

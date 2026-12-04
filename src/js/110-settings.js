@@ -42,9 +42,10 @@ function importData(pre) {
     if (!isPlainObj(data?.docs) || !isPlainObj(data.docs['app/state'])) return toast('没有找到学习数据');
     const valid = Object.entries(data.docs).filter(([k, v]) => DOC_RE.test(k) && isPlainObj(v));
     if (!valid.length) return toast('没有找到学习数据');
+    if (valid.some(([k, v]) => docProblem(k, v))) return toast('内容不是有效的备份');
     if (!await confirmBox('导入备份', '会用备份覆盖当前的进度、笔记和自建课程。', '导入', true)) return;
     const keep = new Set(valid.map(([k]) => k));
-    for (const k of Object.keys(Store.docs)) if (DOC_RE.test(k) && !keep.has(k)) Store.drop(k);
+    for (const k of [...Object.keys(Store.docs), ...Object.keys(Store.aside)]) if (DOC_RE.test(k) && !keep.has(k)) Store.drop(k);
     for (const [k, val] of valid) Store.put(k, val);
     if (isPlainObj(data.blobs)) {
       for (const [k, b] of Object.entries(data.blobs)) {
