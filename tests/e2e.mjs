@@ -1,10 +1,12 @@
 // 端到端测试：在无头 Chromium 中运行 www/（npm test 会先构建）
+// 用法：node tests/e2e.mjs [组名片段…]   只跑名字里含这些片段的组；E2E_JOBS=1 改回逐组顺序跑（默认 4 组并发）
 // 覆盖：学习主流程、自带 Key 的 AI（OpenAI 兼容 + Claude，接口按真实协议模拟）、模拟原生环境下的持久化与返回键、
 //       所有卡片在手机宽度下不溢出且公式无错误、深色模式、页面切换不留残影。
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { chromium, devices } from 'playwright';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,7 +24,9 @@ const URL0 = `http://localhost:${server.address().port}/index.html`;
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 
 let failed = 0;
-const check = (ok, msg) => { console.log(`${ok ? '  ✓' : '  ✗'} ${msg}`); if (!ok) failed++; };
+// 各组并发跑：每组的结果先记在自己名下，跑完再按原来的顺序打印
+const cur = new AsyncLocalStorage();
+const check = (ok, msg) => { const line = `${ok ? '  ✓' : '  ✗'} ${msg}`, g = cur.getStore(); if (g) g.out.push(line); else console.log(line); if (!ok) failed++; };
 
 /* ---------- 模拟 Capacitor：插件状态存 sessionStorage，刷新后仍在 ---------- */
 function capMock() {
@@ -97,7 +101,9 @@ async function newPage(opts = {}) {
   return { page, ctx, errors };
 }
 const shot = (page, n) => page.screenshot({ path: path.join(SHOTS, n + '.png') });
-const run = async (name, fn) => { console.log(name); try { await fn(); } catch (e) { check(false, '异常：' + e.message.split('\n')[0]); } };
+// 每组用自己的浏览器上下文（newPage），组与组之间不共享状态，所以可以并发；run 只登记，文件末尾统一执行
+const groups = [];
+const run = (name, fn) => { groups.push({ name, fn }); };
 
 await run('学习主流程', async () => {
   const { page, ctx, errors } = await newPage();
@@ -1181,7 +1187,9 @@ await run('学情分析：走查问题回归', async () => {
   solveFail = false;
   // 录题：第一批识别中返回，第二批不会混进旧结果；切换标签要确认
   let release; hold = new Promise(r => release = r);
-  await page.evaluate(() => startCapture({ course: 'learn', scope: 'all', imgs: [], text: '第一批' })); await page.waitForTimeout(200);
+  await page.evaluate(() => { startCapture({ course: 'learn', scope: 'all', imgs: [], text: '第一批' }); }); // 不等识别结果：识别被上面的 hold 拦着
+  await page.waitForSelector('#view [data-back]'); await page.waitForTimeout(200);
+  check(await page.evaluate(() => Cap.stage === 'recog'), '录题：识别还没返回');
   await page.evaluate(() => $('#view [data-back]').click()); await page.waitForTimeout(500);
   hold = null; release();
   await page.evaluate(() => startCapture({ course: 'learn', scope: 'all', imgs: [], text: '第二批' })); await page.waitForSelector('#cap-save:not([disabled])', { timeout: 8000 }); await page.waitForTimeout(500);
@@ -1611,6 +1619,21 @@ await run('调整顺序；课程包不带卡片', async () => {
   await ctx.close();
 });
 
+const only = process.argv.slice(2), todo = groups.filter(g => !only.length || only.some(s => g.name.includes(s)));
+const jobs = Math.max(1, Math.min(todo.length, +process.env.E2E_JOBS || 4)), t0 = Date.now();
+for (const g of todo) g.done = new Promise(r => g.finish = r);
+let next = 0;
+const worker = async () => {
+  while (next < todo.length) {
+    const g = todo[next++]; g.out = []; const t = Date.now();
+    await cur.run(g, async () => { try { await g.fn(); } catch (e) { check(false, '异常：' + e.message.split('\n')[0]); } });
+    g.ms = Date.now() - t; g.finish();
+  }
+};
+const printer = async () => { for (const g of todo) { await g.done; console.log(`${g.name}（${(g.ms / 1000).toFixed(1)}s）`); g.out.forEach(l => console.log(l)); } };
+await Promise.all([printer(), ...Array.from({ length: jobs }, worker)]);
+if (!todo.length) { console.log('没有匹配的测试组：' + only.join(' ')); failed++; }
 await browser.close(); server.close();
+console.log(`\n${todo.length} 组，${jobs} 路并发，用时 ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
 process.exit(failed ? 1 : 0);

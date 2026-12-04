@@ -10,7 +10,7 @@
 
 1. Fork 本仓库，从 `main` 新建分支
 2. `npm install`，然后 `npm run build && npm run serve` 在浏览器里调试
-3. 修改后运行 `npm test`（先做代码检查和类型检查，再跑端到端测试），确保全部通过；改动小时可以先跑 `npm run check`（几秒钟）；新功能请尽量补充测试（`tests/e2e.mjs`）
+3. 修改后运行 `npm test`（先做代码检查和类型检查，再跑端到端测试），确保全部通过；改动小时可以先跑 `npm run check`（几秒钟）；只想跑部分端到端测试时用 `node tests/e2e.mjs 组名片段`（先 `npm run build:app`）；新功能请尽量补充测试（`tests/e2e.mjs`）
 4. 提交 Pull Request，说明改了什么、为什么改；界面改动请附截图
 
 ## 代码约定
