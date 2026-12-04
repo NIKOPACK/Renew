@@ -1,0 +1,22 @@
+# 每周检查依赖更新，开 PR（CI 会自动跑测试）
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      capacitor:
+        patterns: ['@capacitor/*']
+    ignore:
+      # 大版本升级可能改变行为（如 pdfjs-dist 3 → 新版的接口和模块格式），手动评估后再升
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+      # KaTeX 0.17 起可能改变公式排版，暂时留在 0.16 线
+      - dependency-name: katex
+        versions: ['>=0.17.0']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

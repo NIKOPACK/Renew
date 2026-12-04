@@ -18,7 +18,9 @@
     "lint": "node scripts/lint.mjs",
     "typecheck": "node scripts/typecheck.mjs",
     "check": "node scripts/lint.mjs && node scripts/typecheck.mjs",
-    "test": "node scripts/lint.mjs && node scripts/typecheck.mjs && node scripts/build.mjs app && node tests/e2e.mjs",
+    "test:unit": "node --test \"tests/unit/*.test.mjs\"",
+    "test:e2e": "node scripts/build.mjs app && node tests/e2e.mjs",
+    "test": "npm run check && npm run test:unit && npm run test:e2e",
     "sync": "node scripts/build.mjs app && cap sync",
     "android": "npm run sync && cap open android",
     "ios": "npm run sync && cap open ios"
@@ -50,6 +52,6 @@
     "typescript": "^7.0.2"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   }
 }
