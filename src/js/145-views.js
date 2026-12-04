@@ -351,7 +351,7 @@ function viewMaterial({ id }) {
     { icon: 'book', label: '更改所属课程', run: setCourse },
     c && { icon: 'wand', label: 'AI 整理成新课程', run: () => organizeSheet(m) },
     { icon: 'edit', label: '重命名', run: () => { const s = sheet('重命名', `<input class="inp" id="rn" value="${esc(m.name)}"><button class="btn pri" id="rn-ok">保存</button>`); $('#rn-ok', s.body).onclick = () => { m.name = $('#rn', s.body).value.trim() || m.name; saveMat(m); s.close(); refresh(); }; } },
-    m.kind === 'pdf' && { icon: 'upload', label: '重新选择原文件', run: () => { const i = h('<input type="file" accept="application/pdf" hidden>'); document.body.append(i); i.onchange = async () => { const f = i.files[0]; i.remove(); if (!f) return; await ensurePdfJs(); matPdf.set(m.id, await pdfjsLib.getDocument({ data: await f.arrayBuffer(), isEvalSupported: false }).promise); m.file = await Files.put(f, 'application/pdf'); saveMat(m); toast('已重新关联原文件'); refresh(); }; i.click(); } },
+    m.kind === 'pdf' && { icon: 'upload', label: '重新选择原文件', run: () => { const i = h('<input type="file" accept="application/pdf" hidden>'); document.body.append(i); i.onchange = async () => { const f = i.files[0]; i.remove(); if (!f) return; await ensurePdfJs(); matPdf.set(m.id, await pdfDoc(await f.arrayBuffer())); m.file = await Files.put(f, 'application/pdf'); saveMat(m); toast('已重新关联原文件'); refresh(); }; i.click(); } },
     { icon: 'trash', label: '删除资料', cls: 'danger', run: async () => { if (!await confirmBox('删除资料', `删除「${m.name}」及其文件？`, '删除', true)) return; for (const r of [m.file, m.text, ...(m.imgs || [])]) if (r) Files.del(r); Store.drop('mat/' + m.id); MATS.delete(m.id); back(); } }
   ]);
   matPageFrom = 0; drawPages(m);

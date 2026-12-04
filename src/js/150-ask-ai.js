@@ -151,8 +151,8 @@ addEventListener('keydown', e => {
   const vw = Nav.stack[Nav.stack.length - 1]?.view;
   if ((vw !== 'session' && vw !== 'today') || $('.sheet-wrap') || Detail.cur || VizView.cur || e.metaKey || e.ctrlKey || e.altKey) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
-  // 用键盘（Tab）移到按钮、链接上时，回车和空格交给它自己（打开菜单、切换底栏等），不当作卡片快捷键；鼠标点过的按钮不算
-  if ((e.key === 'Enter' || e.key === ' ') && document.activeElement?.matches('button, a[href], summary, [role="button"]') && document.activeElement.matches(':focus-visible')) return;
+  // 用键盘（Tab）移到按钮、链接上时，回车和空格交给它自己（打开菜单、切换底栏等），不当作卡片快捷键；鼠标用户照旧当快捷键（见 InputMode）
+  if ((e.key === 'Enter' || e.key === ' ') && !InputMode.mouse && document.activeElement?.matches('button, a[href], summary, [role="button"]')) return;
   const el = currentPost(); if (!el) return; const p = Feed.posts.get(el.dataset.pk); if (!p) return;
   const k = e.key.toLowerCase(), click = sel => { const b = $(sel, el); if (b && !b.disabled) { b.click(); return true; } return false; };
   if (k === ' ' || k === 'enter') { e.preventDefault(); if (!click('[data-act="reveal"]') && !click('[data-act="submit"]')) { if (p.g != null) advance(p); } }

@@ -266,6 +266,13 @@ await run('无障碍：键盘、弹层焦点、读屏文字', async () => {
   check(await page.evaluate(() => Nav.stack.at(-1).view === 'course' && document.activeElement?.tagName === 'H1'), '进入课程页：焦点在页面标题上');
   await page.evaluate(() => back()); await page.waitForTimeout(700);
   check(await page.evaluate(() => document.activeElement?.matches('[data-course="learn"]')), '返回：焦点回到刚才的课程');
+  // 鼠标用户照旧：返回后焦点不放回点过的课程（否则按空格会重新打开它）；首页点过设置再返回，空格仍是卡片快捷键
+  await page.click('[data-course="learn"]'); await page.waitForTimeout(700); await page.click('#view [data-back]'); await page.waitForTimeout(700);
+  check(await page.evaluate(() => !document.activeElement?.matches('[data-course]')), '鼠标点返回：焦点不放回课程（空格不会重新打开它）');
+  await page.click('.tabbar [data-tab="today"]'); await page.waitForTimeout(700);
+  await page.click('#view [data-go="settings"]'); await page.waitForTimeout(700); await page.click('#view [data-back]'); await page.waitForTimeout(700);
+  await page.keyboard.press(' '); await page.waitForTimeout(600);
+  check(await page.evaluate(() => Nav.stack.at(-1).view === 'today' && !document.activeElement?.matches('[data-go]')), '鼠标点过设置再返回：焦点不放回设置按钮，空格不会重新打开设置');
   // 作答结果在 live region 里；小节状态圆点有文字
   await page.evaluate(() => go('course', { id: 'learn' })); await page.waitForTimeout(500);
   check(await page.evaluate(() => $$('.sti').every(x => x.getAttribute('aria-label') || x.getAttribute('aria-hidden') === 'true')), '小节状态圆点有读屏文字（或右边已有文字时隐藏）');
@@ -309,6 +316,10 @@ await run('存储出错：写入失败、文件损坏', async () => {
   await page.evaluate(() => sessionStorage.removeItem('full'));
   await page.reload(); await page.waitForSelector('.dayband');
   check(await page.evaluate(() => S().stars.real === 1 && P().fs === 24 && !localStorage.getItem('xl:keys')), '网页版：空间腾出来后迁回 IndexedDB');
+  // 写入会攒 400ms 再写 IndexedDB：这期间刷新页面也不能丢
+  await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.evaluate(() => { P().fs = 25; savePrefs(); setTimeout(() => location.reload(), 30); })]);
+  await page.waitForSelector('.dayband');
+  check(await page.evaluate(() => P().fs) === 25, '网页版：写入后马上刷新也不丢');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 

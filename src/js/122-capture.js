@@ -38,7 +38,7 @@ function captureSheet({ course, files } = {}) {
     else if (st.src === 'pdf') {
       const f = st.files[0]; if (!f) return toast('先选择 PDF');
       $('#cp-go', body).innerHTML = '<span class="spin"></span>';
-      try { await ensurePdfJs(); const pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer(), isEvalSupported: false }).promise; for (let i = 1; i <= Math.min(8, pdf.numPages); i++) imgs.push(await renderPdfPage(pdf, i)); }
+      try { await ensurePdfJs(); const pdf = await pdfDoc(await f.arrayBuffer()); for (let i = 1; i <= Math.min(8, pdf.numPages); i++) imgs.push(await renderPdfPage(pdf, i)); }
       catch { $('#cp-go', body).innerHTML = `${ico('scan')}识别`; return toast('PDF 读取失败'); }
     }
     if (st.src !== 'text' && !AI.pick(true).lim?.images) return toast('当前模型不能看图片，请改用文字或换模型');

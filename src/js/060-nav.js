@@ -26,7 +26,7 @@ function go(view, params = {}, opt = {}) {
 }
 function back() { if (Nav.stack.length > 1) { Nav.stack.pop(); Nav.fx = 'pop'; render(true, true); } else go(Nav.tab, {}, { tab: true }); }
 function openReview(kind, opt = {}) { go('session', { kind, ...opt }); }
-/* 键盘和读屏：换页后焦点放到新页标题上，返回时放回原来点进去的那一项。焦点本来不在页面里（触屏点击通常如此）就不动 */
+/* 键盘和读屏：换页后焦点放到新页标题上，返回时放回原来点进去的那一项。焦点本来不在页面里（触屏点击通常如此）或者是鼠标用户就不动（见 InputMode） */
 function focusKey(a) {
   if (!a || !$('#view').contains(a)) return null; if (a.id) return '#' + CSS.escape(a.id);
   const ds = Object.entries(a.dataset); return ds.length ? a.tagName.toLowerCase() + ds.map(([k, x]) => `[data-${k.replace(/[A-Z]/g, m => '-' + m.toLowerCase())}="${CSS.escape(x)}"]`).join('') : null;
@@ -48,7 +48,7 @@ function render(anim, restore) {
   const fn = { today: viewToday, library: viewLibrary, course: viewCourse, section: viewSection, review: viewReview, ai: viewAI, settings: viewSettings, session: viewSession, materials: viewMaterials, notebook: viewNotebook, cmats: viewCourseMats, material: viewMaterial, notes: viewNotes, note: viewNote, search: viewSearch, insight: viewInsight, rvhub: viewRvhub, wrongbook: viewWrongbook, capture: viewCapture }[top.view];
   fn(top.params || {});
   renderTabbar(); updatePill();
-  if (anim && had && (!document.activeElement || document.activeElement === document.body)) navFocus(v, restore ? top.fk : null);
+  if (anim && had && !InputMode.mouse && (!document.activeElement || document.activeElement === document.body)) navFocus(v, restore ? top.fk : null);
   if (anim) { v.classList.remove('enter', 'solo'); void v.offsetWidth; v.classList.add('enter'); if (!ghost && !['next', 'prev'].includes(fx)) v.classList.add('solo'); }
   scrollTo(0, restore ? top.y || 0 : 0);
   if (anim) { navPlay(fx, ghost); Motion.count(v); }

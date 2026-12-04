@@ -3,6 +3,11 @@ let sheetSeq = 0;
 /* 弹层是模态的：打开时焦点移到标题，背后的页面和下层弹层设为 inert（读屏、Tab 都进不去），关闭时撤掉。
    正在输入（输入框、可编辑区域里有焦点）时不动焦点也不设 inert，免得收起键盘、丢掉光标位置 */
 const openSheets = [];
+/* 是不是鼠标用户：鼠标按下后算，按 Tab 后不算（触屏、读屏也不算）。关弹层、返回上一页时把焦点放回原处，以及聚焦的按钮自己接管回车和空格，
+   都只对非鼠标用户做：鼠标点过的按钮在 Chromium 里也会拿到焦点，焦点放回去后再按空格会重新点开它，和以前的快捷键冲突 */
+const InputMode = { mouse: false };
+addEventListener('pointerdown', e => { InputMode.mouse = e.pointerType === 'mouse'; }, true);
+addEventListener('keydown', e => { if (e.key === 'Tab') InputMode.mouse = false; }, true);
 const typingIn = a => !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
 function syncInert() {
   const top = openSheets.at(-1), a = document.activeElement, keep = typingIn(a) && !top?.contains(a);
@@ -21,7 +26,7 @@ function sheet(title, body) {
     if (api.closing) return; api.closing = true; w.style.pointerEvents = 'none';
     const i = openSheets.indexOf(w); if (i >= 0) openSheets.splice(i, 1); syncInert();
     const sh = $('.sheet', w), from = sh.style.transform || 'translateY(0)';
-    const finish = () => { w.remove(); if (prevFocus?.isConnected && !$('.sheet-wrap')) prevFocus.focus?.({ preventScroll: true }); };
+    const finish = () => { w.remove(); if (prevFocus?.isConnected && !$('.sheet-wrap') && !InputMode.mouse) prevFocus.focus?.({ preventScroll: true }); };
     const a = Motion.anim(sh, [{ transform: from }, { transform: 'translateY(100%)' }], { duration: 280, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' });
     Motion.anim($('.sheet-bg', w), [{ opacity: getComputedStyle($('.sheet-bg', w)).opacity }, { opacity: 0 }], { duration: 280, fill: 'forwards' });
     if (a) a.onfinish = finish; else finish();

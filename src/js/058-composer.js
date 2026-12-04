@@ -37,7 +37,7 @@ async function videoFrames(file, n = 6, max = 768) {
 async function fileText(f) {
   const ext = (f.name.split('.').pop() || '').toLowerCase();
   if (ext === 'pdf' || f.type === 'application/pdf') {
-    await ensurePdfJs(); const pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer(), isEvalSupported: false }).promise, out = [];
+    await ensurePdfJs(); const pdf = await pdfDoc(await f.arrayBuffer()), out = [];
     for (let i = 1; i <= Math.min(pdf.numPages, 60); i++) { const tc = await (await pdf.getPage(i)).getTextContent(); out.push(tc.items.map(x => x.str + (x.hasEOL ? '\n' : '')).join('').trim()); }
     return { text: out.join('\n\n'), pages: pdf.numPages };
   }

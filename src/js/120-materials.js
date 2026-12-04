@@ -11,17 +11,22 @@ async function setMatPages(m, pages) {
   matText.set(m.id, pages); m.pages = pages.length; m.chars = pages.reduce((s, p) => s + p.length, 0);
   m.scanned = m.kind !== 'text' && m.chars / Math.max(1, pages.length) < 40; saveMat(m); if (old) Files.del(old);
 }
-/* pdf.js 的解析放在 Worker 里，不占主线程。App 和网页版的 worker 文件与页面同源，只要告诉 pdf.js 地址（Worker 起不来时它会自己退回主线程）；
-   claude.ai 版的 worker 在 CDN 上（跨域），pdf.js 自己加载时没有完整性校验，所以照旧先当普通脚本加载（带 SRI），由 pdf.js 在主线程里用 */
+/* 网页版的 pdf.js 解析放在 Worker 里，不占主线程：worker 文件与页面同源，只要告诉 pdf.js 地址（Worker 起不来时它会自己退回主线程）。
+   claude.ai 版的 worker 在 CDN 上（跨域），pdf.js 自己加载时没有完整性校验，所以照旧先当普通脚本加载（带 SRI），由 pdf.js 在主线程里用；
+   App（capacitor:// 和 Android 的本地服务）里 Worker 能否正常起来没有在真机上验证过，也照旧在主线程里用 */
 async function ensurePdfJs() {
   if (window.pdfjsLib) return; await loadScript(VENDOR.pdf);
-  if (new URL(VENDOR.pdfWorker, location.href).origin !== location.origin) await loadScript(VENDOR.pdfWorker);
+  if (NATIVE || new URL(VENDOR.pdfWorker, location.href).origin !== location.origin) await loadScript(VENDOR.pdfWorker);
   pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR.pdfWorker;
 }
+/* 所有 PDF 共用一个 Worker：不传的话 pdf.js 每打开一份就新起一个，文档又不销毁，Worker 会一直占着内存 */
+let pdfWorker = null;
+/** @param {ArrayBuffer} data */
+function pdfDoc(data) { pdfWorker ||= new pdfjsLib.PDFWorker(); return pdfjsLib.getDocument({ data, isEvalSupported: false, worker: pdfWorker }).promise; }
 async function openPdf(m) {
   if (matPdf.has(m.id)) return matPdf.get(m.id);
   const blob = await Files.get(m.file); if (!blob) throw new Error('原文件不在这台设备上，请在资料页重新选择原文件');
-  await ensurePdfJs(); const pdf = await pdfjsLib.getDocument({ data: await blob.arrayBuffer(), isEvalSupported: false }).promise; matPdf.set(m.id, pdf); return pdf;
+  await ensurePdfJs(); const pdf = await pdfDoc(await blob.arrayBuffer()); matPdf.set(m.id, pdf); return pdf;
 }
 async function renderPdfPage(pdf, i) {
   const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 1 }), v2 = pg.getViewport({ scale: Math.min(2, 1400 / vp.width) });
@@ -45,7 +50,7 @@ async function ingestFile(f, msg) {
   const m = { id: newId('m'), name, ext, size: f.size, createdAt: Date.now(), kind: 'text', pages: 0 };
   if (ext === 'pdf' || f.type === 'application/pdf') {
     m.kind = 'pdf'; msg(`正在读取「${name}」…`); await ensurePdfJs();
-    const pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer(), isEvalSupported: false }).promise, pages = [];
+    const pdf = await pdfDoc(await f.arrayBuffer()), pages = [];
     for (let i = 1; i <= pdf.numPages; i++) { const tc = await (await pdf.getPage(i)).getTextContent(); pages.push(tc.items.map(x => x.str + (x.hasEOL ? '\n' : '')).join('').replace(/[ \t]+\n/g, '\n').trim()); if (i % 8 === 0 || i === pdf.numPages) msg(`正在提取文字 ${i}/${pdf.numPages} 页…`); }
     msg('正在保存原文件…'); m.file = await Files.put(f, 'application/pdf'); matPdf.set(m.id, pdf); await setMatPages(m, pages);
   } else if (ext === 'docx') {

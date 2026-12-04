@@ -102,7 +102,10 @@ const WebDocs = {
   saveKeys(keys) { if (!WebDocs.idb) lsSet('keys', keys); },
   // IndexedDB 写入失败时改存 localStorage，并登记到 keys：下次启动 loadDocs 按 keys 读回来，比 IndexedDB 里的新就迁回去
   lsKeep(p, o) { lsSet('d:' + p, o); const ks = lsGet('keys') || []; if (!ks.includes(p)) lsSet('keys', [...ks, p]); },
-  async flush() { WebDocs._drain(); await Promise.all([...WebDocs.inflight]); }
+  // 页面要关了或切到后台（刷新、跳走、关标签页）：这时新开的 IndexedDB 事务可能被中止，待写的文档先同步存一份到 localStorage，下次启动取 _t 新的那份
+  keepPend() { for (const [p, o] of WebDocs.pend) WebDocs.lsKeep(p, o); },
+  async flush() { if (document.visibilityState === 'hidden') WebDocs.keepPend(); WebDocs._drain(); await Promise.all([...WebDocs.inflight]); }
 };
+addEventListener('pagehide', () => { WebDocs.keepPend(); WebDocs._drain(); });
 const IdbBlobs = { put: (k, b) => IDB.put(k, b), get: k => IDB.get(k), del: k => IDB.del(k) };
 const webHaptic = k => { if (navigator.vibrate) navigator.vibrate(k === 'bad' ? [16, 60, 16] : k === 'ok' ? 14 : 8); };

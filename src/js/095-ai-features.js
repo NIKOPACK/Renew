@@ -57,7 +57,7 @@ async function readFile(file, st, el) {
   msg.textContent = '正在加载 PDF 解析器…';
   try {
     await ensurePdfJs();
-    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise, n = pdf.numPages;
+    const pdf = await pdfDoc(await file.arrayBuffer()), n = pdf.numPages;
     $('#mp-pdf', el).innerHTML = `<div class="row" style="margin-top:10px"><label class="field grow"><span>起始页</span><input class="inp" id="pa" inputmode="numeric" value="1"></label><label class="field grow"><span>结束页</span><input class="inp" id="pb" inputmode="numeric" value="${Math.min(n, 5)}"></label></div><div class="acts" style="margin-top:10px"><button class="btn sm" id="ptx">提取文字</button><button class="btn sm" id="pim">转成图片</button></div>`;
     msg.textContent = `共 ${n} 页`;
     const range = () => { const a = Math.max(1, +$('#pa', el).value || 1); return [a, Math.min(n, Math.max(a, +$('#pb', el).value || a))]; };
