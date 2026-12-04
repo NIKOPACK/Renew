@@ -296,6 +296,19 @@ await run('存储出错：写入失败、文件损坏', async () => {
   check(ab.done && ab.keys, '网页版：写入被中止时不卡住，改存到 localStorage 并登记');
   await page.reload(); await page.waitForSelector('.dayband');
   check(await page.evaluate(() => P().fs) === 22, '网页版：重启后读回改存的数据');
+  // 存储还满着就重启：迁不回 IndexedDB 的文档留在 localStorage 等下次，IndexedDB 里的数据照常载入（不能当成没有数据启动，之后再盖掉真数据）
+  await ctx.addInitScript(() => {
+    const orig = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...a) { const req = orig.apply(this, a), t = this.transaction; if (sessionStorage.getItem('full')) req.addEventListener('success', () => { try { t.abort(); } catch {} }); return req; };
+  });
+  await page.reload(); await page.waitForSelector('.dayband');
+  await page.evaluate(async () => { S().stars.real = 1; saveState(); await Store.flushAll(); sessionStorage.setItem('full', '1'); P().fs = 24; savePrefs(); await Store.flushAll(); });
+  await page.reload(); await page.waitForSelector('.dayband');
+  const full = await page.evaluate(() => ({ idb: WebDocs.idb, star: S().stars.real === 1, fs: P().fs, keys: JSON.parse(localStorage.getItem('xl:keys') || '[]').includes('app/prefs') }));
+  check(full.idb && full.star && full.fs === 24 && full.keys, '网页版：存储还满着就重启，IndexedDB 里的数据照常载入，没迁回去的留到下次');
+  await page.evaluate(() => sessionStorage.removeItem('full'));
+  await page.reload(); await page.waitForSelector('.dayband');
+  check(await page.evaluate(() => S().stars.real === 1 && P().fs === 24 && !localStorage.getItem('xl:keys')), '网页版：空间腾出来后迁回 IndexedDB');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 
@@ -611,7 +624,7 @@ await run('AI 回复里的图：助手、问 AI、笔记；Mermaid 兼容；放�
   await shot(page, 'viz-zoom');
   await page.mouse.move(200, 400); await page.mouse.down(); await page.mouse.move(120, 330, { steps: 4 }); await page.mouse.up();
   check(await page.evaluate(() => $('.vzv-sc').scrollLeft > 0 || $('.vzv-sc').scrollTop > 0), '放大后可以拖动查看');
-  await page.click('.vzv [data-z="close"]'); await page.waitForTimeout(150);
+  await page.click('.vzv [data-z="close"]'); await page.waitForFunction(() => !$('.vzv'), null, { timeout: 3000 }).catch(() => {}); // 关闭有动画，并发跑时可能超过固定的等待时间
   check(await page.evaluate(() => !$('.vzv') && !document.body.classList.contains('vzv-on')), '关闭查看器');
   // 流式输出：没写完的图先显示占位
   check(await page.evaluate(() => { const el = h(`<div>${md('讲解\n\n```plot\nx 0..1\nf x')}</div>`); return !!$('.viz-wait', el) && !/```plot/.test(el.textContent); }), '图还没写完时显示「正在画图」，不露出代码');
@@ -739,6 +752,13 @@ await run('安全校验、双端 DSL 哈希、IndexedDB 迁移与完整备份恢
   });
   check(restored.hasN && restored.noExtra && restored.imgSize > 0, '导入备份：纯净恢复（清除多余旧笔记）并还原笔记配图');
   check(restored.idb, '网页端文档默认持久化到 IndexedDB');
+  // 结构检查不能误拦 App 自己写出的数据：课程包里的长课程 id（小节、卡片 id 由它拼出，超过 64 位）、卡片 kps 里带点号的 id、对话里没归到小节的提问（c 是对话关联的课程列表）
+  const LID = 'L'.repeat(60);
+  await page.evaluate(async LID => {
+    importPack({ format: 'renew-course', v: 1, course: { id: LID, title: '长 id 课程', chapters: [{ title: '章', sections: [{ title: '节', items: [{ id: 'k.1', t: 'kp', title: '点', d: '内容' }, { id: 'k.2', t: 'kp', title: '点二', d: '内容', kps: ['k.1'] }] }] }] } }, 'x');
+    askAdd({ id: newId('q'), t: Date.now(), src: 'chat', q: '问', c: ['learn'], s: '', kps: [], kind: 'concept', by: 'ai' });
+    await Store.flushAll();
+  }, LID);
   // 存储里混进结构有问题的文档（旧版本或出错留下的）：先放在一边不载入，App 照常启动；学习数据的字段类型不对时换成默认值
   await page.evaluate(async () => {
     Platform.writeDoc('sec/learn1s1', { items: 5 });
@@ -747,12 +767,14 @@ await run('安全校验、双端 DSL 哈希、IndexedDB 迁移与完整备份恢
     await Platform.flush();
   });
   await page.reload(); await page.waitForSelector('.dayband', { timeout: 20000 });
-  const aside = await page.evaluate(() => ({
+  const aside = await page.evaluate(LID => ({
     sec: !Store.docs['sec/learn1s1'] && !!Store.aside['sec/learn1s1'], note: Object.keys(Store.aside).some(k => k.startsWith('note/zz')),
     state: isPlainObj(S().stats) && Array.isArray(S().log) && S().notes === undefined, items: secItems(courseSecs(COURSES.get('learn'))[0]).length > 0, xss: !!window.__xss,
-  }));
+    own: Object.keys(Store.aside).every(k => k === 'sec/learn1s1' || k.startsWith('note/zz')) && secItems(courseSecs(COURSES.get(LID))[0]).length === 2 && askAll().some(r => Array.isArray(r.c)),
+  }), LID);
   check(aside.sec && aside.note && aside.items && !aside.xss, '存储里有结构不对的文档：放在一边不载入，App 照常打开');
   check(aside.state, '学习数据的字段类型不对：换成默认值');
+  check(aside.own, 'App 自己写出的数据（长课程 id、带点号的 kps、对话里没归类的提问）重启后照常载入');
   await page.click('.tabbar [data-tab="library"]'); await page.click('[data-course="learn"]'); await page.waitForTimeout(400);
   check(await page.locator('#view').textContent().then(t => t.length > 0), '放在一边之后课程页正常打开');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));

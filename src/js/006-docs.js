@@ -1,25 +1,29 @@
 /* ============ 文档校验：外部进来的数据（导入的备份、旧版本或出错留下的数据）先查结构再用 ============ */
-/* 界面模板会把各种 id 直接拼进 HTML 属性，所以 id 只能是字母、数字、- 和 _（safeId）；把住入口，模板里就不会被注入。
-   只查「会导致注入或让 App 崩溃」的结构问题，App 自己写出的数据都能通过。返回问题描述，没问题返回 ''。 */
-const idOk = v => v == null || v === '' || !!safeId(v);
+/* 界面模板会把各种 id 拼进 HTML 属性和选择器字符串，所以 id 里不能有引号、尖括号、&、反斜杠、反引号和控制字符；把住入口，模板里就不会被注入。
+   不限长度、不限其他字符：App 生成的 id 可能超过 safeId 的 64 位（小节、卡片 id 由课程 id 拼出来），旧版本和课程包里的 id 可能带点号等。
+   只查「会导致注入或让 App 崩溃」的结构问题，App 自己写出的数据（包括旧版本写的）都能通过。返回问题描述，没问题返回 ''。 */
+const ID_BAD = /[\p{Cc}"'<>&\\`]/u;
+const idStr = v => typeof v === 'string' && v !== '' && !ID_BAD.test(v);
+const idOk = v => v == null || v === '' || idStr(v);
 const arrOk = (a, ok) => a == null || (Array.isArray(a) && a.every(ok));
 const kindOf = v => Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v;
-const itemOk = it => isPlainObj(it) && !!safeId(it.id) && arrOk(it.kps, x => !!safeId(x));
+const itemOk = it => isPlainObj(it) && idStr(it.id);
+/* 作答 / 提问记录：c 是课程 id；对话里提问、没归到小节时存的是对话关联的课程列表 */
+const recOk = r => isPlainObj(r) && idOk(r.id) && idOk(r.s) && (Array.isArray(r.c) ? r.c.every(idOk) : idOk(r.c)) && idOk(r.item);
 /** @param {string} path @param {any} doc @returns {string} */
 function docProblem(path, doc) {
   if (!isPlainObj(doc)) return '不是对象';
   const i = path.indexOf('/'), kind = path.slice(0, i), id = path.slice(i + 1);
   if (kind === 'app') return path === 'app/state' ? stateProblem(doc) : '';
-  if (!safeId(id)) return 'id 不合法';
+  if (!idStr(id)) return 'id 不合法';
   switch (kind) {
     case 'course':
-      return doc.id === id && arrOk(doc.chapters, ch => isPlainObj(ch) && !!safeId(ch.id)
-        && arrOk(ch.sections, s => isPlainObj(s) && !!safeId(s.id) && arrOk(s.points, p => typeof p === 'string'))) ? '' : '课程结构不对';
-    case 'sec': return arrOk(doc.items, itemOk) && arrOk(doc.order, x => !!safeId(x)) ? '' : '小节内容不对';
-    case 'srs': return doc.c == null || (isPlainObj(doc.c) && Object.entries(doc.c).every(([k, v]) => !!safeId(k) && isPlainObj(v))) ? '' : '复习记录不对';
+      return doc.id === id && arrOk(doc.chapters, ch => isPlainObj(ch) && idStr(ch.id) && arrOk(ch.sections, s => isPlainObj(s) && idStr(s.id))) ? '' : '课程结构不对';
+    case 'sec': return arrOk(doc.items, itemOk) && arrOk(doc.order, idStr) ? '' : '小节内容不对';
+    case 'srs': return doc.c == null || (isPlainObj(doc.c) && Object.entries(doc.c).every(([k, v]) => idStr(k) && isPlainObj(v))) ? '' : '复习记录不对';
     case 'note': return doc.id === id && idOk(doc.course) && idOk(doc.sec) && (doc.imgs == null || isPlainObj(doc.imgs)) ? '' : '笔记结构不对';
     case 'mat': case 'job': return doc.id === id && idOk(doc.course) ? '' : '资料结构不对';
-    case 'att': case 'ask': return arrOk(doc.a, r => isPlainObj(r) && idOk(r.id) && idOk(r.s) && idOk(r.c) && idOk(r.item) && arrOk(r.kps, x => !!safeId(x))) ? '' : '记录结构不对';
+    case 'att': case 'ask': return arrOk(doc.a, recOk) ? '' : '记录结构不对';
   }
   return '';
 }

@@ -19,6 +19,18 @@ test('docProblem：App 自己写出的各类文档都能通过', () => {
   for (const [k, v] of Object.entries(ok)) assert.equal(g.docProblem(k, v), '', k);
 });
 
+test('docProblem：不误拦 App 写出的长 id、带点号的 id、课程列表形式的 c', () => {
+  const L = 'L'.repeat(70), ok = {
+    ['course/' + L]: { id: L, chapters: [{ id: L + 'c1', sections: [{ id: L + 'c1s1', points: [1, '要点'] }] }] },
+    ['sec/' + L + 'c1s1']: { items: [{ id: L + 'c1s1-h36', t: 'kp', kps: ['k.1'] }], order: [L + 'c1s1-h36'] },
+    ['srs/' + L]: { c: { [L + 'c1s1-h36']: { reps: 1 } } },
+    'course/math.101': { id: 'math.101', chapters: [{ id: 'math.101c1', sections: [{ id: 'math.101c1s1' }] }] },
+    'ask/2026-12': { a: [{ id: 'q1', c: ['c1', 'c2'], s: '', kps: [] }, { id: 'q2', c: [], s: '' }] },
+    'att/2026-12': { a: [{ id: L + 'c1s1-h36', s: L + 'c1s1', c: L, kps: ['k.1'] }] },
+  };
+  for (const [k, v] of Object.entries(ok)) assert.equal(g.docProblem(k, v), '', k);
+});
+
 test('docProblem：id 里带 HTML、类型不对的文档被拦下', () => {
   const bad = {
     ['course/' + XSS]: { id: XSS },
@@ -28,7 +40,10 @@ test('docProblem：id 里带 HTML、类型不对的文档被拦下', () => {
     'srs/c1': { c: { [XSS]: {} } },
     'note/n1': { id: 'n1', course: XSS },
     'note/n2': { id: 'n2', imgs: [] },
-    'att/2026-12': { a: [{ id: 'k1', kps: [XSS] }] },
+    'att/2026-12': { a: [{ id: 'k1', s: XSS }] },
+    'ask/2026-12': { a: [{ id: 'q1', c: ['c1', XSS] }] },
+    'course/c2': { id: 'c2', chapters: [{ id: 'ch1', sections: [{ id: 'a\\b' }] }] },
+    'sec/s3': { items: [{ id: 'k\n1' }] },
     'app/state': { stats: [], log: {} },
   };
   for (const [k, v] of Object.entries(bad)) assert.notEqual(g.docProblem(k, v), '', k);

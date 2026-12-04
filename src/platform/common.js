@@ -65,29 +65,37 @@ const WebDocs = {
   idb: false, inflight: new Set(),
   // 写入先进待写表，400ms 后合并成一次写入（评分一次会改好几份文档），点击时不做序列化和写盘；页面隐藏时 flushAll 会立刻写完
   pend: new Map(), tm: 0,
-  _drain() { clearTimeout(WebDocs.tm); WebDocs.tm = 0; for (const [p, o] of WebDocs.pend) WebDocs._track(IDB.put(p, o, 'd').catch(() => WebDocs.lsKeep(p, o))); WebDocs.pend.clear(); },
+  gen: new Map(), // 每个文档的写入 / 删除次数：写失败时用它判断期间有没有更新的写入或删除，有就不再存这份旧的
+  _drain() {
+    clearTimeout(WebDocs.tm); WebDocs.tm = 0;
+    for (const [p, o] of WebDocs.pend) { const g = WebDocs.gen.get(p); WebDocs._track(IDB.put(p, o, 'd').catch(() => { if (WebDocs.gen.get(p) === g) WebDocs.lsKeep(p, o); })); }
+    WebDocs.pend.clear();
+  },
   _track(p) { WebDocs.inflight.add(p); p.finally(() => WebDocs.inflight.delete(p)); return p; },
   async loadDocs() {
     const lsDocs = {};
     for (const k of (lsGet('keys') || [])) { const v = lsGet('d:' + k); if (v) lsDocs[k] = v; }
-    try {
-      const out = await IDB.all('d');
-      WebDocs.idb = true;
-      const mig = [];
-      for (const [k, v] of Object.entries(lsDocs)) {
-        if (!out[k] || (v._t || 0) > (out[k]._t || 0)) { out[k] = v; mig.push(IDB.put(k, v, 'd')); }
-      }
-      if (mig.length) await Promise.all(mig);
-      if (Object.keys(lsDocs).length) { for (const k of Object.keys(lsDocs)) lsDel('d:' + k); lsDel('keys'); }
-      return out;
-    } catch { WebDocs.idb = false; return lsDocs; }
+    let out;
+    try { out = await IDB.all('d'); } catch { WebDocs.idb = false; return lsDocs; }
+    WebDocs.idb = true;
+    // localStorage 里的文档（旧版本的数据，或 IndexedDB 写失败时存的）比 IndexedDB 里的新就迁回去。
+    // 某份迁不进去（比如存储还是满的）就留在 localStorage 等下次启动再迁，IndexedDB 里的其他数据照常载入
+    const left = [];
+    await Promise.all(Object.entries(lsDocs).map(async ([k, v]) => {
+      if (out[k] && (v._t || 0) <= (out[k]._t || 0)) return lsDel('d:' + k);
+      out[k] = v;
+      try { await IDB.put(k, v, 'd'); lsDel('d:' + k); } catch { left.push(k); }
+    }));
+    if (left.length) lsSet('keys', left); else if (Object.keys(lsDocs).length || lsGet('keys')) lsDel('keys');
+    return out;
   },
   writeDoc(p, o) {
+    WebDocs.gen.set(p, (WebDocs.gen.get(p) || 0) + 1);
     if (WebDocs.idb) { WebDocs.pend.set(p, o); WebDocs.tm ||= setTimeout(WebDocs._drain, 400); }
     else lsSet('d:' + p, o);
   },
   dropDoc(p) {
-    WebDocs.pend.delete(p);
+    WebDocs.gen.set(p, (WebDocs.gen.get(p) || 0) + 1); WebDocs.pend.delete(p);
     if (WebDocs.idb) WebDocs._track(IDB.del(p, 'd').catch(() => {}));
     lsDel('d:' + p);
   },

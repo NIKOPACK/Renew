@@ -34,11 +34,15 @@ const NativeFS = {
     if (!json.length) Object.assign(out, await WebDocs.loadDocs()); // 首次启动：迁移浏览器里已有的数据
     return out;
   },
-  writeDoc(p, o) { this.gen.set(p, (this.gen.get(p) || 0) + 1); this.drops.delete(p); this.pending.set(p, o); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 400); },
-  dropDoc(p) { this.gen.set(p, (this.gen.get(p) || 0) + 1); this.pending.delete(p); this.drops.add(p); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 400); },
+  writeDoc(p, o) { this.gen.set(p, (this.gen.get(p) || 0) + 1); this.drops.delete(p); this.pending.set(p, o); this.later(400); },
+  dropDoc(p) { this.gen.set(p, (this.gen.get(p) || 0) + 1); this.pending.delete(p); this.drops.add(p); this.later(400); },
   saveKeys() {},
-  async flush() {
-    clearTimeout(this.timer); const fs = Plug('Filesystem'), jobs = [...this.pending].map(([p, o]) => [p, o, this.gen.get(p)]), dels = [...this.drops]; this.pending.clear(); this.drops.clear();
+  later(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => { this.timer = 0; this.flush(); }, ms); },
+  // 一次只跑一轮写入：上一轮还没写完时再开一轮，两轮会共用同一个 .tmp 文件，旧内容可能后写完、盖掉新内容
+  busy: Promise.resolve(),
+  flush() { clearTimeout(this.timer); this.timer = 0; return (this.busy = this.busy.then(() => this._flush()).catch(() => {})); },
+  async _flush() {
+    const fs = Plug('Filesystem'), jobs = [...this.pending].map(([p, o]) => [p, o, this.gen.get(p)]), dels = [...this.drops]; this.pending.clear(); this.drops.clear();
     let failed = false;
     await Promise.all([
       ...dels.map(p => fs.deleteFile({ path: this.docPath(p), directory: this.D }).catch(() => {})),
@@ -51,7 +55,8 @@ const NativeFS = {
         }
       })
     ]);
-    if (failed) { this.wait = Math.min((this.wait || 1000) * 2, 60000); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), this.wait); } // 重试间隔逐次加倍，最长 1 分钟
+    // 重试间隔逐次加倍，最长 1 分钟；这一轮期间又有新的写入时，它已经排了 400ms 后的一轮，失败的文档跟着一起重试
+    if (failed) { this.wait = Math.min((this.wait || 1000) * 2, 60000); if (!this.timer) this.later(this.wait); }
     else if (jobs.length) this.wait = 0;
   },
   blobs: {
