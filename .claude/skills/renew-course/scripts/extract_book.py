@@ -9,7 +9,6 @@
   python3 .claude/skills/renew-course/scripts/extract_book.py search <文件> <关键词> [--limit 20]
 """
 import argparse
-import html
 import json
 import os
 import posixpath

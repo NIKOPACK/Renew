@@ -2,6 +2,8 @@
 /* 课程包与完整备份的识别（兼容改名前「学流」导出的文件） */
 const isCoursePack = d => ['renew-course', 'xueliu-course'].includes(d?.format) && !!d.course;
 const isBackup = d => ['renew', 'xueliu'].includes(d?.app) && !!d.docs;
+/* 过滤外部课程包里结构残缺的卡片，避免损坏或恶意 JSON 导致渲染崩溃 */
+const validPackItem = it => isPlainObj(it) && TYPES.includes(it.t) && ((it.t !== 'choice' && it.t !== 'multi') || (Array.isArray(it.o) && it.o.length >= 2));
 function importPack(pack, name, opt = {}) {
   const src = pack.course; if (!src?.chapters) { if (!opt.silent) toast('课程包内容不完整'); return null; }
   const srcId = safeId(src.id);
@@ -20,7 +22,7 @@ function importPack(pack, name, opt = {}) {
   src.chapters.forEach((ch, ci) => {
     const chId = `${cid}c${ci + 1}`, chap = { id: chId, title: String(ch.title || `第${ci + 1}章`), sections: [] };
     (ch.sections || []).forEach((s, si) => { const sid = `${chId}s${si + 1}`; chap.sections.push({ id: sid, title: String(s.title || `第${si + 1}节`), points: Array.isArray(s.points) ? s.points.map(String) : [] });
-      const items = (s.items || []).map(it => {
+      const items = (s.items || []).filter(validPackItem).map(it => {
         const rawId = safeId(it.id);
         const nid = !exists && rawId && !used.has(rawId) ? (used.add(rawId), rawId) : stableCardId(sid, it, used);
         if (it.id) idMap[it.id] = nid;
@@ -49,7 +51,7 @@ function updateFromPack(old, src, opt = {}) {
   src.chapters.forEach((ch, ci) => {
     const chId = `${cid}c${ci + 1}`, chap = { id: chId, title: String(ch.title || `第${ci + 1}章`), sections: [] };
     (ch.sections || []).forEach((s, si) => { const sid = `${chId}s${si + 1}`; chap.sections.push({ id: sid, title: String(s.title || `第${si + 1}节`), points: Array.isArray(s.points) ? s.points.map(String) : [] }); keep.add('sec/' + sid);
-      const items = (s.items || []).map(it => {
+      const items = (s.items || []).filter(validPackItem).map(it => {
         const rawId = safeId(it.id);
         const nid = rawId && !used.has(rawId) ? (used.add(rawId), rawId) : stableCardId(sid, it, used);
         return { ...stripItem(it), id: nid };
@@ -507,6 +509,7 @@ function remoteImportSheet(initialUrl = '') {
 
 async function updateRemoteCourse(c) {
   const url = c?.remote?.url; if (!url) return toast('这门课没有关联网络链接');
+  if (!/^https?:\/\//i.test(url)) return toast('链接无效');
   const b = busySheet('从网络更新');
   b.msg(`正在获取「${c.title}」…`);
   try {
@@ -514,6 +517,7 @@ async function updateRemoteCourse(c) {
     const pack = parseRemoteCoursePayload(txt, c.title);
     b.s.close();
     updateFromPack(c, pack.course, { remote: { ...c.remote, at: Date.now() } });
+    if (pack._errors?.length) setTimeout(() => toast(`已跳过 ${pack._errors.length} 张格式有误的卡片`), 500);
   } catch (e) {
     b.s.close();
     toast('更新失败：' + (e?.message || '请检查网络'));

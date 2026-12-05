@@ -47,7 +47,7 @@ function editOutlineSheet(c) {
   const s = sheet('编辑目录', body);
   $('#eo-ok', body).onclick = () => {
     const chs = parseOutline($('#eo-x', body).value), stamp = Date.now().toString(36);
-    const doc = { id: c.id, title: $('#eo-t', body).value.trim() || c.title, cat: $('#eo-c', body).value.trim() || c.cat, desc: $('#eo-d', body).value.trim(), color: c.color,
+    const doc = { id: c.id, title: $('#eo-t', body).value.trim() || c.title, cat: $('#eo-c', body).value.trim() || c.cat, desc: $('#eo-d', body).value.trim(), color: c.color, ...(c.remote ? { remote: c.remote } : {}),
       chapters: chs.map((ch, i) => { const old = c.chapters.find(x => x.title === ch.title); const cid = old?.id || `${c.id}c${stamp}${i}`;
         return { id: cid, title: ch.title, sections: ch.sections.map((x, j) => { const os = old?.sections.find(y => y.title === x.title) || courseSecs(c).find(y => y.title === x.title); return { id: os?.id || `${cid}s${stamp}${j}`, title: x.title, points: x.points }; }) }; }) };
     Store.put('course/' + c.id, doc);
