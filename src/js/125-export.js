@@ -30,12 +30,19 @@ function ankiTSV(c) {
   }
   return rows.join('\n');
 }
-function courseDSL(c) { return [`@course ${c.id} | ${c.title} | ${c.color} | ${c.cat} | ${c.desc || ''}`, ...c.chapters.map(ch => [`\n@chapter ${ch.id} | ${ch.title}`, ...ch.sections.map(s => [`@section ${s.title}`, ...secItems(s).map(itemToDSL)].join('\n\n'))].join('\n'))].join('\n'); }
+function sectionDSL(s) {
+  const learn = learnItems(s), prac = practiceItems(s);
+  const parts = learn.map(itemToDSL);
+  // 若存在随堂小测（learn 中有题目）或存在本节练习，显式写出 @practice，保证导出再导入时学习/练习划分无损还原
+  if (prac.length || learn.some(isQ)) { parts.push('@practice'); parts.push(...prac.map(itemToDSL)); }
+  return parts.join('\n\n');
+}
+function courseDSL(c) { return [`@course ${c.id} | ${c.title} | ${c.color} | ${c.cat} | ${c.desc || ''}`, ...c.chapters.map(ch => [`\n@chapter ${ch.id} | ${ch.title}`, ...ch.sections.map(s => { const body = sectionDSL(s); return body ? `@section ${s.title}\n\n${body}` : `@section ${s.title}`; })].join('\n'))].join('\n'); }
 function exportSheet(c, sec) {
   const safe = s => s.replace(/[\\/:*?"<>|]/g, '_');
   const items = sec ? [
     { icon: 'file', label: 'Markdown', run: () => Files.save(safe(sec.title) + '.md', sectionMD(sec, '#'), 'text/markdown') },
-    { icon: 'list', label: '卡片文本', run: () => Files.save(safe(sec.title) + '.txt', secItems(sec).map(itemToDSL).join('\n\n'), 'text/plain') }
+    { icon: 'list', label: '卡片文本', run: () => Files.save(safe(sec.title) + '.txt', sectionDSL(sec), 'text/plain') }
   ] : [
     { icon: 'book', label: '课程包', run: () => Files.save(safe(c.title) + '.renew.json', JSON.stringify(coursePack(c, false)), 'application/json') },
     { icon: 'sync', label: '课程包（含进度）', run: () => Files.save(safe(c.title) + '-含进度.renew.json', JSON.stringify(coursePack(c, true)), 'application/json') },

@@ -12,11 +12,10 @@ async function setMatPages(m, pages) {
   m.scanned = m.kind !== 'text' && m.chars / Math.max(1, pages.length) < 40; saveMat(m); if (old) Files.del(old);
 }
 /* 网页版的 pdf.js 解析放在 Worker 里，不占主线程：worker 文件与页面同源，只要告诉 pdf.js 地址（Worker 起不来时它会自己退回主线程）。
-   claude.ai 版的 worker 在 CDN 上（跨域），pdf.js 自己加载时没有完整性校验，所以照旧先当普通脚本加载（带 SRI），由 pdf.js 在主线程里用；
-   App（capacitor:// 和 Android 的本地服务）里 Worker 能否正常起来没有在真机上验证过，也照旧在主线程里用 */
+   App（capacitor:// 和 Android 的本地服务）里 Worker 能否正常起来没有在真机上验证过，照旧先当普通脚本加载并在主线程里用 */
 async function ensurePdfJs() {
   if (window.pdfjsLib) return; await loadScript(VENDOR.pdf);
-  if (NATIVE || new URL(VENDOR.pdfWorker, location.href).origin !== location.origin) await loadScript(VENDOR.pdfWorker);
+  if (NATIVE) await loadScript(VENDOR.pdfWorker);
   pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR.pdfWorker;
 }
 /* 所有 PDF 共用一个 Worker：不传的话 pdf.js 每打开一份就新起一个，文档又不销毁，Worker 会一直占着内存 */
@@ -146,7 +145,7 @@ function organizeSheet(m, preset = {}) {
       const src = useImg ? '目录页见附带图片。' : `资料共 ${pages.length} 页（PDF 页码）。以下是第 ${st.tocA}-${st.tocB} 页的文字：\n"""\n${toc}\n"""`;
       ctl = new AbortController();
       if (st.mode === 'new') {
-        const r = await AI.fn.json(`你在为手机刷卡学习 App 规划课程。根据下面资料的目录（或开头内容），按原书顺序列出章和节。每节粒度适合 10~25 分钟学完（过细的小节可以合并，过大的可以拆分）；每节列出 2~6 个需要掌握的知识点；"page" 填目录上印的该节起始页码（数字，看不到就填 null）。
+        const r = await AI.fn.json(`你在为手机刷卡学习 App 规划课程。根据下面资料的目录（或开头内容），尽量忠实沿用原书的章节顺序、编号和术语列出章和节。每节粒度适合 10~25 分钟学完（仅在原书子节过于琐碎时适度合并，或单节过长时合理拆分，并保留原书节号便于对照）；每节列出 2~6 个核心知识点；"page" 填目录上印的该节起始页码（数字，看不到就填 null）。
 只输出 JSON：{"title":"课程名","cat":"分类","desc":"一句话简介","chapters":[{"title":"第1章 xxx","sections":[{"title":"1.1 xxx","page":12,"points":["…"]}]}]}
 用户给的课程名：${st.title || '无'}；分类：${st.cat || '无'}
 ${src}`, { signal: ctl.signal, cache: false, ...(images.length ? { images } : {}) });
@@ -222,7 +221,7 @@ const Runner = {
         if (!material && !images.length) throw new Error('这几页没有可用的文字或图片');
         const existing = secItems(sec).map(x => x.title || plain(x.q).slice(0, 18)).join('；');
         this.ctl = new AbortController();
-        const { text } = await AI.fn(genPrompt({ course: c, chap: CHAPS.get(sec.chap), sec, kpN: dens.kp, qN: dens.q, material, existing, hasImages: images.length > 0, focus: '只依据所给资料中属于本节的内容；资料里有例题时，改写成练习并给出详细解答' }), { signal: this.ctl.signal, cache: false, ...(images.length ? { images } : {}) });
+        const { text } = await AI.fn(genPrompt({ course: c, chap: CHAPS.get(sec.chap), sec, kpN: dens.kp, qN: dens.q, material, existing, hasImages: images.length > 0, focus: '忠实贴合所给教材本节的脉络、定义口径、符号记法与核心例题；在此基础上合理扩展直观类比、图示、略去步骤的推导、易错辨析与变式练习；超出原书的延伸用 [!note] 标注' }), { signal: this.ctl.signal, cache: false, ...(images.length ? { images } : {}) });
         const r = parseDSL(text, sec.id); if (!r.items.length) throw new Error('没有解析出内容');
         saveItems(sec.id, r.items); step.st = 'done'; step.n = r.items.length;
       } catch (e) {
@@ -270,19 +269,43 @@ function pasteSheet(course) {
 function busySheet(title) { const body = h(`<div style="display:flex;flex-direction:column;gap:12px;padding:10px 0 20px"><div class="prog" id="bz"><span class="spin"></span><span>准备中…</span></div></div>`); const s = sheet(title, body); return { s, msg: t => { const el = $('#bz span:last-child', body); if (el) el.textContent = t; } }; }
 async function importFiles(files, opt = {}) {
   if (!files.length) return;
-  const imgs = files.filter(f => /^image\//.test(f.type)), others = files.filter(f => !/^image\//.test(f.type));
-  const b = busySheet('导入'), made = [];
+  const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
+  const imgs = sorted.filter(f => /^image\//.test(f.type)), others = sorted.filter(f => !/^image\//.test(f.type));
+  const b = busySheet('导入'), made = [], courseTexts = [];
   try {
     for (const f of others) {
       const ext = (f.name.split('.').pop() || '').toLowerCase();
       if (ext === 'json') { b.msg('正在读取 ' + f.name); const data = JSON.parse(await f.text()); if (isCoursePack(data)) { importPack(data); continue; } if (isBackup(data)) { b.s.close(); return importData(data); } toast('无法识别的 JSON 文件：' + f.name); continue; }
       if (['csv', 'tsv'].includes(ext)) { const t = await f.text(); b.s.close(); return csvImportSheet(t, f.name); }
-      if (['txt', 'md', 'markdown'].includes(ext)) { const t = await f.text(); if (/^::\s*(kp|note|choice|multi|tf|qa|cloze|think)\b/m.test(t) || /^@course/m.test(t)) { b.s.close(); return importCardText(t, f.name.replace(/\.[^.]+$/, '')); } }
+      if (['txt', 'md', 'markdown'].includes(ext)) {
+        const t = await f.text();
+        if (/^::\s*(kp|note|choice|multi|tf|qa|cloze|think)\b/m.test(t) || /^@course|^@chapter/m.test(t)) {
+          courseTexts.push({ name: f.name.replace(/\.[^.]+$/, ''), text: t });
+          continue;
+        }
+      }
       const m = await ingestFile(f, b.msg); if (m) made.push(m);
     }
     if (imgs.length) made.push(await ingestImages(imgs, '', b.msg));
   } catch (e) { b.s.close(); return toast('导入失败：' + (e.message || e)); }
   b.s.close();
+  if (courseTexts.length) {
+    // 多文件课程（如 1-ch1.txt、2-ch2.txt 以 @course id 续写）：按文件名顺序合并，同一门课一次性导入
+    const hasCourse = courseTexts.some(x => /^@course|^@chapter/m.test(x.text));
+    if (hasCourse) {
+      const byId = new Map(); let lastId = '';
+      for (const x of courseTexts) {
+        const m = x.text.match(/^@course\s+([^\s|]+)/m);
+        const id = m ? m[1] : (lastId || x.name);
+        lastId = id;
+        const g = byId.get(id) || { name: x.name, parts: [] };
+        g.parts.push(x.text); byId.set(id, g);
+      }
+      for (const g of byId.values()) importCardText(g.parts.join('\n\n'), g.name);
+    } else {
+      importCardText(courseTexts.map(x => x.text).join('\n\n'), courseTexts[0].name);
+    }
+  }
   if (opt.course) for (const m of made) { m.course = opt.course; saveMat(m); }
   if (made.length === 1) { go('material', { id: made[0].id }); toast('已导入，下一步交给 AI 整理'); }
   else if (made.length) { refresh(); toast(`已导入 ${made.length} 份资料`); }
@@ -303,6 +326,6 @@ async function pageSheet(m, i) {
   }
 }
 async function openOriginal(m) {
-  try { const ref = m.file || m.imgs?.[0]; if (ref?.a) { window.open('/_blob/' + ref.a, '_blank'); return; } const b = await Files.get(ref); if (!b) throw new Error('原文件不在这台设备上'); window.open(URL.createObjectURL(b), '_blank'); }
+  try { const ref = m.file || m.imgs?.[0]; const b = await Files.get(ref); if (!b) throw new Error('原文件不在这台设备上'); window.open(URL.createObjectURL(b), '_blank'); }
   catch (e) { toast(e.message || '无法打开原文件'); }
 }

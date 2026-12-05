@@ -50,6 +50,7 @@ function viewCourse({ id }) {
     return `<button class="rowi" data-sec="${sec.id}"><span class="sti" data-s="${st}" style="--p:${pct(d, all)}%" ${STI_LABEL[st] ? `role="img" aria-label="${STI_LABEL[st]}"` : 'aria-hidden="true"'}>${st === 'done' ? ico('check') : st === 'external' ? ico('sync') : ''}</span><span class="grow"><div class="t">${esc(sec.title)}</div></span>${secMastery(sec).st === 'weak' ? '<span class="wdot" title="薄弱" role="img" aria-label="薄弱"></span>' : ''}${right}${ico('chev', 'chev')}</button>`; };
   v.innerHTML = appbar('', `<button class="ibtn" id="cmore" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap wide"><div class="stack">
   <div class="chead">${coverHTML(c)}<div class="grow"><h1>${esc(c.title)}</h1><div class="m cmeta"><span>${ico('list')}${s.secs}</span>${s.due ? `<span class="due">${ico('review')}${s.due}</span>` : ''}<span class="pc">${pct(s.learned, s.items)}%</span>${(() => { const w = courseInsight(c).weak.length; return w ? `<button class="cm-weak" id="cins" aria-label="薄弱知识点 ${w} 个">${ico('alert')}${w}</button>` : ''; })()}</div><div class="pbar" style="margin-top:8px"><i style="width:${pct(s.learned, s.items)}%;background:${c.color}"></i></div></div></div>
+  ${c.desc ? `<p class="cdesc">${esc(c.desc)}</p>` : ''}
   ${next ? `<button class="btn pri block" id="cont">${ico('play', '', 'fill')}${secStatus(next) === 'learning' ? '继续' : '开始'}：${esc(next.title)}</button>` : `<button class="btn soft block" data-review-course="${esc(c.id)}">${ico('review')}复习这门课</button>`}
   <div class="qa4"><button id="cnotes"><span class="ib">${tileIco('doc')}</span>讲义</button><button id="cmat"><span class="ib">${tileIco('folder')}</span>资料</button>${next ? `<button id="crev"><span class="ib">${tileIco('review')}</span>复习</button>` : ''}<button id="cinsb"><span class="ib">${tileIco('insight')}</span>学情</button></div>
   ${s.emptySecs ? `<div class="group"><button class="rowi" id="cgen"><span class="grow"><div class="t" style="color:var(--accent)">AI 生成 ${s.emptySecs} 个空小节</div></span>${ico('chev', 'chev')}</button></div>` : ''}
@@ -66,6 +67,7 @@ function viewCourse({ id }) {
   $('#cins')?.addEventListener('click', () => go('insight', { course: c.id }));
   $('#cmore').onclick = () => menuSheet(c.title, [
     { icon: 'download', label: '导出', run: () => exportSheet(c) },
+    !c.builtin && c.remote?.url && { icon: 'web', label: '从网络更新', run: () => updateRemoteCourse(c) },
     { icon: 'target', label: cp.on ? '移出今日任务' : '加入今日任务', run: () => { cp.on = !cp.on; saveState(); refresh(); } },
     { icon: 'sync', label: '同步进度', run: () => syncSheet(c) },
     { icon: 'scan', label: '录题', run: () => captureSheet({ course: c.id }) },
@@ -213,7 +215,7 @@ function endCard(pr) {
     const p = secProg(SECS.get(pr.sid));
     if (pr.step === 'learn') box.innerHTML = `${heroBadge('learn')}<h3>学完了</h3><p>${p.p ? `接下来 ${p.p} 道练习` : '本节还没有练习'}</p><div class="acts">${p.p ? `<button class="btn pri" data-step-go="practice">开始练习</button>` : `<button class="btn pri" data-act="gen-q">${ico('wand')}AI 出练习</button><button class="btn ghost" data-step-go="summary">查看小结</button>`}</div>`;
     else box.innerHTML = `${heroBadge('check')}<h3>练习完成</h3><div class="acts"><button class="btn pri" data-step-go="summary">查看小结</button></div>`;
-  } else { const t = todayStats(); if (Feed.queue.length && Feed.results.size) setTimeout(() => Motion.confetti(), 250); box.innerHTML = `${heroBadge('check')}<h3>${Feed.queue.length ? '完成' : '这里还没有内容'}</h3><p>今天新学 ${t.n} 个，复习 ${t.r} 个</p><div class="acts"><button class="btn pri" data-home>回到今日</button></div>`; }
+  } else { const t = todayStats(), doneAll = Feed.queue.length && Feed.posts.size >= Feed.queue.length && [...Feed.posts.values()].every(p => p.g != null) && [...Feed.results.values()].some(r => r.ok); if (doneAll) setTimeout(() => Motion.confetti(), 250); box.innerHTML = `${heroBadge('check')}<h3>${Feed.queue.length ? '完成' : '这里还没有内容'}</h3><p>今天新学 ${t.n} 个，复习 ${t.r} 个</p><div class="acts"><button class="btn pri" data-home>回到今日</button></div>`; }
   return el;
 }
 function summaryCard(pr) {
@@ -221,7 +223,7 @@ function summaryCard(pr) {
   const qs = res.filter(x => x.q), right = qs.filter(x => x.ok).length, wrong = res.filter(x => !x.ok);
   const nxt = (() => { const all = courseSecs(c), i = all.indexOf(sec); return all.slice(i + 1).find(s => ['todo', 'learning', 'empty'].includes(secStatus(s))); })();
   const el = h(`<article class="post"><div class="endc"></div></article>`);
-  if (p.kpd === p.kp && p.qd === p.q && Feed.results.size) setTimeout(() => Motion.confetti(), 350);
+  if (p.kpd === p.kp && p.qd === p.q && [...Feed.results.values()].some(r => r.ok)) setTimeout(() => Motion.confetti(), 350);
   $('.endc', el).innerHTML = `${heroBadge('flag')}<h3>${esc(sec.title)}</h3>
   <div class="kp3"><div><b data-count>${p.kpd}/${p.kp}</b><span>知识点</span></div><div><b>${qs.length ? right + '/' + qs.length : '—'}</b><span>本次答对</span></div><div><b>${wrong.length}</b><span>需加强</span></div></div>
   ${wrong.length ? `<div class="group menu">${wrong.slice(0, 6).map(x => `<button data-only="${x.it.id}"><span class="tico soft" style="--c:${x.q ? 'var(--warn)' : 'var(--accent)'}">${tileIco(x.q ? 'pen' : 'bulb')}</span><span class="grow">${esc(plain(x.it.title || x.it.q).slice(0, 36))}<small>${TYPE_LABEL[x.it.t]} · ${wrongItems().includes(x.it) ? '已加入错题本' : '需加强'}${(() => { const z = lastWrong(x.it.id)?.cause; return z && CAUSE[z] ? ` · ${ico(CAUSE[z].i)}${CAUSE[z].l}` : ''; })()}</small></span></button>`).join('')}</div>${AI.ok && wrong.some(x => x.q) ? `<button class="btn soft block" data-var>${ico('repeat')}变式练习</button>` : ''}` : ''}
@@ -392,17 +394,18 @@ function viewSettings() {
   <div class="gf">温新 ${APP_VERSION} · 开源软件（MIT）· github.com/NIKOPACK/Renew</div>
   </div></div>`;
   $('[data-back]', v).onclick = back; $('#s-plan', v).onclick = planSheet;
-  $('#s-typo').onclick = () => { const s = typoSheet(true), prev = s.onclose; s.onclose = () => { prev?.(); refresh(); }; };
+  $('#s-typo', v).onclick = () => { const s = typoSheet(true), prev = s.onclose; s.onclose = () => { prev?.(); const r = $('#s-typo .r', v); if (r) r.textContent = typoSummary(); }; };
   if (Platform.aiConfigurable) bindAiSettingsGroup(v);
   if (Platform.notify) bindReminderGroup(v);
-  $$('#s-theme button').forEach(b => b.onclick = () => { p.theme = b.dataset.v; applyPrefs(); savePrefs(); refresh(); });
-  $$('#s-feed button').forEach(b => b.onclick = () => { p.feed = b.dataset.v; applyPrefs(); savePrefs(); refresh(); });
-  $('#s-auto').onclick = () => { p.autoNext = p.autoNext === false; savePrefs(); refresh(); };
-  $('#s-recall').onclick = () => { p.recall = p.recall !== true; savePrefs(); refresh(); };
-  $('#s-ins').onclick = insightSettingsSheet;
-  $('#s-motion').onclick = () => { p.motion = p.motion === false; savePrefs(); applyPrefs(); refresh(); };
-  $('#s-hap').onclick = () => { p.haptic = p.haptic === false; savePrefs(); refresh(); Motion.haptic('ok'); };
-  $$('#s-ret button').forEach(b => b.onclick = () => { pl.retention = +b.dataset.v; saveState(); refresh(); });
+  const setSeg = (id, cur) => $$('#' + id + ' button', v).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v == cur)));
+  $$('#s-theme button', v).forEach(b => b.onclick = () => { if (p.theme === b.dataset.v) return; p.theme = b.dataset.v; applyPrefs(); savePrefs(); setSeg('s-theme', p.theme); });
+  $$('#s-feed button', v).forEach(b => b.onclick = () => { if (p.feed === b.dataset.v) return; p.feed = b.dataset.v; applyPrefs(); savePrefs(); setSeg('s-feed', p.feed); });
+  $('#s-auto', v).onclick = e => { p.autoNext = p.autoNext === false; savePrefs(); e.currentTarget.setAttribute('aria-checked', String(p.autoNext !== false)); };
+  $('#s-recall', v).onclick = e => { p.recall = p.recall !== true; savePrefs(); e.currentTarget.setAttribute('aria-checked', String(p.recall === true)); };
+  $('#s-ins', v).onclick = insightSettingsSheet;
+  $('#s-motion', v).onclick = e => { p.motion = p.motion === false; savePrefs(); applyPrefs(); e.currentTarget.setAttribute('aria-checked', String(p.motion !== false)); };
+  $('#s-hap', v).onclick = e => { p.haptic = p.haptic === false; savePrefs(); e.currentTarget.setAttribute('aria-checked', String(p.haptic !== false)); Motion.haptic('ok'); };
+  $$('#s-ret button', v).forEach(b => b.onclick = () => { const nv = +b.dataset.v; if (pl.retention === nv) return; pl.retention = nv; saveState(); setSeg('s-ret', pl.retention); });
   $('#s-export').onclick = exportData; $('#s-import').onclick = () => importData();
   $('#s-unhide')?.addEventListener('click', () => { S().hidden = {}; saveState(); refresh(); toast('已恢复'); });
   $('#s-unhidec')?.addEventListener('click', () => { S().hiddenCourses = {}; saveState(); refresh(); toast('已恢复'); });

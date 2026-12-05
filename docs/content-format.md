@@ -111,11 +111,18 @@ D. 选项
 
 提示块类型：`analogy` 打个比方、`example` 例题、`warn` 易错、`exam` 怎么考、`tip` 技巧/口诀、`why` 为什么、`key` 重点、`note` 注意。
 
-## 编译与导入
+## 编译、校验与导入
 
-- 编译进 App：放在 `content/` 下，或放在仓库外并设置 `RENEW_CONTENT=目录`，然后 `npm run build`
-- 导入到已安装的 App：在「资料」页导入 `.txt` 文件
-- 编译器：`scripts/build_content.py` 会检查格式（例如题目缺少答案或解答时报错）
+建议将一门课最终保存为**单个整课文件**（单个 `.txt` 或单个 `.renew.json` 课程包），方便在网页版和手机端一键导入：
+
+- **校验格式**：`npm run course:check -- path/to/course.txt`（或 `python3 scripts/build_content.py --check path/to/course.txt`，支持 `--strict` 将警告视为失败；检查卡片语法、代码块与公式配对、作图块与缺详解提示）
+- **打包成单一整课 `.renew.json`**：`npm run course:pack -- out/course.renew.json path/to/course.txt`（也可传多个分片 `.txt` 自动合成为单个 `.renew.json`）
+- **合并多文件分片为单一 `.txt`**：`python3 scripts/build_content.py --merge out/course.txt part1.txt part2.txt`
+- **生成 GitHub 课程仓库目录**：`npm run course:catalog -- out/repo --title "我的温新课程库" path/to/courses/`，会生成 `catalog.json` 以及每门课独立的 `<id>.renew.json`。推送到公开的 GitHub 仓库后，在 App「新建课程 → 从网络导入」中直接输入仓库链接（如 `https://github.com/用户名/仓库名`）即可浏览、多选导入或保进度更新。
+- **导入到已安装的 App**：
+  - 本地导入：在「课程 → 新建课程 → 导入」中选择单个 `.renew.json` 或单个 `.txt` 文件（也支持一次多选分片 `.txt` 自动合并导入）
+  - 网络导入：在「课程 → 新建课程 → 从网络导入」中输入 GitHub 公开仓库链接、`catalog.json` 目录链接，或单个 `.renew.json` / `.txt` 直链；支持勾选多门课程一次性导入或更新（同 `id` 课程自动保留 FSRS 进度、笔记与收藏），导入后的课程在课程页「… → 从网络更新」可一键拉取新版
+- **编译进内置课程**：放在 `content/` 下，或放在仓库外并设置 `RENEW_CONTENT=目录`，然后 `npm run build`
 
 ## 卡片 id 与复习记录
 
@@ -138,17 +145,13 @@ App 里「导出课程包」生成的 JSON，可以分享给别人导入：
           { "t": "choice", "q": "题干", "o": ["A", "B", "C", "D"], "a": 1, "x": "解答", "pr": 1 }
         ] }
       ] }
-    ],
-    "cards": [
-      { "type": "count", "title": "期末考试", "date": "2026-12-20", "pos": "top" },
-      { "type": "ai", "title": "每日一句", "prompt": "一句英文名言，附中文翻译", "pos": "feed" }
     ]
   },
   "progress": {}
 }
 ```
 
-`t` 为卡片类型；`q` 题干或要点；`d` 详解；`o` 选项；`a` 答案（单选为序号，多选为序号数组，判断为布尔值，问答为文本）；`x` 解答；`st` 思考题步骤；`imp` 重要程度；`pr: 1` 表示本节练习。`cards` 为可选的「卡片」分支（显示在首页）：`type` 为 `text`（文字，内容写在 `body`）、`count`（倒计时，`date`）或 `ai`（每天由 AI 按 `prompt` 生成），`pos` 为 `top` 置顶或 `feed` 穿插在学习流里；更新已有课程时，同类型同标题的卡片就地更新，用户自己加的卡片保留。`progress` 为可选的学习进度。改名前「学流」导出的 `xueliu-course` 课程包同样可以导入。
+`t` 为卡片类型；`q` 题干或要点；`d` 详解；`o` 选项；`a` 答案（单选为序号，多选为序号数组，判断为布尔值，问答为文本）；`x` 解答；`st` 思考题步骤；`imp` 重要程度；`pr: 1` 表示本节练习；`progress` 为可选的学习进度。旧版本导出的含 `cards` 字段课程包或改名前「学流」导出的 `xueliu-course` 课程包同样可以兼容导入（其中的 `cards` 字段会自动忽略）。
 
 ## 作图
 

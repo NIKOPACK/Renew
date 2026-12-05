@@ -11,17 +11,19 @@
   "homepage": "https://github.com/NIKOPACK/Renew",
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.mjs all",
-    "build:app": "node scripts/build.mjs app",
-    "build:artifact": "node scripts/build.mjs artifact",
+    "build": "node scripts/build.mjs",
+    "build:app": "node scripts/build.mjs",
+    "course:check": "python3 scripts/build_content.py --check",
+    "course:pack": "python3 scripts/build_content.py --pack",
+    "course:catalog": "python3 scripts/build_content.py --catalog",
     "serve": "python3 -m http.server 8780 -d www",
     "lint": "node scripts/lint.mjs",
     "typecheck": "node scripts/typecheck.mjs",
     "check": "node scripts/lint.mjs && node scripts/typecheck.mjs",
     "test:unit": "node --test \"tests/unit/*.test.mjs\"",
-    "test:e2e": "node scripts/build.mjs app && node tests/e2e.mjs",
+    "test:e2e": "node scripts/build.mjs && node tests/e2e.mjs",
     "test": "npm run check && npm run test:unit && npm run test:e2e",
-    "sync": "node scripts/build.mjs app && cap sync",
+    "sync": "node scripts/build.mjs && cap sync",
     "android": "npm run sync && cap open android",
     "ios": "npm run sync && cap open ios"
   },
@@ -38,6 +40,7 @@
     "@capacitor/status-bar": "^8.0.4"
   },
   "devDependencies": {
+    "@antithesishq/bombadil": "0.8.1",
     "@capacitor/android": "^8.6.2",
     "@capacitor/cli": "^8.6.2",
     "@capacitor/ios": "^8.6.2",

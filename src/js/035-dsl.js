@@ -55,12 +55,13 @@ function parseDSL(text, sid, tag = 'g') {
   };
   for (const raw of src.split('\n')) {
     const ln = raw.replace(/\s+$/, '');
+    if (ln.startsWith('#!')) continue;
     if (ln.startsWith('@')) { close(); if (/^@practice/.test(ln)) { prMode = true; sawPr = true; } continue; }
     const m = /^::\s*([a-z]+)\s*(.*)$/.exec(ln);
     if (m) {
       close(); let t = m[1]; if (t === 'note') t = 'kp';
       if (!TYPES.includes(t)) { errors.push('未知类型 ' + m[1]); continue; }
-      cur = { t, title: m[2].replace(/★/g, '').trim(), imp: (m[2].match(/★/g) || []).length, lines: [] }; continue;
+      cur = { t, title: m[2].replace(/★/g, '').trim(), imp: Math.min(3, (m[2].match(/★/g) || []).length), lines: [] }; continue;
     }
     if (cur) cur.lines.push(ln);
   }

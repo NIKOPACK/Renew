@@ -16,13 +16,15 @@ const PALETTE = ['#8a4fb8', '#c0483f', '#2f7f9e', '#6f8a1e', '#b0681f', '#46609c
 /* 新建课程只有两条路：让 AI 带着建（跳到 AI 对话、开头已经填好，AI 问清楚后规划目录并建好课程），或导入现成的内容
    （课程包 .json、课程文本 .txt/.md、表格，或教材 PDF / Word / 照片——教材会存成资料，之后可以交给 AI 整理） */
 function newCourseSheet() {
-  const body = h(`<div class="ncs">
+  const body = h(`<div><div class="ncs">
     <button class="ncs-o pri" id="nc-ai">${tileIco('spark')}<b>AI 创建</b></button>
     <button class="ncs-o" id="nc-imp">${tileIco('upload')}<b>导入</b></button>
-    <input type="file" hidden multiple id="nc-f" accept=".json,.txt,.md,.markdown,.csv,.tsv,.pdf,.docx,image/*"></div>`);
+    <input type="file" hidden multiple id="nc-f" accept=".json,application/json,.txt,text/plain,.md,.markdown,.csv,.tsv,.pdf,.docx,image/*"></div>
+    <div class="group icons" style="margin-top:12px"><button class="rowi" id="nc-url"><span class="tico" style="--c:var(--accent)">${tileIco('web')}</span><span class="grow"><div class="t">从网络导入</div><div class="m">输入 GitHub 仓库或课程链接获取并导入</div></span>${ico('chev', 'chev')}</button></div></div>`);
   const s = sheet('新建课程', body);
   $('#nc-ai', body).onclick = () => { s.close(); aiCreateCourse(); };
   $('#nc-imp', body).onclick = () => $('#nc-f', body).click();
+  $('#nc-url', body).onclick = () => { s.close(); remoteImportSheet(); };
   $('#nc-f', body).onchange = e => { const fs = [...e.target.files]; if (!fs.length) return; s.close(); importFiles(fs); };
 }
 /* 打开一个新的 AI 对话，输入框里填好开头，光标放在末尾：用户接着说想学什么（也可以附上教材照片或文件） */
@@ -41,11 +43,11 @@ function createCourse(o) {
   return COURSES.get(id);
 }
 function editOutlineSheet(c) {
-  const body = h(`<div style="display:flex;flex-direction:column;gap:12px"><p class="small" style="margin:0">同名的章节会保留已有内容和进度；新增的小节需要再生成内容。</p><label class="field"><span>课程名称</span><input class="inp" id="eo-t" value="${esc(c.title)}"></label><label class="field"><span>分类</span><input class="inp" id="eo-c" value="${esc(c.cat)}"></label><textarea class="inp" id="eo-x" style="min-height:320px;font-family:var(--mono);font-size:13px">${esc(outlineToText({ chapters: c.chapters.map(ch => ({ title: ch.title, sections: ch.sections })) }))}</textarea><button class="btn pri block" id="eo-ok">保存</button></div>`);
+  const body = h(`<div style="display:flex;flex-direction:column;gap:12px"><p class="small" style="margin:0">同名的章节会保留已有内容和进度；新增的小节需要再生成内容。</p><label class="field"><span>课程名称</span><input class="inp" id="eo-t" value="${esc(c.title)}"></label><label class="field"><span>分类</span><input class="inp" id="eo-c" value="${esc(c.cat)}"></label><label class="field"><span>简介</span><input class="inp" id="eo-d" value="${esc(c.desc || '')}" placeholder="如：依据《xxx》整理"></label><textarea class="inp" id="eo-x" style="min-height:320px;font-family:var(--mono);font-size:13px">${esc(outlineToText({ chapters: c.chapters.map(ch => ({ title: ch.title, sections: ch.sections })) }))}</textarea><button class="btn pri block" id="eo-ok">保存</button></div>`);
   const s = sheet('编辑目录', body);
   $('#eo-ok', body).onclick = () => {
     const chs = parseOutline($('#eo-x', body).value), stamp = Date.now().toString(36);
-    const doc = { id: c.id, title: $('#eo-t', body).value.trim() || c.title, cat: $('#eo-c', body).value.trim() || c.cat, desc: c.desc, color: c.color,
+    const doc = { id: c.id, title: $('#eo-t', body).value.trim() || c.title, cat: $('#eo-c', body).value.trim() || c.cat, desc: $('#eo-d', body).value.trim(), color: c.color,
       chapters: chs.map((ch, i) => { const old = c.chapters.find(x => x.title === ch.title); const cid = old?.id || `${c.id}c${stamp}${i}`;
         return { id: cid, title: ch.title, sections: ch.sections.map((x, j) => { const os = old?.sections.find(y => y.title === x.title) || courseSecs(c).find(y => y.title === x.title); return { id: os?.id || `${cid}s${stamp}${j}`, title: x.title, points: x.points }; }) }; }) };
     Store.put('course/' + c.id, doc);

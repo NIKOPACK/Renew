@@ -254,6 +254,19 @@ await run('无障碍：键盘、弹层焦点、读屏文字', async () => {
   check(m.focus && m.inert && m.sheet, '回车打开弹层：焦点进弹层标题，背后的页面不可操作');
   await page.keyboard.press('Escape'); await page.waitForTimeout(500);
   check(await page.evaluate(() => !$('#view').inert && !$('.tabbar').inert && !$('[data-sheet-inert]') && document.activeElement === $('#db-open')), '关闭弹层：撤掉 inert，焦点回到原来的按钮');
+  // 嵌套弹层：关掉上层弹层后，焦点回到下层弹层里触发它的按钮；触发按钮已移除时落到下层弹层标题
+  await page.evaluate(() => { const s = sheet('外层', '<button class="btn" id="nest-a">确认</button><button class="btn" id="nest-b">临时</button>'); $('#nest-a', s.body).onclick = () => confirmBox('内层', '提示'); $('#nest-b', s.body).onclick = () => { confirmBox('内层', '提示'); $('#nest-b', s.body).remove(); }; });
+  await page.waitForTimeout(200);
+  check(await tabTo('#nest-a'), '能用 Tab 移到外层弹层按钮');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => document.activeElement?.id === 'nest-a' && !$('.sheet-wrap').inert && $('#view').inert), '关闭嵌套弹层：焦点回到外层触发按钮');
+  check(await tabTo('#nest-b'), '能用 Tab 移到外层临时按钮');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => document.activeElement === $('.sheet-h h2')), '嵌套弹层触发按钮已移除：焦点退回外层弹层标题');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => !$('#view').inert && document.activeElement === $('#db-open')), '关闭外层弹层：焦点回到页面原按钮');
   // 正在输入时打开弹层：不动焦点、不设 inert
   await page.evaluate(() => { const i = h('<input id="t-in">'); $('#view').append(i); i.focus(); typoSheet(); });
   await page.waitForTimeout(200);
@@ -282,6 +295,18 @@ await run('无障碍：键盘、弹层焦点、读屏文字', async () => {
   await page.keyboard.press('Enter'); await page.waitForTimeout(500);
   check(await page.evaluate(() => $('.post .verdict')?.getAttribute('role') === 'status'), '作答结果放在 role=status 里，读屏会播报');
   check(await page.evaluate(() => !!document.activeElement?.closest('.post')), '作答后卡片重绘，焦点仍留在这张卡片里');
+  // 错因按钮（data-c）：键盘切换非第一个错因后，焦点仍留在这个错因按钮上
+  const causeKey = await page.evaluate(() => {
+    const p = [...Feed.posts.values()].find(x => x.it.t === 'choice' && x.g == null) || [...Feed.posts.values()][0];
+    if (p.g == null) { const bad = p.it.o.findIndex((_, i) => i !== p.it.a); $(`[data-pk="${p.pk}"] [data-act="opt"][data-i="${bad}"]`)?.click(); }
+    const cs = $$(`[data-pk="${p.pk}"] [data-act="cause"]`);
+    if (cs.length < 2) return null;
+    P().autoNext = false; cs[1].focus(); return { pk: p.pk, c: cs[1].dataset.c };
+  });
+  check(!!causeKey, '答错后出现错因按钮');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  check(await page.evaluate(({ pk, c }) => document.activeElement?.matches(`[data-pk="${pk}"] [data-act="cause"][data-c="${c}"]`), causeKey), '切换错因重绘后，焦点仍留在同一个错因按钮上');
+  await page.evaluate(() => { P().autoNext = true; });
   // 关掉动效时页面内滚动直接跳过去
   check(await page.evaluate(() => { const a = Motion.scroll(); P().motion = false; const b = Motion.scroll(); P().motion = true; return a === 'smooth' && b === 'auto'; }), '关掉动效后页面内滚动不再平滑滚动');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
@@ -337,14 +362,34 @@ await run('存储出错：写入失败、文件损坏', async () => {
   f = await fsGet(); const bad = Object.keys(f).filter(k => k.endsWith('.bad'));
   check(await p.evaluate(() => P().fs) === 19 && JSON.parse(f[F + 'app%2Fprefs.json']).fs === 19, 'App：设置文件损坏，从临时文件恢复并重新写好');
   check(bad.some(k => k.startsWith(F + 'app%2Fstate.json.') && f[k] === state.slice(0, 30)) && await p.evaluate(() => !S().stars.x1), 'App：恢复不了的学习数据文件改名保留，不被新数据覆盖，App 照常打开');
-  await p.evaluate(async () => {
-    const fs = Capacitor.Plugins.Filesystem, w = fs.writeFile; window.__w = w; fs.writeFile = async () => { throw new Error('No space left on device'); };
+  const triedPaths = await p.evaluate(async () => {
+    const fs = Capacitor.Plugins.Filesystem, w = fs.writeFile, tried = [];
+    fs.writeFile = async o => { tried.push(o.path); throw new Error('No space left on device'); };
     P().fs = 23; savePrefs(); await Store.flushAll();
-    fs.writeFile = window.__w;
+    fs.writeFile = w;
+    return tried;
   });
+  check(triedPaths.length > 0 && triedPaths.every(x => x.endsWith('.tmp')), 'App：临时文件写失败时不直接覆写正式文件');
   check(JSON.parse((await fsGet())[F + 'app%2Fprefs.json']).fs === 19 && await p.evaluate(() => NativeFS.pending.has('app/prefs')), 'App：写不进去时留在队列里');
   await p.waitForTimeout(2500);
   check(JSON.parse((await fsGet())[F + 'app%2Fprefs.json']).fs === 23, 'App：稍后自动重试写入成功');
+  await p.evaluate(async () => {
+    const fs = Capacitor.Plugins.Filesystem, r = fs.rename;
+    fs.rename = async () => { throw new Error('rename unsupported'); };
+    P().fs = 24; savePrefs(); await Store.flushAll();
+    fs.rename = r;
+  });
+  f = await fsGet();
+  check(JSON.parse(f[F + 'app%2Fprefs.json']).fs === 24 && !(F + 'app%2Fprefs.json.tmp' in f), 'App：改名失败时回退直写正式文件并清理临时文件');
+  await p.evaluate(async () => {
+    const fs = Capacitor.Plugins.Filesystem, w = fs.writeFile, r = fs.rename;
+    fs.rename = async () => { throw new Error('rename fail'); };
+    fs.writeFile = async o => { if (!o.path.endsWith('.tmp')) throw new Error('disk full'); return w(o); };
+    P().fs = 26; savePrefs(); await Store.flushAll();
+    fs.writeFile = w; fs.rename = r;
+  });
+  f = await fsGet();
+  check(JSON.parse(f[F + 'app%2Fprefs.json.tmp']).fs === 26 && await p.evaluate(() => NativeFS.pending.has('app/prefs')), 'App：改名和直写都失败时保留完整临时文件并留在队列里');
   check(!n.errors.length, '没有脚本错误' + (n.errors.length ? '：' + n.errors.join(' | ') : ''));
   await n.ctx.close();
 });
@@ -515,7 +560,7 @@ await run('模型配置与我的笔记', async () => {
   // 模型配置集中在设置页：输入框的模型按钮只跳转，不在对话页弹出选择模型
   await page.click('#cmp .cmod'); await page.waitForSelector('#s-model'); await page.waitForTimeout(500);
   check(await page.evaluate(() => Nav.stack.at(-1).view === 'settings' && !$('.sheet-wrap') && $('#s-model .m').textContent === 'Opus 5.5' && $('#s-eff .m').textContent === '中'), '模型按钮跳到设置页：对话模型 Opus 5.5、思考强度「中」');
-  // 选择模型（参考 Claude App）：列表 + 说明
+  // 选择模型：列表 + 说明
   await page.click('#s-model'); await page.waitForSelector('.msel .mrow'); await page.waitForTimeout(500); await shot(page, 'model-picker');
   let ms = await page.evaluate(() => ({ rows: $$('.msel #ms-l .mrow').map(r => r.querySelector('.t').textContent), cur: $('.msel .mrow .mck')?.closest('.mrow').querySelector('.t').textContent, desc: $('.msel .mrow .m')?.textContent }));
   check(ms.rows.join() === 'Opus 5.5,Sonnet 5.5,Fable 5.2费用更高,Haiku 5.5' && ms.cur === 'Opus 5.5' && /复杂工作/.test(ms.desc), '选择模型：常用模型、说明和当前选中');
@@ -1730,6 +1775,48 @@ await run('图标动效', async () => {
   await ctx.close();
 });
 
+await run('精工微交互：记忆印记、印章微光、步骤滑块、手账待办', async () => {
+  const { page, ctx, errors } = await newPage();
+  // 1) 评分后卡片带左侧记忆色印记 data-rg，印章微光 .seal-fx 播完自动清理
+  await page.locator('#feed .post .rate[data-g="3"]').first().click();
+  await page.waitForTimeout(80);
+  const sealLive = await page.evaluate(() => ({ rg: $('#feed .post')?.dataset.rg, seal: $$('.seal-fx').length }));
+  check(sealLive.rg === '3' && sealLive.seal >= 1, '评分后卡片显示记忆色印记并触发印章微光');
+  await page.waitForTimeout(600);
+  check(await page.evaluate(() => $$('.seal-fx').length === 0), '印章微光播完自动清理，不残留 DOM');
+  // 2) 答错题恰好满今日目标（20 张）：完成自动打卡但不撒礼花（情绪一致）
+  const wrongCk = await page.evaluate(() => {
+    todayStats().n = 19; S().checkins = {}; saveState();
+    const p = [...Feed.posts.values()].find(x => x.it.t === 'choice' && x.g == null) || [...Feed.posts.values()][1];
+    p.auto = false; rate(p, 1);
+    return { ck: !!S().checkins[dayKey()], conf: !!$('.confetti') };
+  });
+  await page.waitForTimeout(400);
+  check(wrongCk.ck && !wrongCk.conf && await page.evaluate(() => !$('.confetti')), '答错题触发自动打卡时不误放礼花');
+  // 3) 会话顶栏步骤胶囊 .ssteps 切换带滑块，结束后清理
+  await page.evaluate(() => startSection('learn1s1')); await page.waitForSelector('.ssteps [data-step="practice"]');
+  await page.click('.ssteps [data-step="practice"]'); await page.waitForTimeout(60);
+  const hasThumb = await page.evaluate(() => $$('.ssteps .segthumb').length === 1);
+  await page.waitForTimeout(450);
+  check(hasThumb && await page.evaluate(() => $$('.segthumb').length === 0), '学习会话步骤胶囊切换平滑滑动，结束后不留滑块');
+  // 4) 笔记待办勾选弹出弹性光环，状态栏在保存中与已保存间平滑切换
+  await page.evaluate(() => { const n = Notes.create({ course: 'learn', title: '动效测试', body: '- [ ] 复习公式' }); go('note', { id: n.id }); });
+  await page.waitForSelector('.nbx');
+  await page.click('.nbx'); await page.waitForTimeout(80);
+  const td = await page.evaluate(() => ({ pop: $('.nbx')?.classList.contains('tdpop'), saving: $('#ne-saved')?.textContent }));
+  check(td.pop && /保存中/.test(td.saving), '笔记待办勾选带弹性光环并提示「保存中…」');
+  await page.waitForTimeout(750);
+  check(await page.evaluate(() => /已保存/.test($('#ne-saved')?.textContent || '') && !$('#ne-saved')?.classList.contains('saving')), '防抖落盘后状态切换为「已保存」');
+  // 5) 学情知识地图色块带级联延迟序号 --i
+  await page.evaluate(() => go('insight', { course: 'learn' })); await page.waitForSelector('.km-t');
+  check(await page.evaluate(() => $$('.km-t').every((el, i) => el.style.getPropertyValue('--i') === String(i))), '知识地图色块按序号级联入场');
+  // 6) 关闭界面动效时所有新微交互均静默跳过
+  await page.evaluate(() => { P().motion = false; applyPrefs(); go('today', {}, { tab: true }); }); await page.waitForTimeout(300);
+  check(await page.evaluate(() => { const b = $('#feed .post .rate'); Motion.seal(b); return $$('.seal-fx').length === 0 && !Motion.tick(b) && !Motion.clarify([b]); }), '关闭界面动效后印章、翻牌、显影均不执行');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 await run('调整顺序；课程包不带卡片', async () => {
   const { page, ctx, errors } = await newPage();
   // 1) 小节里的知识点、题目调整顺序（内置课程也可以，刷新后保留）
@@ -1751,6 +1838,89 @@ await run('调整顺序；课程包不带卡片', async () => {
   pack.course.cards = [{ type: 'text', title: '旧卡片', body: 'x' }];
   const nid = await page.evaluate(p => { importPack(p, 'x'); return Nav.stack.at(-1).params.id; }, pack); await page.waitForSelector('#cnotes');
   check(await page.evaluate(id => id !== 'learn' && COURSES.has(id) && !('cards' in homeCfg()), nid), '导入带卡片的旧课程包：课程正常导入，卡片被忽略');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('从网络导入课程（GitHub 仓库目录 / 多选导入与保进度更新 / 单课直链）', async () => {
+  const { page, ctx, errors } = await newPage();
+  let dsVer = 1;
+  const dsPack = () => ({
+    format: 'renew-course', v: 1,
+    course: {
+      id: 'netds', title: '网络数据结构', cat: '计算机', color: '#138a8a', desc: `第 ${dsVer} 版教材整理`,
+      chapters: [{ id: 'netds1', title: '第1章 线性表', sections: [{ id: 'netds1s1', title: '1.1 顺序表', items: [
+        { t: 'kp', title: '顺序表定义', q: `- 版本 v${dsVer} 核心要点`, d: `版本 v${dsVer} 详解` },
+        { t: 'tf', q: '顺序表支持随机访问。', a: true, x: '下标直接定位。', pr: 1 },
+      ] }] }],
+    },
+  });
+  const osTxt = '@course netos | 网络操作系统 | #2f7f9e | 计算机 | 进程与线程\n@chapter netos1 | 第1章 进程\n@section 1.1 进程概念\n::kp 进程定义 ★★\n- 进程是资源分配的基本单位\n---\n详解\n@practice\n::tf\n线程共享所属进程的地址空间。\n= 对\n?? 同一进程的线程共享内存空间。';
+
+  await page.route('https://raw.githubusercontent.com/demo/courses/main/**', async r => {
+    const u = r.request().url();
+    if (u.endsWith('/catalog.json')) {
+      return r.fulfill({ json: { format: 'renew-catalog', v: 1, title: '示例 GitHub 课程库', courses: [
+        { id: 'netds', title: '网络数据结构', cat: '计算机', color: '#138a8a', desc: '线性表与树', chapters: 1, sections: 1, items: 2, file: 'netds.renew.json' },
+        { id: 'netos', title: '网络操作系统', cat: '计算机', color: '#2f7f9e', desc: '进程与线程', chapters: 1, sections: 1, items: 2, file: 'netos.txt' },
+      ] } });
+    }
+    if (u.endsWith('/netds.renew.json')) return r.fulfill({ json: dsPack() });
+    if (u.endsWith('/netos.txt')) return r.fulfill({ contentType: 'text/plain; charset=utf-8', body: osTxt });
+    return r.fulfill({ status: 404 });
+  });
+  await page.route('https://raw.githubusercontent.com/demo/nocat/**', r => r.fulfill({ status: 404 }));
+  await page.route('https://api.github.com/repos/demo/nocat/contents/', r => r.fulfill({ json: [
+    { type: 'file', name: 'README.md', size: 100, download_url: 'https://raw.githubusercontent.com/demo/nocat/main/README.md' },
+    { type: 'file', name: 'netos.txt', size: 220, download_url: 'https://raw.githubusercontent.com/demo/courses/main/netos.txt' },
+  ] }));
+
+  // 1) 从「新建课程 → 从网络导入」输入 GitHub 仓库链接并获取课程列表
+  await page.evaluate(() => newCourseSheet()); await page.waitForSelector('#nc-url');
+  await page.click('#nc-url'); await page.waitForSelector('#ri-url');
+  await page.fill('#ri-url', 'https://github.com/demo/courses');
+  await page.click('#ri-go'); await page.waitForSelector('#ri-list .ri-item');
+  check(await page.locator('#ri-list .ri-item').count() === 2, '输入 GitHub 仓库链接：自动拉取 catalog.json 列出 2 门课程');
+
+  // 2) 只勾选第 1 门导入
+  await page.locator('[data-ri="1"]').uncheck();
+  check(/导入 1 门课程/.test(await page.locator('#ri-lbl').textContent()), '取消勾选第 2 门后按钮显示「导入 1 门课程」');
+  await page.click('#ri-run'); await page.waitForSelector('.chead');
+  const st1 = await page.evaluate(() => {
+    const c = COURSES.get('netds'), kp = courseSecs(c)[0].items[0];
+    setSt(kp, schedule(null, 3, Date.now())); saveSrs(c.id);
+    return { ok: !!c && /第 1 版/.test($('.cdesc')?.textContent || '') && !!c.remote?.url, kpId: kp.id };
+  });
+  check(st1.ok, '导入第 1 门成功：显示课程简介并记录远端链接');
+
+  // 3) 仓库更新到 v2：再次打开从网络导入（通过最近历史链接），状态识别为「可更新」与「新课程」，批量更新+导入
+  dsVer = 2;
+  await page.evaluate(() => remoteImportSheet()); await page.waitForSelector('[data-ru="0"]');
+  await page.click('[data-ru="0"]'); await page.waitForSelector('#ri-list .ri-item');
+  const badges = await page.locator('#ri-list .pill').allInnerTexts();
+  check(badges.join('|') === '可更新|新课程' && /导入 1 门 · 更新 1 门/.test(await page.locator('#ri-lbl').textContent()), `再次获取自动识别状态（${badges.join('|')}）并显示混合操作按钮`);
+  await page.click('#ri-run'); await page.waitForTimeout(500);
+  const st2 = await page.evaluate(kpId => {
+    const c1 = COURSES.get('netds'), c2 = COURSES.get('netos'), kp = ITEMS.get(kpId);
+    return { updated: /版本 v2/.test(kp?.q || ''), keptProg: !!getSt(kp), has2: !!c2 && c2.title === '网络操作系统' };
+  }, st1.kpId);
+  check(st2.updated && st2.keptProg && st2.has2, '批量导入并更新：已安装课程更新为 v2 且保留学习进度，新课程同步导入');
+
+  // 4) 课程详情页「… → 从网络更新」一键拉取 v3 并保留进度
+  dsVer = 3;
+  await page.evaluate(() => go('course', { id: 'netds' })); await page.waitForSelector('#cmore');
+  await page.click('#cmore'); await page.waitForSelector('.sheet .menu');
+  await page.locator('.sheet .menu button', { hasText: '从网络更新' }).click();
+  await page.waitForTimeout(600);
+  const st3 = await page.evaluate(kpId => ({ v3: /版本 v3/.test(ITEMS.get(kpId)?.q || ''), kept: !!getSt(ITEMS.get(kpId)) }), st1.kpId);
+  check(st3.v3 && st3.kept, '课程页「从网络更新」拉取 v3 成功且保留复习进度');
+
+  // 5) 无 catalog.json 的 GitHub 仓库：自动回退 GitHub API 列出 .txt 课程文件
+  await page.evaluate(() => remoteImportSheet()); await page.waitForSelector('#ri-url');
+  await page.fill('#ri-url', 'demo/nocat');
+  await page.click('#ri-go'); await page.waitForSelector('#ri-list .ri-item');
+  check(await page.locator('#ri-list .ri-item').count() === 1 && /netos/.test(await page.locator('#ri-list').textContent()), '无 catalog.json 的 GitHub 仓库：支持简写并自动回退 API 列出课程文件');
+
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });

@@ -83,7 +83,7 @@ a{color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
 .ic{width:22px;height:22px;flex:none}
 .num{font-variant-numeric:tabular-nums}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 /* 减弱动效时加载指示不转圈，改成明暗变化（完全停住看起来像卡死了） */
 @keyframes breathe{50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.spin{animation:breathe 1.6s ease-in-out infinite!important}}
@@ -261,6 +261,11 @@ textarea.inp{min-height:120px;line-height:1.65;resize:vertical}
 .chead .cover .art{width:46%}
 .chead h1{margin:0 0 6px;font-size:26px;font-weight:600;line-height:1.2;letter-spacing:-.025em}
 .chead .m{font-size:14px;color:var(--ink-2);line-height:1.5}
+.cdesc{margin:-4px 2px 0;font-size:13.5px;color:var(--ink-2);line-height:1.55}
+.ri-list{max-height:46vh;overflow-y:auto}
+.ri-item{cursor:pointer;align-items:center}
+.ri-item input[type="checkbox"]{width:18px;height:18px;flex:none;margin:0}
+.ri-hist{padding-right:8px}
 .qa4{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
 .qa4 button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:11px 6px;border-radius:14px;background:var(--surface);box-shadow:0 0 0 .5px var(--border),var(--rim),var(--e1);font-size:12px;color:var(--ink-2);font-weight:500}
 .qa4 .ib{width:28px;height:28px;display:grid;place-items:center;color:var(--ink);background:none}
@@ -292,10 +297,13 @@ textarea.inp{min-height:120px;line-height:1.65;resize:vertical}
 .sfbar .fpill .ibtn{min-width:34px}
 .sfbar .scnt{font-size:12.5px;font-weight:600;color:var(--ink-2);padding:0 4px 0 10px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sfbar .ibtn.on{color:var(--accent)}
-.ssteps{padding:3px;gap:2px}
-.ssteps button{height:32px;padding:0 10px;border-radius:9999px;font-size:13px;font-weight:500;color:var(--ink-2);display:inline-flex;align-items:center;gap:3px;white-space:nowrap;transition:background .18s,color .18s}
+.ssteps{padding:3px;gap:2px;position:relative}
+.ssteps button{position:relative;z-index:1;height:32px;padding:0 10px;border-radius:9999px;font-size:13px;font-weight:500;color:var(--ink-2);display:inline-flex;align-items:center;gap:3px;white-space:nowrap;transition:background .18s,color .18s,box-shadow .18s}
+.ssteps button.sliding{background:transparent!important;box-shadow:none!important}
 .ssteps button .ic{width:13px;height:13px;color:var(--good)}
 .ssteps button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(23,22,20,.08),0 0 0 .5px var(--border)}
+:root[data-skin="dark"] .ssteps button[aria-pressed="true"]{background:var(--surface-2);box-shadow:0 1px 2px rgba(0,0,0,.3),0 0 0 .5px var(--border)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]):not([data-skin]) .ssteps button[aria-pressed="true"]{background:var(--surface-2);box-shadow:0 1px 2px rgba(0,0,0,.3),0 0 0 .5px var(--border)}}
 .scrumb{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;color:var(--ink-2);padding:0 4px 8px;min-width:0}
 .scrumb span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .feed{display:flex;flex-direction:column;gap:14px;padding-block:6px 56px}
@@ -303,7 +311,14 @@ textarea.inp{min-height:120px;line-height:1.65;resize:vertical}
 .snap .post{min-height:calc(100dvh - 180px);scroll-snap-align:start;display:flex;flex-direction:column}
 .snap .post .pin{flex:1;display:flex;flex-direction:column}
 .snap .post .pf{margin-top:auto}
-.post{background:var(--surface);border-radius:var(--r-lg);overflow:hidden;box-shadow:0 0 0 .5px var(--border),var(--rim),var(--e1)}
+.post{position:relative;background:var(--surface);border-radius:var(--r-lg);overflow:hidden;box-shadow:0 0 0 .5px var(--border),var(--rim),var(--e1)}
+/* 卡片左侧记忆色印记：评完分后优雅展开，回刷信息流时一眼分辨掌握深浅 */
+.post::before{content:"";position:absolute;left:0;top:18px;bottom:18px;width:3px;border-radius:0 3px 3px 0;background:transparent;transform:scaleY(0);opacity:0;transform-origin:center;transition:transform .38s var(--e-ios),opacity .28s var(--e-out),background-color .24s;pointer-events:none}
+.post[data-rg]::before{transform:scaleY(1);opacity:1}
+.post[data-rg="1"]::before{background:var(--bad)}
+.post[data-rg="2"]::before{background:var(--warn)}
+.post[data-rg="3"]::before{background:var(--good)}
+.post[data-rg="4"]::before{background:var(--accent)}
 .post .pin{padding:20px var(--pad) 18px}
 .ph{display:flex;align-items:center;gap:8px;min-height:26px;margin-bottom:6px}
 .ptype{font-size:12.5px;font-weight:600;color:var(--accent);display:inline-flex;align-items:center;gap:6px;letter-spacing:.01em}
@@ -739,8 +754,8 @@ html.native .md,html.native .md *{-webkit-user-select:text;user-select:text}
 .bm .ic{width:19px;height:19px}
 .bm.on{color:var(--warn)}
 .bm:active{background:var(--fill-2)}
-.readprog{position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;height:2.5px;pointer-events:none;z-index:41}
-.readprog i{display:block;height:100%;width:0;background:var(--accent-grad);border-radius:0 2px 2px 0;transition:width .12s linear}
+.readprog{position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;height:2.5px;pointer-events:none;z-index:41;overflow:hidden}
+.readprog i{display:block;height:100%;width:0;background:var(--accent-grad);border-radius:0 2px 2px 0;box-shadow:0 0 8px color-mix(in srgb,var(--accent) 42%,transparent);transition:width .12s linear}
 
 /* ---------- 学习计划 ---------- */
 .plan-g .rowi{min-height:52px}
@@ -821,10 +836,15 @@ html.native .md,html.native .md *{-webkit-user-select:text;user-select:text}
 .nbk.t-raw{padding:6px 0}
 .nbm{flex:none;min-width:1.5em;padding-right:.2em;text-align:center;color:var(--ink);user-select:none}
 .nbk.t-ol .nbm{font-variant-numeric:tabular-nums;text-align:right;padding-right:.35em}
-.nbx{display:grid;place-items:center;width:1.1em;min-width:1.1em;height:1.1em;padding:0;margin:calc((var(--lh) * 1em - 1.1em) / 2) .4em 0 .2em;border-radius:4px;background:none;box-shadow:inset 0 0 0 1.6px var(--ink-3);color:transparent;cursor:pointer}
+.nbx{position:relative;display:grid;place-items:center;width:1.1em;min-width:1.1em;height:1.1em;padding:0;margin:calc((var(--lh) * 1em - 1.1em) / 2) .4em 0 .2em;border-radius:4px;background:none;box-shadow:inset 0 0 0 1.6px var(--ink-3);color:transparent;cursor:pointer;transition:background-color .22s var(--e-out),box-shadow .22s var(--e-out),color .18s}
 .nbx .ic{width:.78em;height:.78em}
+.nbx.tdpop::after{content:"";position:absolute;inset:-2px;border-radius:6px;border:1.5px solid var(--accent);pointer-events:none;animation:tdring .44s var(--e-out) forwards}
+@keyframes tdring{0%{transform:scale(.85);opacity:.65}100%{transform:scale(1.85);opacity:0}}
+.nbk.t-todo .nbc{transition:color .24s var(--e-out)}
 .nbk.t-todo.on .nbx{background:var(--accent);box-shadow:none;color:#fff}
 .nbk.t-todo.on .nbc{color:var(--ink-3);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--ink-3) 70%,transparent)}
+.nmeta{transition:opacity .22s var(--e-out)}
+.nmeta.saving{opacity:.55}
 .nbk.t-img .nbc{cursor:pointer}
 .nbk .nfig{margin:6px 0}
 .nbtail{min-height:42vh;cursor:text}
@@ -858,8 +878,10 @@ html.native .md,html.native .md *{-webkit-user-select:text;user-select:text}
 .db-k b small{font-size:12px;color:var(--ink-3);font-weight:500}
 .db-k>span{font-size:11.5px;color:var(--ink-2)}
 .db-main>.chev{flex:none}
-.db-bar{position:absolute;left:0;right:0;bottom:0;height:2.5px;border-radius:0;background:transparent}
-.db-bar i{display:block;height:100%;border-radius:0 2px 2px 0;background:var(--accent-grad);transition:width .4s var(--e-out)}
+.db-bar{position:absolute;left:0;right:0;bottom:0;height:2.5px;border-radius:0;background:transparent;overflow:hidden}
+.db-bar i{position:relative;display:block;height:100%;border-radius:0 2px 2px 0;background:var(--accent-grad);transition:width .4s var(--e-out);overflow:hidden}
+.db-bar i.sheen::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 0%,rgba(255,255,255,.72) 50%,transparent 100%);animation:barsheen .68s var(--e-out) both}
+@keyframes barsheen{from{transform:translateX(-100%)}to{transform:translateX(120%)}}
 .db-ck{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:66px;border-radius:18px;background:var(--accent-deep);color:var(--accent-ink);font-size:13px;font-weight:550;box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 1px 3px color-mix(in srgb,var(--accent) 24%,transparent)}
 .db-ck .ic{width:19px;height:19px}
 .db-ck.on{background:var(--warn-soft);color:var(--warn);box-shadow:none}
@@ -1481,3 +1503,34 @@ svg.ic{transform-origin:50% 50%}
 .adv>summary::after{content:'';width:7px;height:7px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg);transition:transform .2s;margin-right:4px}
 .adv[open]>summary::after{transform:rotate(-135deg)}
 .adv-b{display:flex;flex-direction:column;gap:14px;padding:0 10px 12px}
+
+/* ---------- 精工微交互巧思 ---------- */
+/* 评分与错因按钮：内部印章微光涟漪 */
+.rate,.cz-c{position:relative;overflow:hidden}
+.rate>*,.cz-c>*{position:relative;z-index:1}
+.seal-fx{position:absolute;inset:0;margin:auto;width:48px;height:48px;border-radius:50%;background:currentColor;pointer-events:none;z-index:0}
+/* 主动回忆占位条：柔和纸面微光扫描，模拟待揭晓的记忆线索 */
+.recall .rc-bars i{background:linear-gradient(90deg,var(--fill) 0%,color-mix(in srgb,var(--ink) 9.5%,transparent) 50%,var(--fill) 100%);background-size:220% 100%;animation:rcsheen 2.6s ease-in-out infinite}
+.recall .rc-bars i:nth-child(2){animation-delay:.18s}
+.recall .rc-bars i:nth-child(3){animation-delay:.36s}
+.recall .rc-bars i:nth-child(4){animation-delay:.54s}
+.recall .rc-bars i:nth-child(5){animation-delay:.72s}
+.recall .rc-bars i:nth-child(6){animation-delay:.9s}
+@keyframes rcsheen{0%{background-position:130% 0}100%{background-position:-130% 0}}
+/* 知识地图：色块按序号依次柔和点亮 */
+#view.enter .km-t,.sub-anim .km-t{animation:kmin .38s var(--e-out) both;animation-delay:calc(min(var(--i,0),12) * 24ms)}
+@keyframes kmin{from{opacity:0;transform:scale(.94) translateY(4px)}}
+/* 桌面端器物悬浮质感：书封抬升、知识地图轻浮、AI 主按钮柔光 */
+.cover .art{transition:transform .34s var(--e-ios),opacity .26s}
+@media (hover:hover){
+  .tile:hover .cover:not(.new){transform:translateY(-3px);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.3),0 12px 26px color-mix(in srgb,var(--c) 26%,transparent),0 4px 10px rgba(23,22,20,.1)}
+  .tile:hover .cover:not(.new) .art{transform:translate(-2px,-2px) rotate(-6deg) scale(1.06);opacity:.96}
+  .tile:hover .cover.new{border-color:color-mix(in srgb,var(--accent) 45%,transparent);color:var(--accent)}
+  .km-t:hover{transform:translateY(-2px)}
+  .recall:hover{background:var(--fill)}
+  .tabbar .tab-ai:hover .aic{transform:translateY(-12px) scale(1.04);box-shadow:0 0 0 3px var(--bg),inset 0 1px 0 rgba(255,255,255,.26),0 10px 22px color-mix(in srgb,var(--accent) 40%,transparent)}
+}
+@media (hover:hover) and (min-width:900px){
+  .tabbar .tab-ai:hover .aic{transform:scale(1.06);box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 6px 16px color-mix(in srgb,var(--accent) 38%,transparent)}
+}
+
