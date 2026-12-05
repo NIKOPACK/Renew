@@ -26,12 +26,17 @@ function betaCF(a, b, x) {
   }
   return hh;
 }
-function betaCdf(x, a, b) {
+function betaCdf(x, a, b, lbeta = lnGamma(a + b) - lnGamma(a) - lnGamma(b)) {
   if (x <= 0) return 0; if (x >= 1) return 1;
-  const bt = Math.exp(lnGamma(a + b) - lnGamma(a) - lnGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  const bt = Math.exp(lbeta + a * Math.log(x) + b * Math.log(1 - x));
   return x < (a + 1) / (a + b + 2) ? bt * betaCF(a, b, x) / a : 1 - bt * betaCF(b, a, 1 - x) / b;
 }
-function betaQ(p, a, b) { let lo = 0, hi = 1; for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; betaCdf(m, a, b) < p ? lo = m : hi = m; } return (lo + hi) / 2; }
+function betaQ(p, a, b) {
+  const lb = lnGamma(a + b) - lnGamma(a) - lnGamma(b);
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 36; i++) { const m = (lo + hi) / 2; betaCdf(m, a, b, lb) < p ? lo = m : hi = m; }
+  return (lo + hi) / 2;
+}
 
 /* --- 证据汇总 --- */
 const kpsOf = it => (it?.kps || []).filter(id => ITEMS.get(id)?.t === 'kp');
@@ -81,8 +86,9 @@ function courseInsight(c) {
     for (const k of secKps(s)) if (evidence().kp.has(k.id)) kps.push({ it: k, ...kpMastery(k) });
   }
   const weakK = kps.filter(x => x.st === 'weak'), weakSecWithKp = new Set(weakK.map(x => x.it.sec));
-  const pr = x => { const v = pfaNext(c.id, x.it ? x.it.sec : x.sec.id); return v ?? x.p; }; // PFA 检验更准时按它排序
-  const weak = [...weakK, ...rows.filter(x => x.st === 'weak' && !weakSecWithKp.has(x.sec.id))].sort((a, b) => pr(a) - pr(b));
+  const weakList = [...weakK, ...rows.filter(x => x.st === 'weak' && !weakSecWithKp.has(x.sec.id))];
+  const scores = new Map(weakList.map(x => [x, pfaNext(c.id, x.it ? x.it.sec : x.sec.id) ?? x.p])); // PFA 检验更准时按它排序
+  const weak = weakList.sort((a, b) => scores.get(a) - scores.get(b));
   return { c, rows, kps, cnt, weak, causes: causeCounts(c.id), n: attAll().filter(r => r.c === c.id && r.ok !== undefined).reduce((s, r) => s + (r.k || 1), 0) };
 }
 /* 错因分布：每道题只取最近一次答错的错因（规则推荐的也算，但单独计数） */

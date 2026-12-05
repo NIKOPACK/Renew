@@ -4,11 +4,13 @@ const Nav = { stack: [], tab: 'today' };
 const TAB_META = { today: ['home', '今日'], library: ['book', '课程'], ai: ['spark', 'AI'], notebook: ['notebook', '笔记'], review: ['calendar', '记录'] };
 function renderTabbar() {
   $$('.tabbar button').forEach(b => {
+    const on = b.dataset.tab === Nav.tab;
+    if (b.firstElementChild && on === b.hasAttribute('aria-current')) return;
     const [i, l] = TAB_META[b.dataset.tab];
-    b.innerHTML = b.dataset.tab === 'ai' ? `<span class="aic">${ico(i, '', 'fill')}</span>` : `${ico(i, '', b.dataset.tab === Nav.tab ? 'fill' : '')}<span>${l}</span>`;
+    b.innerHTML = b.dataset.tab === 'ai' ? `<span class="aic">${ico(i, '', 'fill')}</span>` : `${ico(i, '', on ? 'fill' : '')}<span>${l}</span>`;
     b.dataset.tip = l;
     b.setAttribute('aria-label', l);
-    b.dataset.tab === Nav.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+    on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   });
 }
 function go(view, params = {}, opt = {}) {
@@ -39,6 +41,8 @@ function render(anim, restore) {
   const top = Nav.stack[Nav.stack.length - 1], v = $('#view'), had = !!document.activeElement && document.activeElement !== document.body;
   $$('body > [data-navfix]').forEach(e => e.remove()); // 上一次转场临时移出的悬浮栏，视图重绘后已过时
   Feed.obs?.disconnect();
+  Feed.vis?.disconnect();
+  Motion.io?.disconnect();
   if (typeof Speech !== 'undefined') Speech.stop();
   const prevImm = document.body.classList.contains('immersive'), newImm = top.view === 'session' || top.view === 'ai' || top.view === 'note'; // 写笔记时收起底部标签栏，换成笔记工具栏
   const fx = anim ? navType(Nav.fx, prevImm, newImm) : null; Nav.fx = null;
@@ -49,13 +53,14 @@ function render(anim, restore) {
   fn(top.params || {});
   renderTabbar(); updatePill();
   if (anim && had && !InputMode.mouse && (!document.activeElement || document.activeElement === document.body)) navFocus(v, restore ? top.fk : null);
-  if (anim) { v.classList.remove('enter', 'solo'); void v.offsetWidth; v.classList.add('enter'); if (!ghost && !['next', 'prev'].includes(fx)) v.classList.add('solo'); }
+  v.classList.toggle('enter', !!anim);
+  v.classList.toggle('solo', !!(anim && !ghost && !['next', 'prev'].includes(fx)));
   scrollTo(0, restore ? top.y || 0 : 0);
   if (anim) { navPlay(fx, ghost); Motion.count(v); }
 }
 /* 原地重绘（改设置、切换选项等）：保持当前滚动位置，不跳回顶部 */
 const refresh = () => { const top = Nav.stack[Nav.stack.length - 1]; if (top) top.y = scrollY; render(false, true); };
-/* 页面顶部不再有导航栏：左上角悬浮返回按钮，右上角悬浮操作按钮（参考 Claude App）；有标题时作为正文大标题 */
+/* 页面顶部不再有导航栏：左上角悬浮返回按钮，右上角悬浮操作按钮；有标题时作为正文大标题 */
 function appbar(title, right = '', back = '<button class="fbtn" data-back aria-label="返回">' + ico('back') + '</button>') {
   return `<div class="fbar"><div class="wrap">${back}<span class="grow"></span>${right ? `<div class="fpill">${right}</div>` : ''}</div></div><div class="fsp"></div>${title ? `<div class="wrap"><h1 class="ptitle">${esc(title)}</h1></div>` : ''}`;
 }

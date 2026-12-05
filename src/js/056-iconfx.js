@@ -40,7 +40,13 @@ const IconFx = (() => {
     eye: [[T('scaleY(1)'), T('scaleY(.1)'), T('scaleY(1)')], 300], eyeoff: [[T('scaleY(1)'), T('scaleY(.1)'), T('scaleY(1)')], 300],
     clock: [tilt(-18), 520], link: [tilt(-20), 440], clip: [tilt(-20), 440], lock: [nudge(3), 320],
     layers: [nudge(0, -3), 380], flag: [[T('none'), T('skewY(-8deg)'), T('skewY(5deg)'), T('none')], 520, { origin: '20% 50%' }],
-    alert: [[T('none'), T('rotate(-10deg)'), T('rotate(8deg)'), T('rotate(-4deg)'), T('none')], 420]
+    alert: [[T('none'), T('rotate(-10deg)'), T('rotate(8deg)'), T('rotate(-4deg)'), T('none')], 420],
+    brain: [[T('scale(1)'), T('scale(1.16) rotate(-4deg)'), T('scale(.96) rotate(3deg)'), T('scale(1)')], 520],
+    repeat: [[T('rotate(0)'), T('rotate(360deg)')], 580, { easing: Motion.E }],
+    aim: [[T('scale(1)'), T('scale(.82)'), T('scale(1.14)'), T('scale(1)')], 460, { easing: SPRING }],
+    insight: [[T('none'), T('translateY(-3px) scaleY(1.1)'), T('none')], 440, { origin: '50% 90%' }],
+    todo: [pop(1.18), 400], kbd: [nudge(0, 4), 340],
+    gauge: [tilt(18), 480], hourglass: [[T('rotate(0)'), T('rotate(180deg)')], 520, { easing: Motion.E }]
   };
   const busy = new WeakSet();
   // 启动早期设置还没载入，此时不做动效
@@ -53,7 +59,7 @@ const IconFx = (() => {
     const a = Motion.anim(svg, kf, { duration: d, easing: o.easing || 'cubic-bezier(.3,.7,.3,1)' }); if (!a) return;
     busy.add(svg); a.onfinish = a.oncancel = () => { busy.delete(svg); if (o.origin) svg.style.transformOrigin = ''; };
   }
-  const sameIcon = (a, b) => a.dataset.icon === b.dataset.icon && a.innerHTML === b.innerHTML;
+  const sameIcon = (a, b) => a.dataset.icon === b.dataset.icon && (a.dataset.iw != null && b.dataset.iw != null ? a.dataset.iw === b.dataset.iw : a.innerHTML === b.innerHTML);
   // 旧图标转出、新图标弹入（旧图标已离开文档，用一张定在原位的快照来做退场）
   function morph(oldSvg, svg) {
     if (!svg.isConnected || busy.has(svg) || !ok()) return;
@@ -75,10 +81,16 @@ const IconFx = (() => {
   if ('MutationObserver' in window) new MutationObserver(ms => {
     if (!ok()) return;
     for (const m of ms) {
-      const rem = [...m.removedNodes].filter(n => n.nodeType === 1), add = [...m.addedNodes].filter(n => n.nodeType === 1);
+      const rn = m.removedNodes, an = m.addedNodes;
+      if (!rn.length || !an.length || rn.length > 6 || an.length > 8) continue;
+      const t = /** @type {Element} */ (m.target);
+      if (t.nodeType !== 1 || t.id === 'view' || t.classList?.contains('navghost')) continue;
+      const isBtn = t.matches('button,.ibtn,.fbtn,.round,.cb,.send,.play,.bm');
+      if (!isBtn && (rn.length > 4 || an.length > 4)) continue;
+      const rem = [...rn].filter(n => n.nodeType === 1), add = [...an].filter(n => n.nodeType === 1);
       if (!rem.length || !add.length || rem.length > 4) continue;
       // 1) 按钮内部重写：目标本身是按钮
-      if (m.target.nodeType === 1 && m.target.matches('button,.ibtn,.fbtn,.round,.cb,.send,.play,.bm')) {
+      if (isBtn) {
         const o = rem.find(n => n.matches('svg.ic[data-icon]')), n = add.find(n => n.matches('svg.ic[data-icon]'));
         if (o && n && !sameIcon(o, n)) morph(o, n);
         continue;
@@ -102,13 +114,21 @@ const IconFx = (() => {
     if (!ok()) return;
     const b = e.target.closest?.('button,[role="button"]'); if (!b || b.closest('.tabbar') || b.disabled) return;
     const svg = firstIcon(b); if (!svg) return;
-    const k = key(b), snap = svg.cloneNode(true);
-    const check = () => {
-      if (svg.isConnected) return true;
-      const nb = find(k), ns = firstIcon(nb); if (ns && !busy.has(ns) && !sameIcon(snap, ns)) morph(snap, ns);
-      return false;
-    };
-    if (check()) { play(svg); setTimeout(check, 260); }
+    const k = key(b);
+    if (!svg.isConnected) {
+      if (!k) return;
+      const nb = find(k), ns = firstIcon(nb);
+      if (ns && !busy.has(ns) && !sameIcon(svg, ns)) morph(svg, ns);
+      return;
+    }
+    play(svg);
+    if (!k) return;
+    const snap = svg.cloneNode(true);
+    setTimeout(() => {
+      if (svg.isConnected) return;
+      const nb = find(k), ns = firstIcon(nb);
+      if (ns && !busy.has(ns) && !sameIcon(snap, ns)) morph(snap, ns);
+    }, 260);
   });
   return { play, morph };
 })();

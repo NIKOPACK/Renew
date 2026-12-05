@@ -59,12 +59,12 @@ function dayBandHTML() {
 /* 打卡不用手点：今天的任务做完，或已学满 20 张，就自动打卡（忘了点会断掉连续天数，挫败感很强） */
 const CHECKIN_N = 20;
 function checkInReady() { const M = todayModel(); return !S().checkins[dayKey()] && M.doneN > 0 && (M.finished || M.doneN >= CHECKIN_N); }
-function autoCheckIn() { if (!checkInReady()) return false; checkIn(); return true; }
-/* 每评完一张（不论在首页、复习还是小节里学）：够了就自动打卡；首页今天的最后一个内容评完：撒花 */
-function dailyRated() {
-  const auto = autoCheckIn(); if (Feed.params !== Daily.pr) return; updateDayband();
+function autoCheckIn(g) { if (!checkInReady()) return false; checkIn(g); return true; }
+/* 每评完一张（不论在首页、复习还是小节里学）：够了就自动打卡；首页今天的最后一个内容评完：撒花（答错题时不撒花，免得情绪违和） */
+function dailyRated(g) {
+  const auto = autoCheckIn(g); if (Feed.params !== Daily.pr) return; updateDayband();
   const left = Feed.queue.filter(it => !Feed.results.has(it.id)).length;
-  if (!left && !Daily.party) { Daily.party = 1; if (!auto) setTimeout(() => Motion.confetti(), 300); } // 刚自动打卡时已撒过花
+  if (!left && !Daily.party && g !== 1) { Daily.party = 1; if (!auto) setTimeout(() => Motion.confetti(), 300); } // 刚自动打卡时已撒过花
 }
 function updateDayband() {
   const b = $('#view .dayband'); if (!b || Nav.stack[Nav.stack.length - 1]?.view !== 'today') return;
@@ -72,14 +72,17 @@ function updateDayband() {
   b.outerHTML = dayBandHTML();
   const nb = $('#view .dayband'); bindDayband($('#view'));
   const bar = $('.db-bar i', nb);
-  if (bar && prevW !== bar.style.width) Motion.anim(bar, [{ width: prevW }, { width: bar.style.width }], { duration: 480, easing: Motion.OUT });
-  $$('.db-k b', nb).forEach((el, i) => { if (prevT[i] != null && prevT[i] !== el.textContent) Motion.pop(el, 1.18); });
-  if (!hadCk && $('.db-ck', nb)) Motion.pop($('.db-ck', nb), 1.06);
+  if (bar && prevW !== bar.style.width) {
+    Motion.anim(bar, [{ width: prevW }, { width: bar.style.width }], { duration: 480, easing: Motion.OUT });
+    if (Motion.ok() && parseFloat(bar.style.width) > parseFloat(prevW)) { bar.classList.add('sheen'); setTimeout(() => bar.classList.remove('sheen'), 760); }
+  }
+  $$('.db-k b', nb).forEach((el, i) => { if (prevT[i] != null && prevT[i] !== el.textContent) Motion.tick(el); });
+  if (!hadCk && $('.db-ck', nb)) { Motion.pop($('.db-ck', nb), 1.08); IconFx.play($('.db-k.fire .ic', nb)); }
 }
 function bindDayband(v) {
   $('#db-open', v).onclick = todaySheet;
 }
-function checkIn() { S().checkins[dayKey()] = 1; logEvent('打卡'); saveState(); toast(`今天的目标完成了，已自动打卡 · 连续 ${streak()} 天`); updateDayband(); Motion.confetti(); }
+function checkIn(g) { S().checkins[dayKey()] = 1; logEvent('打卡'); saveState(); toast(`今天的目标完成了，已自动打卡 · 连续 ${streak()} 天`); updateDayband(); if (g !== 1) Motion.confetti(); }
 
 /* ---- 复习页：先看今天要复习什么，再选全部、某门课或某一章 ----
    全部复习受每日上限约束；按课程、按章复习不受上限（主动选的就让学完）。错题本、收藏也在这里，它们同样是复习。

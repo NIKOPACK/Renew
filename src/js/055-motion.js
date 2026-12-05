@@ -8,12 +8,29 @@ const Motion = {
   anim(el, kf, o = {}) { if (!el || !this.ok() || !el.animate) return null; try { return el.animate(kf, { duration: 300, easing: this.E, ...o }); } catch { return null; } },
   haptic(k) { if (P().haptic === false) return; try { Platform.haptic(k); } catch {} },
   pop(el, s = 1.06) { return this.anim(el, [{ transform: 'scale(1)' }, { transform: `scale(${s})` }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' }); },
+  /* 数字翻牌微滚：数量变化时像翻牌表一样自下而上落位 */
+  tick(el, dir = 1) { return this.anim(el, [{ opacity: .25, transform: `translateY(${dir * 7}px) scale(.94)` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: this.SPRING }); },
+  /* 记忆显影：从柔和失焦到清晰定格（主动回忆展开、填空揭晓） */
+  clarify(els, o = {}) { [...els].filter(Boolean).forEach((el, i) => this.anim(el, [{ opacity: 0, filter: 'blur(4px)', transform: `translateY(${o.y ?? 6}px)` }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: o.d ?? 380, delay: (o.delay ?? 0) + i * (o.step ?? 40), easing: this.OUT, fill: 'backwards' })); },
+  /* 印章微光：在按钮内部泛开一圈语义色柔和光晕（容器需 overflow:hidden） */
+  seal(el) {
+    if (!el || !this.ok() || !el.animate) return;
+    const r = document.createElement('i'); r.className = 'seal-fx'; r.setAttribute('aria-hidden', 'true'); el.append(r);
+    const a = this.anim(r, [{ transform: 'scale(.25)', opacity: .45 }, { transform: 'scale(1.65)', opacity: 0 }], { duration: 520, easing: this.OUT, fill: 'forwards' });
+    if (a) a.onfinish = a.oncancel = () => r.remove(); else r.remove();
+  },
   shake(el) { return this.anim(el, [0, -8, 7, -5, 4, -2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 420, easing: 'ease-out' }); },
   rise(els, o = {}) { [...els].filter(Boolean).forEach((el, i) => this.anim(el, [{ opacity: 0, transform: `translateY(${o.y ?? 10}px)` }, { opacity: 1, transform: 'none' }], { duration: o.d ?? 420, delay: (o.delay ?? 0) + i * (o.step ?? 45), easing: this.OUT, fill: 'backwards' })); },
   swap(els, dir = 1) { const list = els && typeof els[Symbol.iterator] === 'function' ? [...els] : [els]; list.filter(Boolean).forEach(el => this.anim(el, [{ opacity: 0, transform: `translateX(${dir * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: 240, easing: this.OUT })); },
   /* 展开 / 收起 高度动画 */
   expand(el, d = 340) { if (!el || !this.ok()) return; const h = el.offsetHeight, ov = el.style.overflow; el.style.overflow = 'hidden'; const a = this.anim(el, [{ height: '0px', opacity: 0 }, { height: h + 'px', opacity: 1 }], { duration: d }); if (a) a.onfinish = a.oncancel = () => el.style.overflow = ov; else el.style.overflow = ov; },
-  collapse(el, done, d = 260) { if (!el || !this.ok()) return done(); el.style.overflow = 'hidden'; const a = this.anim(el, [{ height: el.offsetHeight + 'px', opacity: 1 }, { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px' }], { duration: d }); if (a) a.onfinish = done; else done(); },
+  collapse(el, done, d = 260) {
+    if (!el || !this.ok()) return done();
+    const h = el.offsetHeight; el.style.overflow = 'hidden';
+    let ran = false; const fin = () => { if (!ran) { ran = true; done(); } };
+    const a = this.anim(el, [{ height: h + 'px', opacity: 1 }, { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px' }], { duration: d });
+    if (a) a.onfinish = a.oncancel = fin; else fin();
+  },
   /* 数字递增 */
   count(root) {
     if (!this.ok()) return;
@@ -69,9 +86,13 @@ function navPlay(type, g) {
     return;
   }
   if (!g) return;
-  // 首屏里的卡片直接显示，跟着页面一起进场；否则页面滑进来时是空的，等转场结束才一张张浮现
-  $$('.rv:not(.in)', v).forEach(e => { if (e.getBoundingClientRect().top < innerHeight) { Motion.io?.unobserve(e); e.style.transition = 'none'; e.classList.add('in'); requestAnimationFrame(() => e.style.transition = ''); } });
+  // 先集中读取布局信息，再集中写入样式与 DOM，避免读写交替引起反复重排
+  const rv = $$('.rv:not(.in)', v).filter(e => e.getBoundingClientRect().top < innerHeight);
   const fixed = [...v.children].filter(e => getComputedStyle(e).position === 'fixed');
+  if (rv.length) {
+    rv.forEach(e => { Motion.io?.unobserve(e); e.style.transition = 'none'; e.classList.add('in'); });
+    requestAnimationFrame(() => rv.forEach(e => { e.style.transition = ''; }));
+  }
   fixed.forEach(e => { e.dataset.navfix = 1; document.body.append(e); });
   const dx = Motion.dragX; Motion.dragX = 0;
   const fromX = dx ? `translateX(${dx}px)` : 'translateX(0)';
@@ -164,16 +185,17 @@ function sheetDrag(api) {
   sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
 }
 
-/* ---- 分段控件：选中块滑动 ---- */
+/* ---- 分段控件与会话步骤胶囊：选中块平滑滑动 ---- */
 document.addEventListener('click', e => {
-  const b = e.target.closest('.seg button'); if (!b || !Motion.ok() || (e.isTrusted && Date.now() - Motion.segDragAt < 400)) return;
-  const seg = b.parentElement, btns = [...seg.querySelectorAll(':scope > button')], from = btns.findIndex(x => x.getAttribute('aria-pressed') === 'true');
+  const b = e.target.closest('.seg button, .ssteps button'); if (!b || !Motion.ok() || (e.isTrusted && Date.now() - Motion.segDragAt < 400)) return;
+  const seg = b.parentElement, cls = seg.classList.contains('ssteps') ? '.ssteps' : '.seg', btns = [...seg.querySelectorAll(':scope > button')], from = btns.findIndex(x => x.getAttribute('aria-pressed') === 'true');
   if (from < 0 || btns[from] === b) return;
   const r0 = seg.getBoundingClientRect(), fr = Motion.segFrom || btns[from].getBoundingClientRect(), n = btns.length; Motion.segFrom = null;
   requestAnimationFrame(() => {
-    const s2 = seg.isConnected ? seg : $$('.seg').find(x => { const r = x.getBoundingClientRect(); return x.children.length === n && Math.abs(r.left - r0.left) < 2 && Math.abs(r.width - r0.width) < 2; });
+    const s2 = seg.isConnected ? seg : $$(cls).find(x => { const r = x.getBoundingClientRect(); return x.querySelectorAll(':scope > button').length === n && Math.abs(r.left - r0.left) < 4 && Math.abs(r.width - r0.width) < 4; });
     if (!s2) return; const nb = [...s2.querySelectorAll(':scope > button')].find(x => x.getAttribute('aria-pressed') === 'true'); if (!nb) return;
     const sr = s2.getBoundingClientRect(), nr = nb.getBoundingClientRect(); if (Math.abs(nr.left - (fr.left - r0.left + sr.left)) < 1) return;
+    $$(':scope > .segthumb', s2).forEach(x => x.remove());
     const th = document.createElement('i'); th.className = 'segthumb';
     th.style.cssText = `left:${nr.left - sr.left}px;top:${nr.top - sr.top}px;width:${nr.width}px;height:${nr.height}px`;
     s2.append(th); nb.classList.add('sliding');

@@ -86,9 +86,22 @@ function refreshModels(force) {
   fit.pfa = {}; for (const c of shownCourses()) { const p = fitPfa(c.id); if (p.n) fit.pfa[c.id] = p; }
   fit.at = now; fit.n = n; saveState(); return fit;
 }
-/* PFA 启用时：预测这一节下一题答对的概率（用于给薄弱点排序） */
+/* PFA 启用时：预测这一节下一题答对的概率（用于给薄弱点排序）；按课程和作答版本缓存计数，避免反复全表扫描 */
+let _pfaCache = { ver: -1, byCourse: new Map() };
 function pfaNext(cid, sid) {
   const m = plan().fit?.pfa?.[cid]; if (!m?.ok || !m.b) return null;
-  let s = 0, f = 0; for (const r of attAll()) if (r.first && r.ok !== undefined && !r.self && r.c === cid && (r.id ? ITEMS.get(r.id)?.sec : r.s) === sid) r.ok ? s += r.k || 1 : f += r.k || 1;
+  if (_pfaCache.ver !== Att.ver) _pfaCache = { ver: Att.ver, byCourse: new Map() };
+  let bySec = _pfaCache.byCourse.get(cid);
+  if (!bySec) {
+    bySec = new Map();
+    for (const r of attAll()) {
+      if (!r.first || r.ok === undefined || r.self || r.c !== cid) continue;
+      const k = r.id ? ITEMS.get(r.id)?.sec : r.s; if (!k) continue;
+      let o = bySec.get(k); if (!o) { o = [0, 0]; bySec.set(k, o); }
+      o[r.ok ? 0 : 1] += r.k || 1;
+    }
+    _pfaCache.byCourse.set(cid, bySec);
+  }
+  const [s, f] = bySec.get(sid) || [0, 0];
   return sigm((m.b[sid] || 0) + m.g * Math.log1p(s) + m.rho * Math.log1p(f));
 }

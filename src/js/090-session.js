@@ -29,7 +29,7 @@ function viewSession(pr) {
   $('[data-close-s]', v).onclick = back;
   $('[data-typo]', v).onclick = typoSheet;
   $('[data-speak]', v)?.addEventListener('click', () => Speech?.toggleSession?.());
-  if (same && pr.step !== 'summary') for (const p of Feed.posts.values()) { const el = h(`<article class="post" data-pk="${p.pk}"></article>`); el.innerHTML = postHTML(p); $('#feed', v).append(el); }
+  if (same && pr.step !== 'summary') for (const p of Feed.posts.values()) { const el = h(`<article class="post" data-pk="${p.pk}"${p.g != null ? ` data-rg="${p.g}"` : ''}></article>`); el.innerHTML = postHTML(p); $('#feed', v).append(el); }
   $$('[data-step]', v).forEach(b => b.onclick = () => { if (b.dataset.step === pr.step) return; const np = { ...pr, step: b.dataset.step }; delete np.only; Nav.fx = stepDir(pr.step, np.step); Nav.stack[Nav.stack.length - 1].params = np; render(true); });
   const feed = $('#feed');
   if (pr.step === 'summary') { feed.append(summaryCard(pr)); return; }
@@ -68,24 +68,27 @@ function watchPost(el) {
   Feed.vis.observe(el);
 }
 /* 重绘卡片前焦点在卡片里（键盘或读屏在用）：放回新卡片里对应的按钮，没有了就放在卡片上，不被甩回页首 */
-const focusSel = a => { const d = a?.dataset; return d?.act ? `[data-act="${CSS.escape(d.act)}"]` + ['i', 'k', 'g', 'v'].filter(x => d[x] != null).map(x => `[data-${x}="${CSS.escape(d[x])}"]`).join('') : ''; };
+const focusSel = a => { const d = a?.dataset; return d?.act ? `[data-act="${CSS.escape(d.act)}"]` + ['i', 'k', 'g', 'v', 'c'].filter(x => d[x] != null).map(x => `[data-${x}="${CSS.escape(d[x])}"]`).join('') : ''; };
 const rerender = (p, fx, arg) => {
   const el = $(`[data-pk="${p.pk}"]`); if (!el) return;
+  const hadFoot = !!$('.pf .rates', el);
   const a = document.activeElement, sel = a !== el && el.contains(a) ? focusSel(a) : null;
+  if (p.g != null) el.dataset.rg = String(p.g); else delete el.dataset.rg;
   el.innerHTML = postHTML(p);
   if (sel != null) { const b = sel ? $(sel, el) : null; if (b && !b.disabled) b.focus({ preventScroll: true }); else { el.tabIndex = -1; el.focus({ preventScroll: true }); } }
-  if (fx) postFx(el, p, fx, arg);
+  if (fx) postFx(el, p, fx, arg, hadFoot);
 };
-function postFx(el, p, fx, arg) {
+function postFx(el, p, fx, arg, hadFoot) {
   if (fx === 'ans') {
     const ok = p.auto; Motion.haptic(ok ? 'ok' : 'bad');
     if (ok) Motion.pop($('.opt.ok', el) || $('.verdict', el), 1.035); else { Motion.shake($('.opt.no', el)); Motion.pop($('.opt.ok', el), 1.025); }
+    Motion.seal($('.rate.on', el));
     Motion.rise([$('.verdict', el), ...$$('.panel', el), $('.pf', el)], { delay: 120, step: 70 });
-  } else if (fx === 'rate') { Motion.haptic(); Motion.pop($('.rate.on', el), 1.07); Motion.rise([$('.rated', el)], { y: -4, d: 300 }); }
-  else if (fx === 'reveal') Motion.rise([$('.keypts', el), $('.drow', el), ...$$('.panel', el), ...$$('.cz.on .cza', el), $('.pf', el)], { step: 60 });
-  else if (fx === 'cause') { Motion.pop($('.cz-c.on', el), 1.08); Motion.rise([$('.cz-why', el)], { y: 4, d: 240 }); }
+  } else if (fx === 'rate') { Motion.haptic(); Motion.pop($('.rate.on', el), 1.07); Motion.seal($('.rate.on', el)); Motion.rise([$('.rated', el)], { y: -4, d: 300 }); }
+  else if (fx === 'reveal') { const kps = $$('.keypts > ul > li, .keypts > ol > li, .keypts > p', el); Motion.clarify(kps.length ? kps : [$('.keypts', el)], { step: 45 }); Motion.rise([$('.drow', el), ...$$('.panel', el), ...$$('.cz.on .cza', el), $('.pf', el)], { delay: 60, step: 60 }); }
+  else if (fx === 'cause') { Motion.pop($('.cz-c.on', el), 1.08); Motion.seal($('.cz-c.on', el)); Motion.rise([$('.cz-why', el)], { y: 4, d: 240 }); }
   else if (fx === 'step') { const ss = $$('.steps2 .s', el); Motion.rise([ss[ss.length - 1], $('.concl', el), $('.pf', el)], { step: 60 }); }
-  else if (fx === 'cz') Motion.anim($(`.cz[data-i="${arg}"] .cza`, el), [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 380, easing: Motion.SPRING });
+  else if (fx === 'cz') { Motion.anim($(`.cz[data-i="${arg}"] .cza`, el), [{ opacity: 0, filter: 'blur(3px)', transform: 'translateY(3px) scale(.94)' }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: 340, easing: Motion.SPRING }); if (!hadFoot && $('.pf .rates', el)) Motion.rise([$('.pf', el)], { delay: 100 }); }
   else if (fx === 'pick') Motion.pop($(`.opt[data-i="${arg}"] .k`, el), 1.25);
   else if (fx === 'open') { const pan = $(`[data-k="${arg}"]`, el)?.closest('.panel'); if (pan) { Motion.expand($('.pb', pan)); Motion.anim($('.chev', pan), [{ transform: 'rotate(90deg)' }, { transform: 'rotate(-90deg)' }], { duration: 320 }); } }
 }
@@ -120,7 +123,7 @@ function rate(p, g, manual) {
     p.requeued = true; rq[it.id] = (rq[it.id] || 0) + 1; Feed.queue.splice(Math.min(Feed.queue.length, Feed.rendered + 3), 0, it);
     if (Feed.rendered < Feed.queue.length) { dropEnd($('#feed') || document); if (Feed.queue.length - Feed.rendered <= 1) moreFeed(); }
   }
-  saveSrs(it.course); saveState(); rerender(p, p.auto != null && first ? 'ans' : 'rate'); updateSessionBar(); if (first) dailyRated();
+  saveSrs(it.course); saveState(); rerender(p, p.auto != null && first ? 'ans' : 'rate'); updateSessionBar(); if (first) dailyRated(g);
   if (manual && P().autoNext !== false && !(g === 1 && isQ(it))) advance(p); // 题目没记住：先停在本卡标错因
 }
 function onFeedClick(e) {

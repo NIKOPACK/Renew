@@ -1,5 +1,6 @@
 /* ============ 启动 ============ */
 async function boot() {
+  const contentP = fetchBuiltinContent(); contentP.catch(() => {}); // 与存储初始化并行预取课程数据
   await Platform.init();
   const aiP = AI.init(), fP = Files.ready = Files.init();
   await Store.init();
@@ -14,7 +15,7 @@ async function boot() {
   }
   Store.docs['app/prefs'] = { ...DEFAULT_PREFS, ...(isPlainObj(Store.docs['app/prefs']) ? Store.docs['app/prefs'] : {}) };
   applyPrefs();
-  try { await loadContent(); }
+  try { await loadContent(contentP); }
   catch (e) { $('#view').innerHTML = `<div class="loading">课程数据加载失败（${esc(e.message || e)}），请检查网络后刷新。</div>`; return; }
   for (const c of COURSES.values()) coursePlan(c.id);
   loadMats();

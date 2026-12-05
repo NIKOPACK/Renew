@@ -69,10 +69,11 @@ function mapTab(c, cur, fix, all) {
 /* 知识地图：按章分组，每节一个色块。颜色表示掌握状态（另有 ✓ / ! 图标），数据不足为斜线纹理，未学为空框；右上角是问过 AI 的次数 */
 function knowledgeMap(c, cur) {
   const byId = new Map(cur.rows.map(x => [x.sec.id, x])), ak = askStats(c.id).sec;
+  let ki = 0;
   return `<div class="card kmap">${c.chapters.map(ch => `<div class="km-ch"><div class="km-h"><b>${esc(chapShort(ch))}</b><span>${esc(ch.title.replace(/^第\s*\d+\s*章\s*/, ''))}</span></div><div class="km-g">${ch.sections.map(s => {
     const x = byId.get(s.id), st = S().sec[s.id] === 'skip' ? 'skip' : x ? x.st : 'new', a = ak.get(s.id), no = (s.title.match(/^\s*(\d+(?:\.\d+)*)/) || [])[1] || '', name = s.title.replace(/^\s*\d+(?:\.\d+)*\s*/, '');
     const lab = { new: '未学', skip: '暂不学' }[st] || M_LABEL[st];
-    return `<button class="km-t km-${st}" data-km="${s.id}" aria-label="${esc(s.title)}：${lab}${x && x.st !== 'none' ? '，掌握度约 ' + Math.round(x.p * 100) + '%' : ''}${a ? '，提问 ' + a.n + ' 次' : ''}">${a ? `<span class="km-a">${ico('chat')}${a.n}</span>` : ''}<b>${st === 'good' ? ico('check', 'km-i') : st === 'weak' ? ico('alert', 'km-i') : ''}${esc(no)}</b><span>${esc(name || s.title)}</span></button>`;
+    return `<button class="km-t km-${st}" data-km="${s.id}" style="--i:${ki++}" aria-label="${esc(s.title)}：${lab}${x && x.st !== 'none' ? '，掌握度约 ' + Math.round(x.p * 100) + '%' : ''}${a ? '，提问 ' + a.n + ' 次' : ''}">${a ? `<span class="km-a">${ico('chat')}${a.n}</span>` : ''}<b>${st === 'good' ? ico('check', 'km-i') : st === 'weak' ? ico('alert', 'km-i') : ''}${esc(no)}</b><span>${esc(name || s.title)}</span></button>`;
   }).join('')}</div></div>`).join('')}<div class="km-leg">${['good', 'mid', 'weak', 'none'].filter(k => cur.cnt[k]).map(k => `<span><i class="km-sw km-${k}"></i>${M_LABEL[k]} <b class="num">${cur.cnt[k]}</b></span>`).join('')}<span><i class="km-sw km-new"></i>未学</span>${ak.size ? `<span>${ico('chat')}有提问</span>` : ''}</div></div>`;
 }
 /* 点地图上的一节：掌握度、记忆、提问，以及可以直接做的事 */

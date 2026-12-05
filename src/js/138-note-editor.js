@@ -71,7 +71,13 @@ function nbHTML(b, i, B, { ph = '', edit = false } = {}) {
 }
 /* 键盘弹出时，工具栏贴在键盘上方 */
 if (window.visualViewport) {
-  const kb = () => { const k = Math.max(0, Math.round(innerHeight - visualViewport.height - visualViewport.offsetTop)), r = document.documentElement.style; r.setProperty('--kb', k + 'px'); r.setProperty('--nokb', k > 40 ? '0' : '1'); };
+  let lastKb = -1;
+  const kb = () => {
+    const k = Math.max(0, Math.round(innerHeight - visualViewport.height - visualViewport.offsetTop));
+    if (k === lastKb) return;
+    lastKb = k;
+    const r = document.documentElement.style; r.setProperty('--kb', k + 'px'); r.setProperty('--nokb', k > 40 ? '0' : '1');
+  };
   visualViewport.addEventListener('resize', kb); visualViewport.addEventListener('scroll', kb);
 }
 
@@ -99,8 +105,8 @@ function viewNote({ id }) {
   const box = $('#ne-body', v), ti = $('#ne-title', v), bar = $('.nbar', v);
   let cur = null; // 正在编辑的块
   const nodes = () => [...box.children], ix = el => nodes().indexOf(el);
-  const save = () => { clearTimeout(noteSaveTimer); Notes.save(n); const sv = $('#ne-saved'); if (sv) sv.textContent = fmtWhen(n.updated); };
-  const later = () => { clearTimeout(noteSaveTimer); noteSaveTimer = setTimeout(save, 600); };
+  const save = () => { clearTimeout(noteSaveTimer); Notes.save(n); const sv = $('#ne-saved'); if (sv) { sv.classList.remove('saving'); sv.textContent = '已保存 · ' + fmtWhen(n.updated); } };
+  const later = () => { const sv = $('#ne-saved'); if (sv && !sv.classList.contains('saving')) { sv.classList.add('saving'); sv.textContent = '保存中…'; } clearTimeout(noteSaveTimer); noteSaveTimer = setTimeout(save, 600); };
   const sync = () => { n.body = nbSer(B); later(); };
   const fit = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
   const disp = i => { const el = h(nbHTML(B[i], i, B, { ph: B.length === 1 ? NB_EMPTY : '' })); if (B[i].t === 'img') hydrateImgs(el, n); return el; };
@@ -141,7 +147,7 @@ function viewNote({ id }) {
     ta.addEventListener('input', e => {
       const i = ix(el), b = B[i]; if (i < 0) return;
       if (b.t !== 'raw' && ta.value.includes('\n')) return splitLines(el, ta.value, ta.selectionStart);
-      if (!e.isComposing && b.t === 'p') { const m = ta.value.match(NB_SHORT); if (m) { const p = Math.max(0, ta.selectionStart - m[0].length); Object.assign(b, nbShort(m)); ta.value = ta.value.slice(m[0].length); ta.setSelectionRange(p, p); restyle(el, b); } }
+      if (!e.isComposing && b.t === 'p') { const m = ta.value.match(NB_SHORT); if (m) { const p = Math.max(0, ta.selectionStart - m[0].length); Object.assign(b, nbShort(m)); ta.value = ta.value.slice(m[0].length); ta.setSelectionRange(p, p); restyle(el, b); Motion.anim(el, [{ transform: 'translateX(-5px)', opacity: .78 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: Motion.OUT }); } }
       b.s = ta.value; fit(ta); sync();
     });
     ta.addEventListener('keydown', e => {
@@ -168,7 +174,12 @@ function viewNote({ id }) {
     if (!node || !cbox.contains(node)) return 'end';
     const rg = document.createRange(); rg.setStart(cbox, 0); rg.setEnd(node, off); return rg.toString().length;
   };
-  const toggleTodo = el => { const b = B[ix(el)]; b.on = !b.on; el.classList.toggle('on', b.on); $('[data-x]', el)?.setAttribute('aria-checked', b.on); sync(); Motion.haptic('ok'); };
+  const toggleTodo = el => {
+    const b = B[ix(el)]; b.on = !b.on; el.classList.toggle('on', b.on);
+    const ck = $('[data-x]', el); ck?.setAttribute('aria-checked', b.on);
+    if (b.on && ck && Motion.ok()) { Motion.anim(ck, [{ transform: 'scale(.76)' }, { transform: 'scale(1.22)' }, { transform: 'scale(1)' }], { duration: 360, easing: Motion.SPRING }); ck.classList.remove('tdpop'); void ck.offsetWidth; ck.classList.add('tdpop'); IconFx.play($('.ic', ck)); }
+    sync(); Motion.haptic('ok');
+  };
   box.addEventListener('pointerdown', e => { if (e.target.closest('[data-x]')) e.preventDefault(); }); // 勾选待办不打断正在输入的块
   box.addEventListener('click', e => {
     const el = e.target.closest('.nbk'); if (!el) return;

@@ -29,13 +29,19 @@ function viewNotes({ course, sec, tab }) {
 const Reading = {
   get: cid => S().reading?.[cid] || null,
   scrollTo(id, smooth) { const el = $('#a-' + CSS.escape(id)); if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - 76, behavior: smooth ? 'smooth' : 'auto' }); },
-  timer: 0,
+  timer: 0, raf: 0,
+  schedule() {
+    if (this.raf || Nav.stack[Nav.stack.length - 1]?.view !== 'notes') return;
+    this.raf = requestAnimationFrame(() => { this.raf = 0; this.track(); });
+  },
   track() {
     const top = Nav.stack[Nav.stack.length - 1]; if (top?.view !== 'notes') return;
-    const h = document.documentElement.scrollHeight - innerHeight, bar = $('#nt-bar');
+    const h = document.documentElement.scrollHeight - innerHeight, y = ($('.fbar')?.offsetHeight || 50) + 24;
+    let cur = null;
+    for (const a of document.querySelectorAll('#view article[data-it]')) { if (a.getBoundingClientRect().bottom > y) { cur = a; break; } }
+    const bar = $('#nt-bar');
     if (bar) bar.style.width = (h > 0 ? Math.min(100, scrollY / h * 100) : 100) + '%';
-    const arts = $$('#view article[data-it]'), y = ($('.fbar')?.offsetHeight || 50) + 24;
-    const cur = arts.find(a => a.getBoundingClientRect().bottom > y); if (!cur) return;
+    if (!cur) return;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       const it = ITEMS.get(cur.dataset.it); if (!it || Nav.stack[Nav.stack.length - 1]?.view !== 'notes') return;
@@ -43,7 +49,7 @@ const Reading = {
     }, 800);
   }
 };
-addEventListener('scroll', () => Reading.track(), { passive: true });
+addEventListener('scroll', () => Reading.schedule(), { passive: true });
 document.addEventListener('click', e => { const b = e.target.closest('#view [data-bm]'), top = Nav.stack[Nav.stack.length - 1]; if (b && top?.view === 'notes') toggleBookmark(COURSES.get(top.params.course), b.dataset.bm); });
 /* 讲义里的星标就是收藏（原来的「书签」与收藏是同一件事，已合并）：收藏的卡片也会出现在复习页的「收藏」里 */
 const courseStars = c => courseSecs(c).flatMap(s => secItems(s)).filter(it => S().stars[it.id]); // 按讲义顺序

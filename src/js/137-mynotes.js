@@ -1,6 +1,6 @@
 /* ============ 我的笔记：自己写的感悟与总结（AI 帮写、润色、扩写、提炼要点；插入本机图片）；编辑页见 138-note-editor.js ============ */
 /* 每篇笔记一个文档 note/<id>：{ id, course, sec, title, body(Markdown), imgs: { key: 文件引用 }, created, updated }
-   正文里用单独一行 ![说明](img:key) 引用配图；图片文件存在本机文件区（claude.ai 中存云端文件区）。 */
+   正文里用单独一行 ![说明](img:key) 引用配图；图片文件存在本机文件区。 */
 const Notes = {
   /** @type {() => Note[]} */
   all: () => Store.keys('note/').map(k => Store.get(k)).filter(n => n && n.id),
@@ -155,7 +155,7 @@ ${noteCtx(n)}`;
     } }] });
 }
 
-/* ============ 「笔记」标签页：所有课程的笔记、书签、收藏 ============ */
+/* ============ 「笔记」标签页：所有课程的笔记 ============ */
 let nbCourse = '';
 function reflectToday() {
   const sid = Object.keys(S().hist?.[dayKey()] || {}).find(id => SECS.has(id)), c = sid ? SECS.get(sid).course : activeCourses()[0]?.id || shownCourses()[0]?.id;

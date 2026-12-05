@@ -1,4 +1,4 @@
-/* ============ AI 对话界面（v7：全屏，参考 ChatGPT / Claude App） ============ */
+/* ============ AI 对话界面（v7：全屏） ============ */
 function msgHTML(m, i, last) {
   if (m.role === 'user') return userBubble({ content: m.text, att: m.att }) + askChip(m, i);
   const tools = (m.parts || []).filter(p => p.type === 'tool'), perms = (m.parts || []).filter(p => p.type === 'perm'), running = tools.find(p => p.st === 'run');
@@ -50,6 +50,7 @@ function viewAI() {
   $('#ch-ctx').onclick = scopeSheet;
   $$('[data-sg]', v).forEach(b => b.onclick = () => { const q = SUGGEST[+b.dataset.sg][1]; if (b.dataset.sg === '0') cmp.set('我在书上已经学到了'); else aiSend(q); });
   $('#ch-down').onclick = () => scrollTo({ top: document.documentElement.scrollHeight, behavior: Motion.scroll() });
+  lastKbOff = -1;
   drawMsgs(true); sync(); kbFix();
   v._sync = sync;
 }
@@ -68,29 +69,50 @@ function scopeSheet() {
 }
 /* 只更新范围按钮上的文字，不重画页面（以免清掉输入框里没发出的内容） */
 function setCtx(ids) { lsSet('chatctx', ids); const c = Chat.get(); if (c) { c.ctx = ids; Chat.save(); } const sp = $('#ch-ctx span'); if (sp) sp.textContent = ctxLabel(ids); }
+function bindMsgActions(root, c) {
+  $$('[data-allow]', root).forEach(b => b.onclick = () => Chat.resolvers.get(b.dataset.allow)?.(true));
+  $$('[data-deny]', root).forEach(b => b.onclick = () => Chat.resolvers.get(b.dataset.deny)?.(false));
+  $$('[data-copy]', root).forEach(b => b.onclick = () => copyText(c.msgs[+b.dataset.copy].text, '已复制'));
+  $$('[data-askrec]', root).forEach(b => b.onclick = () => askMenu(b.dataset.askrec, () => drawMsgs()));
+  $$('[data-tocard]', root).forEach(b => b.onclick = () => { const txt = c.msgs[+b.dataset.tocard].text; pickSection('存到哪一节？', sid => { const s = sheet('存为卡片 · ' + SECS.get(sid).title, `<div id="cc-out"></div>`); showGenerated($('#cc-out', s.body), parseDSL(txt, sid, 'a'), SECS.get(sid), false, s); }); });
+  $('[data-regen]', root)?.addEventListener('click', () => { const lastU = [...c.msgs].reverse().find(m => m.role === 'user'); if (!lastU || Chat.busy) return; if (lastU.att?.length && !lastU._att) return toast('原来的附件没有保存在本机，请重新附上后再发送'); c.msgs.splice(c.msgs.lastIndexOf(lastU)); aiSend(lastU.text, lastU._att || [], { ask: lastU.ask }); });
+  $$('[data-mb]', root).forEach(b => b.onclick = () => { const [i, k] = b.dataset.mb.split(':').map(Number), bt = c.msgs[i].buttons[k];
+    if (bt.type === 'open_course') { if (COURSES.has(bt.cid)) go('course', { id: bt.cid }); } else if (bt.type === 'open_section') go('section', { id: bt.sid }); else if (bt.type === 'generate') genSheet({ sid: bt.sid }); else if (bt.type === 'wrong_book') go('wrongbook'); else if (bt.type === 'practice') go('session', { kind: 'items', ids: (bt.ids || []).filter(id => ITEMS.has(id)), lab: '补弱' }); else if (bt.type === 'insight') go('insight', bt.cid ? { course: bt.cid } : {}); else openReview('review', bt.cid ? { course: bt.cid } : {}); });
+}
 function drawMsgs(toBottom) {
   const box = $('#cm'); if (!box) return; const c = Chat.get();
   if (!c || !c.msgs.length) return;
   const near = innerHeight + scrollY > document.documentElement.scrollHeight - 200;
   const was = box.classList.contains('blank') ? 0 : +box.dataset.n || 0;
+  // 流式输出同一条回复时，只原地替换最后一条消息，避免每帧整段对话重建 DOM
+  const lastI = c.msgs.length - 1, lastM = c.msgs[lastI];
+  if (was === c.msgs.length && lastM?.role === 'assistant' && lastM.streaming && box.lastElementChild?.classList.contains('am')) {
+    const el = h(msgHTML(lastM, lastI, true));
+    box.lastElementChild.replaceWith(el);
+    bindMsgActions(el, c);
+    if (toBottom || near) requestAnimationFrame(() => scrollTo(0, document.documentElement.scrollHeight));
+    return;
+  }
   box.classList.remove('blank');
-  box.innerHTML = c.msgs.map((m, i) => msgHTML(m, i, i === c.msgs.length - 1)).join('');
+  box.innerHTML = c.msgs.map((m, i) => msgHTML(m, i, i === lastI)).join('');
   if (c.msgs.length > was && (was || Chat.busy)) { const ms = [...box.children].slice(was); ms.forEach((m, i) => Motion.anim(m, m.classList.contains('ug') ? [{ opacity: 0, transform: 'translateY(14px) scale(.96)' }, { opacity: 1, transform: 'none' }] : [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: i * 90, easing: Motion.OUT, fill: 'backwards' })); }
   box.dataset.n = c.msgs.length;
-  $$('[data-allow]', box).forEach(b => b.onclick = () => Chat.resolvers.get(b.dataset.allow)?.(true));
-  $$('[data-deny]', box).forEach(b => b.onclick = () => Chat.resolvers.get(b.dataset.deny)?.(false));
-  $$('[data-copy]', box).forEach(b => b.onclick = () => copyText(c.msgs[+b.dataset.copy].text, '已复制'));
-  $$('[data-askrec]', box).forEach(b => b.onclick = () => askMenu(b.dataset.askrec, () => drawMsgs()));
-  $$('[data-tocard]', box).forEach(b => b.onclick = () => { const txt = c.msgs[+b.dataset.tocard].text; pickSection('存到哪一节？', sid => { const s = sheet('存为卡片 · ' + SECS.get(sid).title, `<div id="cc-out"></div>`); showGenerated($('#cc-out', s.body), parseDSL(txt, sid, 'a'), SECS.get(sid), false, s); }); });
-  $('[data-regen]', box)?.addEventListener('click', () => { const lastU = [...c.msgs].reverse().find(m => m.role === 'user'); if (!lastU || Chat.busy) return; if (lastU.att?.length && !lastU._att) return toast('原来的附件没有保存在本机，请重新附上后再发送'); c.msgs.splice(c.msgs.lastIndexOf(lastU)); aiSend(lastU.text, lastU._att || [], { ask: lastU.ask }); });
-  $$('[data-mb]', box).forEach(b => b.onclick = () => { const [i, k] = b.dataset.mb.split(':').map(Number), bt = c.msgs[i].buttons[k];
-    if (bt.type === 'open_course') { if (COURSES.has(bt.cid)) go('course', { id: bt.cid }); } else if (bt.type === 'open_section') go('section', { id: bt.sid }); else if (bt.type === 'generate') genSheet({ sid: bt.sid }); else if (bt.type === 'wrong_book') go('wrongbook'); else if (bt.type === 'practice') go('session', { kind: 'items', ids: (bt.ids || []).filter(id => ITEMS.has(id)), lab: '补弱' }); else if (bt.type === 'insight') go('insight', bt.cid ? { course: bt.cid } : {}); else openReview('review', bt.cid ? { course: bt.cid } : {}); });
+  bindMsgActions(box, c);
   if (toBottom || near) requestAnimationFrame(() => scrollTo(0, document.documentElement.scrollHeight));
 }
+let lastKbOff = -1, downRaf = 0;
 function kbFix() {
   const cmp = $('#cmp'); if (!cmp || !window.visualViewport) return;
-  const vv = visualViewport, off = Math.max(0, innerHeight - vv.height - vv.offsetTop); cmp.style.bottom = off + 'px';
+  const vv = visualViewport, off = Math.max(0, innerHeight - vv.height - vv.offsetTop);
+  if (off === lastKbOff) return;
+  lastKbOff = off; cmp.style.bottom = off + 'px';
 }
 window.visualViewport?.addEventListener('resize', kbFix); window.visualViewport?.addEventListener('scroll', kbFix);
-const syncDown = () => { const b = $('#ch-down'); if (b) b.hidden = !!$('#cm.blank') || innerHeight + scrollY > document.documentElement.scrollHeight - 240; };
+const syncDown = () => {
+  if (downRaf || Nav.stack[Nav.stack.length - 1]?.view !== 'ai') return;
+  downRaf = requestAnimationFrame(() => {
+    downRaf = 0;
+    const b = $('#ch-down'); if (b) b.hidden = !!$('#cm.blank') || innerHeight + scrollY > document.documentElement.scrollHeight - 240;
+  });
+};
 addEventListener('scroll', syncDown, { passive: true });

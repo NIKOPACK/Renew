@@ -6,7 +6,8 @@ function viewSearch() {
   v.innerHTML = appbar('搜索') + `<div class="wrap"><div class="stack" style="padding-top:6px"><div class="searchbox">${ico('search')}<input id="sq" class="grow" placeholder="搜索知识点、题目、笔记" value="${esc(searchQ)}" autocomplete="off"></div><div id="sr"></div></div></div>`;
   $('[data-back]', v).onclick = back;
   const inp = $('#sq'), run = () => {
-    searchQ = inp.value.trim(); const box = $('#sr'); if (!searchQ) { box.innerHTML = '<p class="small" style="text-align:center;margin-top:30px">输入关键词，在所有课程和笔记中查找</p>'; return; }
+    const box = $('#sr'); if (!box || !inp.isConnected) return;
+    searchQ = inp.value.trim(); if (!searchQ) { box.innerHTML = '<p class="small" style="text-align:center;margin-top:30px">输入关键词，在所有课程和笔记中查找</p>'; return; }
     const q = searchQ.toLowerCase(), re = new RegExp(searchQ.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
     const snip = text => { const k = text.toLowerCase().indexOf(q); return k > 30 ? '…' + text.slice(k - 20, k + 70) : text.slice(0, 90); };
     const hl = text => esc(text).replace(re, m => `<mark>${m}</mark>`);
@@ -37,7 +38,9 @@ function viewSearch() {
     $$('[data-it]', box).forEach(b => b.onclick = () => go('session', { kind: 'items', ids: [b.dataset.it] }));
     $$('[data-note]', box).forEach(b => b.onclick = () => go('note', { id: b.dataset.note }));
   };
-  inp.oninput = run; run(); setTimeout(() => inp.focus(), 50);
+  let timer = 0;
+  inp.oninput = () => { clearTimeout(timer); if (!inp.value.trim()) run(); else timer = setTimeout(run, 80); };
+  run(); setTimeout(() => inp.focus(), 50);
 }
 /* 笔记正文的纯文字（去掉图片标记），用于搜索 */
 const noteSnippetFull = n => plain(String(n.body || '').replace(new RegExp(IMG_MARK.source, 'gm'), '')).replace(/\s+/g, ' ').trim();

@@ -3,6 +3,8 @@ let sheetSeq = 0;
 /* 弹层是模态的：打开时焦点移到标题，背后的页面和下层弹层设为 inert（读屏、Tab 都进不去），关闭时撤掉。
    正在输入（输入框、可编辑区域里有焦点）时不动焦点也不设 inert，免得收起键盘、丢掉光标位置 */
 const openSheets = [];
+/** @type {Set<HTMLElement>} */
+const inertEls = new Set();
 /* 是不是鼠标用户：鼠标按下后算，按 Tab 后不算（触屏、读屏也不算）。关弹层、返回上一页时把焦点放回原处，以及聚焦的按钮自己接管回车和空格，
    都只对非鼠标用户做：鼠标点过的按钮在 Chromium 里也会拿到焦点，焦点放回去后再按空格会重新点开它，和以前的快捷键冲突 */
 const InputMode = { mouse: false };
@@ -13,9 +15,9 @@ function syncInert() {
   const top = openSheets.at(-1), a = document.activeElement, keep = typingIn(a) && !top?.contains(a);
   /** @type {Set<HTMLElement>} */
   const want = new Set(top && !keep ? /** @type {HTMLElement[]} */ ([...document.body.children]).filter(el => el !== top && !el.matches('.toast, script')) : []); // 提示条要照常播报
-  // 撤销时在整个页面里找：转场会把悬浮栏在 body 和页面之间挪来挪去，标记过的元素可能已经不在 body 下
-  for (const el of $$('[data-sheet-inert]')) if (!want.has(el)) { el.inert = false; delete el.dataset.sheetInert; }
-  for (const el of want) if (!el.inert) { el.inert = true; el.dataset.sheetInert = '1'; }
+  // 用集合追踪已标 inert 的元素（即便转场把悬浮栏从 body 挪回 #view 也能准确撤销，免全树 querySelectorAll）
+  for (const el of [...inertEls]) if (!want.has(el)) { el.inert = false; delete el.dataset.sheetInert; inertEls.delete(el); }
+  for (const el of want) { if (!el.inert) { el.inert = true; el.dataset.sheetInert = '1'; } inertEls.add(el); }
 }
 function sheet(title, body) {
   const tid = 'sh-t-' + (++sheetSeq), prevFocus = document.activeElement;
@@ -23,13 +25,22 @@ function sheet(title, body) {
   $('h2', w).textContent = title;
   const b = $('.sheet-b', w); if (typeof body === 'string') b.innerHTML = body; else if (body) b.append(body);
   const api = { el: w, body: b, onclose: null, closing: false, close() {
-    if (api.closing) return; api.closing = true; w.style.pointerEvents = 'none';
+    if (api.closing) return; api.closing = true;
+    const sh = $('.sheet', w), bg = $('.sheet-bg', w), from = sh.style.transform || 'translateY(0)', bgOp = bg ? getComputedStyle(bg).opacity : '1';
+    w.style.pointerEvents = 'none';
     const i = openSheets.indexOf(w); if (i >= 0) openSheets.splice(i, 1); syncInert();
-    const sh = $('.sheet', w), from = sh.style.transform || 'translateY(0)';
-    const finish = () => { w.remove(); if (prevFocus?.isConnected && !$('.sheet-wrap') && !InputMode.mouse) prevFocus.focus?.({ preventScroll: true }); };
+    let ended = false;
+    const finish = () => {
+      if (ended) return; ended = true;
+      w.remove();
+      if (InputMode.mouse || (document.activeElement && document.activeElement !== document.body)) return;
+      const top = openSheets.at(-1), ok = prevFocus?.isConnected && !prevFocus.matches?.(':disabled') && (top ? top.contains(prevFocus) : !prevFocus.closest?.('.sheet-wrap'));
+      if (ok) prevFocus.focus?.({ preventScroll: true });
+      if (top && (!document.activeElement || document.activeElement === document.body)) $('h2', top)?.focus({ preventScroll: true });
+    };
     const a = Motion.anim(sh, [{ transform: from }, { transform: 'translateY(100%)' }], { duration: 280, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' });
-    Motion.anim($('.sheet-bg', w), [{ opacity: getComputedStyle($('.sheet-bg', w)).opacity }, { opacity: 0 }], { duration: 280, fill: 'forwards' });
-    if (a) a.onfinish = finish; else finish();
+    Motion.anim(bg, [{ opacity: bgOp }, { opacity: 0 }], { duration: 280, fill: 'forwards' });
+    if (a) a.onfinish = a.oncancel = finish; else finish();
     api.onclose?.();
   } };
   $('.sheet-bg', w).onclick = () => api.close(); $('[data-close]', w).onclick = () => api.close();

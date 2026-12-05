@@ -54,10 +54,13 @@ const js = `/* ============ 图标（Phosphor Icons，MIT 许可，由 scripts/m
 const IC = ${JSON.stringify(out)};
 const _NO_TILE_FILL = new Set(${JSON.stringify([...NO_TILE_FILL])});
 /* ico(名称, 额外类名, 形态)：形态 '' 极简线框，'fill' 扁平实心镂空，'duo' 双色；tileIco 优先输出扁平实心镂空 */
+const _ICO_C = Object.create(null);
 const ico = (n, cls = '', w = '') => {
+  const k = n + '|' + cls + '|' + w;
+  let s = _ICO_C[k]; if (s !== undefined) return s;
   const d = IC[n]; if (!d) return '';
   const body = w === 'fill' ? d.f : (w === 'duo' && d.b ? d.b.replace(/\\/>/g, ' opacity=".18"/>') : '') + d.r;
-  return \`<svg class="ic \${cls}" data-icon="\${n}" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">\${body}</svg>\`;
+  return (_ICO_C[k] = \`<svg class="ic \${cls}" data-icon="\${n}" data-iw="\${w}" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">\${body}</svg>\`);
 };
 const tileIco = (n, cls = '') => ico(n, cls, _NO_TILE_FILL.has(n) ? '' : 'fill');
 `;

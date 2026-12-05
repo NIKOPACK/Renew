@@ -10,9 +10,13 @@ function tex(src, display) {
 }
 const CALLOUT = { analogy: ['打个比方', 'spark'], key: ['重点', 'star'], example: ['例题', 'pen'], warn: ['易错', 'alert'], exam: ['怎么考', 'target'], tip: ['记忆', 'bulb'], why: ['为什么', 'chat'], note: ['补充', 'list'] };
 function callout(ty, ttl, body) { const k = CALLOUT[ty] ? ty : 'note', [l, ic] = CALLOUT[k]; return `<div class="co co-${k}"><div class="coh">${tileIco(ic)}<span>${esc(ttl.trim() || l)}</span></div><div class="cob md">${md(body.trim())}</div></div>`; }
+const MDC = new Map(), PLAINC = new Map();
 function md(src, opt = {}) {
+  const raw = String(src ?? ''), cacheable = !opt.cloze && !raw.includes('```') && (window.katex || !raw.includes('$'));
+  const ck = cacheable ? (opt.inline ? 'I' : 'B') + raw : '';
+  if (ck) { const hit = MDC.get(ck); if (hit !== undefined) return hit; }
   const slots = [], put = html => `\u0000${slots.push(html) - 1}\u0000`;
-  let s = String(src ?? '').replace(/\r/g, '');
+  let s = raw.replace(/\r/g, '');
   { const fences = s.match(/^[ \t>]*```/gm) || []; if (fences.length % 2) { const i = s.lastIndexOf('```'), lang = (s.slice(i + 3).match(/^(\w+)/) || [])[1]; if (lang && Viz.has(lang)) s = s.slice(0, i) + '\n' + put('<div class="viz-wait"><span class="spin"></span>正在画图…</div>') + '\n'; } }
   let cz = 0;
   const nextCz = () => cz++;
@@ -63,8 +67,15 @@ function md(src, opt = {}) {
     html = out.join('');
   }
   for (let k = 0; k < 3 && html.includes('\u0000'); k++) html = html.replace(/\u0000(\d+)\u0000/g, (_, n) => slots[n]);
+  if (ck) { MDC.set(ck, html); if (MDC.size > 300) MDC.delete(MDC.keys().next().value); }
   return html;
 }
-const plain = s => String(s || '').split('\n').map(l => l.replace(/^\s*>\s*\[!\w+\]\s*/, '').replace(/^\s*(?:[-*]|\d+[.)]|#{1,4}|>)\s+(?:\[[ xX]\]\s+)?/, '').replace(/^\s*\|?[\s:|-]+\|?\s*$/, '')).join(' ')
-  .replace(/```[\s\S]*?```/g, ' ').replace(/\$\$?([^$]+)\$\$?/g, '$1').replace(/\\(?:mathrm|text|operatorname)\{([^}]*)\}/g, '$1').replace(/\\([a-zA-Z]+)/g, '$1').replace(/[{}]/g, '')
-  .replace(/\*\*/g, '').replace(/`|==(?=\S)|\|/g, ' ').replace(/\s+/g, ' ').trim();
+function plain(s) {
+  const k = String(s || ''); if (!k) return '';
+  let v = PLAINC.get(k); if (v !== undefined) return v;
+  v = k.split('\n').map(l => l.replace(/^\s*>\s*\[!\w+\]\s*/, '').replace(/^\s*(?:[-*]|\d+[.)]|#{1,4}|>)\s+(?:\[[ xX]\]\s+)?/, '').replace(/^\s*\|?[\s:|-]+\|?\s*$/, '')).join(' ')
+    .replace(/```[\s\S]*?```/g, ' ').replace(/\$\$?([^$]+)\$\$?/g, '$1').replace(/\\(?:mathrm|text|operatorname)\{([^}]*)\}/g, '$1').replace(/\\([a-zA-Z]+)/g, '$1').replace(/[{}]/g, '')
+    .replace(/\*\*/g, '').replace(/`|==(?=\S)|\|/g, ' ').replace(/\s+/g, ' ').trim();
+  PLAINC.set(k, v); if (PLAINC.size > 400) PLAINC.delete(PLAINC.keys().next().value);
+  return v;
+}
