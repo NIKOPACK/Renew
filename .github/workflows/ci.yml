@@ -41,7 +41,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots
@@ -65,7 +65,7 @@ jobs:
       - run: npm run build:app && npx cap sync android
       - run: ./gradlew assembleDebug --no-daemon
         working-directory: android
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: renew-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
