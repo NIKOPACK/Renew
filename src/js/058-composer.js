@@ -1,4 +1,4 @@
-/* ============ 对话输入框（参考 Claude App）：附件 + 模型 + 语音 + 发送 ============ */
+/* ============ 对话输入框：附件 + 模型 + 语音 + 发送 ============ */
 /* 附件：拍照、图片、视频（均匀截取几帧画面给模型看）、文件（PDF / Word / 文本，提取文字）、链接（抓取网页正文）。
    消息里直接粘贴的网址、图片也会自动变成附件。所有 AI 对话（问 AI、帮我写、AI 助手）共用这一个组件。 */
 const ATT_MAX = 10;
@@ -6,7 +6,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const URL_RE = /https?:\/\/[^\s<>"'，。；、）)]+/g;
 const fmtDur = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 const prettyModel = m => { const c = m.match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?/); return c ? `${c[1][0].toUpperCase() + c[1].slice(1)} ${c[2]}${c[3] ? '.' + c[3] : ''}` : m; };
-const modelLabel = () => { const m = AI.fn?.cfg?.model; return AI.fn ? (m ? prettyModel(m) : Platform.builtinAI || 'Claude') : '未设置模型'; };
+const modelLabel = () => { const m = AI.fn?.cfg?.model; return AI.fn ? (m ? prettyModel(m) : 'AI') : '未设置模型'; };
 
 /* ---- 附件读取 ---- */
 async function thumbOf(src, max = 200) {

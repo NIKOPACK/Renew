@@ -38,7 +38,7 @@ function fmtDays(d) {
 const fmtNext = st => !st.ivl ? fmtIvl(st.due - Date.now()) + '后复习' : st.ivl === 1 ? '明天复习' : fmtDays(st.ivl) + '后复习';
 let toastTimer;
 function toast(msg) { $$('.toast').forEach(x => x.remove()); const t = h(`<div class="toast" role="status">${esc(msg)}</div>`); document.body.append(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 320); }, 2600); }
-function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'), i = VENDOR_SRI[src]; s.src = src; if (i) { s.integrity = i; s.crossOrigin = 'anonymous'; } s.onload = res; s.onerror = () => rej(new Error('load ' + src)); document.head.append(s); }); }
+function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('load ' + src)); document.head.append(s); }); }
 
 /* 图标 */
 function ring(p, size, w, color, track = true) {

@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # 先跑不需要浏览器的检查：代码检查、类型检查、单元测试，两个目标（App 和 claude.ai 版）都构建一遍
+  # 先跑不需要浏览器的检查：代码检查、类型检查、单元测试，构建 App / 网页版产物
   check:
     runs-on: ubuntu-latest
     steps:

@@ -1,6 +1,6 @@
 // 运行环境和外部库的全局变量（只用于类型检查，不参与打包）
 
-// 页面另外加载的库（vendor/ 或 CDN）
+// 页面另外加载的本地库（www/vendor/）
 declare const katex: any;
 declare const pdfjsLib: any;
 declare const mammoth: any;
@@ -8,8 +8,6 @@ declare const mammoth: any;
 interface Window {
   /** Capacitor 原生壳注入 */
   Capacitor?: any;
-  /** claude.ai Artifact 运行环境注入 */
-  claude?: any;
   /** vendor/anthropic-sdk.js 按需加载后挂上 */
   Anthropic?: any;
   katex?: any;
@@ -36,7 +34,7 @@ interface Element {
 // 只有 Chromium 内核有（TypeScript 的 DOM 类型里还没有），用来判断浏览器内核
 interface Navigator { readonly userAgentData?: object }
 
-/** 平台接口：src/platform/device.js（App / 浏览器）和 claude.js（claude.ai）各实现一份，核心代码只通过它访问平台能力 */
+/** 平台接口：由 src/platform/device.js（App / 浏览器）实现，核心代码只通过它访问平台能力 */
 interface PlatformAPI {
   id: string;
   native?: boolean;
@@ -45,10 +43,6 @@ interface PlatformAPI {
   needConsent?: boolean;
   /** 退出 App（只有 Android） */
   exit?: (() => void) | null;
-  /** 不填 Key 时可用的内置 AI 名称 */
-  builtinAI?: string;
-  /** 能用自己的 Claude Key */
-  byoClaude: boolean;
   aiNeed: string;
   aiNeedShort: string;
   cloudLabel: string;

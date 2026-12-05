@@ -1,5 +1,5 @@
 /* ============ AI 客户端：用户自带 API Key，直连模型服务 ============ */
-/* 对外接口与 claude.ai 的 sample 能力一致，核心代码无需区分：
+/* 统一对外接口，核心代码无需区分服务商：
    fn(input, { signal, onText, tools, images })  -> { text }
    fn.json(input, opts)                          -> 解析后的 JSON
    fn.limits()                                   -> { tools, images }

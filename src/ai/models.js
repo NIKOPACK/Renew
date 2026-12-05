@@ -1,4 +1,4 @@
-/* ============ 选择模型（参考 Claude App）：模型列表；思考强度单独一个面板。都从设置页打开 ============ */
+/* ============ 选择模型：模型列表；思考强度单独一个面板。都从设置页打开 ============ */
 /* 常用模型带一句话说明；能拿到服务商的模型列表时，其余模型收进「更多模型」。
    思考强度只对支持 effort 的 Claude 模型生效，请求里写在 output_config.effort。 */
 const MODEL_INFO = {
@@ -31,33 +31,29 @@ function modelChipHTML() {
 const refreshModelChips = () => $$('.cmod').forEach(b => b.innerHTML = modelChipHTML());
 
 async function modelSheet() {
-  const cfg = await Platform.aiConfig.get(), builtin = usesBuiltin(cfg);
-  if (!builtin && !cfg?.key) return aiConfigSheet();
+  const cfg = await Platform.aiConfig.get();
+  if (!cfg?.key) return aiConfigSheet();
   const body = h(`<div class="msel"><div class="group mlist" id="ms-l"></div><div id="ms-more"></div></div>`);
   const s = sheet('选择模型', body);
-  let fetched = MODEL_LISTS.get(cfg?.provider) || null, open = false;
+  let fetched = MODEL_LISTS.get(cfg.provider) || null, open = false;
   const row = (id, desc, badge, cur) => `<button class="rowi mrow" data-m="${esc(id)}"><span class="grow"><div class="t">${esc(prettyModel(id))}${badge ? `<span class="mbadge">${esc(badge)}</span>` : ''}</div>${desc ? `<div class="m">${esc(desc)}</div>` : ''}</span>${cur ? ico('check', 'mck') : ''}</button>`;
   const draw = () => {
-    if (builtin) {
-      $('#ms-l', body).innerHTML = `<div class="rowi mrow"><span class="grow"><div class="t">Claude</div><div class="m">由 claude.ai 提供，不需要 API Key</div></span>${ico('check', 'mck')}</div>`;
-    } else {
-      const info = MODEL_INFO[cfg.provider] || [];
-      const main = info.slice(); // 常用模型总是列出；服务商返回的其余模型放进「更多模型」
-      if (cfg.model && !main.some(([id]) => id === cfg.model)) main.unshift([cfg.model, '']);
-      $('#ms-l', body).innerHTML = main.map(([id, d, b]) => row(id, d, b, id === cfg.model)).join('');
-      const rest = (fetched || []).filter(id => !main.some(([x]) => x === id));
-      $('#ms-more', body).innerHTML = rest.length ? `<button class="mmore" id="ms-tg">${open ? '收起' : `更多模型 · ${rest.length}`}${ico('down', open ? 'up' : '')}</button>${open ? `<div class="group mlist">${rest.map(id => row(id, '', '', false)).join('')}</div>` : ''}` : fetched === null ? '<div class="small mload"><span class="spin"></span></div>' : '';
-      $('#ms-tg', body)?.addEventListener('click', () => { open = !open; draw(); });
-    }
+    const info = MODEL_INFO[cfg.provider] || [];
+    const main = info.slice(); // 常用模型总是列出；服务商返回的其余模型放进「更多模型」
+    if (cfg.model && !main.some(([id]) => id === cfg.model)) main.unshift([cfg.model, '']);
+    $('#ms-l', body).innerHTML = main.map(([id, d, b]) => row(id, d, b, id === cfg.model)).join('');
+    const rest = (fetched || []).filter(id => !main.some(([x]) => x === id));
+    $('#ms-more', body).innerHTML = rest.length ? `<button class="mmore" id="ms-tg">${open ? '收起' : `更多模型 · ${rest.length}`}${ico('down', open ? 'up' : '')}</button>${open ? `<div class="group mlist">${rest.map(id => row(id, '', '', false)).join('')}</div>` : ''}` : fetched === null ? '<div class="small mload"><span class="spin"></span></div>' : '';
+    $('#ms-tg', body)?.addEventListener('click', () => { open = !open; draw(); });
   };
   body.addEventListener('click', async e => {
-    const b = e.target.closest('[data-m]'); if (!b || builtin) return;
+    const b = e.target.closest('[data-m]'); if (!b) return;
     const m = b.dataset.m; if (m === cfg.model) return s.close();
     const c = { ...cfg, model: m, vision: visionGuess(cfg, m) }; if (c.effort && !EFFORT_RE.test(m)) delete c.effort;
     await Platform.aiConfig.set(c); AI_CFG = c; await AI.reload(); Motion.haptic(); refreshModelChips(); s.close(); refresh();
   });
   draw();
-  if (!builtin && fetched === null) {
+  if (fetched === null) {
     try { fetched = await AIClient.models(cfg); } catch { fetched = []; }
     MODEL_LISTS.set(cfg.provider, fetched); if (body.isConnected) draw();
   }

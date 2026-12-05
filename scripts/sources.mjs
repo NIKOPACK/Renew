@@ -10,7 +10,6 @@ const r = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 export const TARGETS = {
   app: { platform: ['src/platform/common.js', 'src/ai/clients.js', 'src/platform/device.js'], late: ['src/ai/settings.js', 'src/ai/models.js'] },
-  artifact: { platform: ['src/platform/common.js', 'src/platform/claude.js', 'src/ai/clients.js'], late: ['src/ai/settings.js', 'src/ai/models.js'] },
 };
 
 // 隐私政策与用户协议：docs/ 下的 Markdown 是唯一来源，构建时嵌入 App；ver 取两份文件中较新的更新日期，变了就在 App 里重新征求同意
@@ -23,7 +22,7 @@ function legal() {
 }
 
 // 按拼接顺序返回 [{file, code}]
-export function segments(target) {
+export function segments(target = 'app') {
   const t = TARGETS[target];
   if (!t) throw new Error('未知目标：' + target);
   const core = fs.readdirSync(path.join(ROOT, 'src/js')).filter(f => f.endsWith('.js')).sort().map(f => 'src/js/' + f);

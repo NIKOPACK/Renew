@@ -361,7 +361,6 @@ flowchart LR
 - 卡片新增可选字段：`kps`（关联知识点）、`src`（`import` / `variant`）、`img`（原图引用）、`of`（变式题对应的原题）。旧数据不受影响，导出 Anki 时忽略这些字段。
 - 错因存在作答记录上（`cause`、`by`），不改卡片本身。
 - 新图标（概念、方法、遗忘、审题、计算、粗心、学情）在 `scripts/make_icon_set.mjs` 里从 Phosphor 生成。
-- claude.ai 单文件版同样可用，作答记录走它的云端存储。
 
 ### 8.10 三个典型场景
 

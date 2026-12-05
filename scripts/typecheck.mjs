@@ -1,4 +1,4 @@
-// 类型检查：对拼接后的脚本跑 tsc --checkJs（App 和 claude.ai 两个目标各一次），报错位置换算回源文件
+// 类型检查：对拼接后的脚本跑 tsc --checkJs，报错位置换算回源文件
 // 类型定义在 src/types/：data.d.ts 是存下来的数据结构，globals.d.ts 是平台接口和外部库
 // 用法：node scripts/typecheck.mjs          有错误时逐条列出，退出码为 1
 //       node scripts/typecheck.mjs --sum    只按文件汇总错误数
@@ -34,15 +34,11 @@ function check(target) {
   return rows;
 }
 
-const all = [...check('app'), ...check('artifact')];
-// 两个目标共用的文件会报两次，合并成一条
-const seen = new Map();
-for (const r of all) { const k = `${r.file}:${r.line}:${r.col}:${r.code}:${r.msg}`; if (seen.has(k)) seen.get(k).targets.add(r.target); else seen.set(k, { ...r, targets: new Set([r.target]) }); }
-const rows = [...seen.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+const rows = check('app').sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 if (process.argv.includes('--sum')) {
   const byFile = new Map();
   for (const r of rows) byFile.set(r.file, (byFile.get(r.file) || 0) + 1);
   console.log([...byFile].sort((a, b) => b[1] - a[1]).map(([f, n]) => `${String(n).padStart(5)}  ${f}`).join('\n'));
-} else for (const r of rows) console.error(`${r.file}:${r.line}:${r.col}  ${r.code} ${r.msg}${r.targets.size < 2 ? `（仅 ${[...r.targets][0]}）` : ''}`);
+} else for (const r of rows) console.error(`${r.file}:${r.line}:${r.col}  ${r.code} ${r.msg}`);
 if (rows.length) { console.error(`\n类型检查：${rows.length} 个错误`); process.exit(1); }
 console.log('类型检查通过');

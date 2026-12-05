@@ -10,8 +10,8 @@
 
 | 工作流 | 触发 | 内容 |
 |---|---|---|
-| `ci.yml` | 推送到 `main`、Pull Request | 安装依赖 → 端到端测试 → 构建 Android 调试包（作为构建产物上传） |
-| `release.yml` | 推送 `v*` 标签 | 测试 → 构建 Android 安装包 → 创建 GitHub Release 并附上安装包 |
+| `ci.yml` | 推送到 `main`、Pull Request | `check`（代码检查 + 类型检查 + 单元测试 + 构建 `www/`）通过后，并行跑 `e2e`（Playwright 端到端测试，上传截图）与 `android`（构建 Android 调试包上传）；PR 新提交自动取消旧任务，`main` 保留每次运行 |
+| `release.yml` | 推送 `v*` 标签 | 全量测试（`npm test`）→ 同步并构建 Android 安装包 → 创建 GitHub Release 并附上安装包 |
 
 ### Android 签名
 
@@ -42,8 +42,8 @@ npm run ios
 
 ## 发布前检查
 
-- [ ] `npm test` 全部通过，真机上走一遍：首页学习流、复习、课程资料导入、AI 对话（含回复里的图）、点开图双指缩放、写笔记、提醒、导出备份
-- [ ] 更新 `package.json` 版本号与更新说明
+- [ ] `npm test` 全部通过（可选加跑 Bombadil 网页版属性测试），并在真机上走一遍：首页学习流、复习、课程资料导入、AI 对话（含回复里的图）、点开图双指缩放、写笔记、提醒、导出备份
+- [ ] 更新 `package.json` 版本号与更新说明（如修改了 `docs/privacy.md` 或 `docs/terms.md`，同步更新顶部「更新日期」以触发 App 内再次同意）
 - [ ] 图标、启动图和界面内品牌标志已由 `python3 scripts/make_icons.py` 从 `resources/icon-symbol.png` 生成；更换图标时替换源图后重新运行
-- [ ] 应用商店：隐私政策（温新不收集数据；AI 请求直接发往用户选择的服务商）、数据安全问卷
+- [ ] 应用商店：核对 iOS `PrivacyInfo.xcprivacy` 与 `Info.plist`、隐私政策（温新不收集数据；AI 请求直接发往用户选择的服务商）、数据安全问卷
 - [ ] 国内应用商店：ICP 备案、软件著作权等材料

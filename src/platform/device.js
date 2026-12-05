@@ -5,8 +5,6 @@
    插件通过 Capacitor 注入的 window.Capacitor.Plugins 访问，不需要打包器。 */
 const APP_VERSION = '__VERSION__';
 const isDarkUI = () => { const s = document.documentElement.dataset.skin; return s ? s === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
-/** @type {Record<string, string>} 第三方库都是 App 自带的文件，不需要完整性校验（claude.ai 版从 CDN 加载，见 claude.js） */
-const VENDOR_SRI = {};
 const VENDOR = { pdf: 'vendor/pdf.min.js', pdfWorker: 'vendor/pdf.worker.min.js', mammoth: 'vendor/mammoth.browser.min.js', anthropic: 'vendor/anthropic-sdk.js' };
 
 /* ---- 原生文件系统：学习数据每个文档一个 JSON 文件，先写临时文件再改名，避免写一半损坏 ---- */
@@ -48,10 +46,13 @@ const NativeFS = {
       ...dels.map(p => fs.deleteFile({ path: this.docPath(p), directory: this.D }).catch(() => {})),
       ...jobs.map(async ([p, o, g]) => {
         const data = JSON.stringify(o), to = this.docPath(p), tmp = to + '.tmp'; // 到写文件时才序列化，点击时不做
-        try { await fs.writeFile({ path: tmp, data, directory: this.D, encoding: 'utf8', recursive: true }); await fs.rename({ from: tmp, to, directory: this.D, toDirectory: this.D }); }
+        const requeue = () => { if (this.gen.get(p) === g) { this.pending.set(p, o); failed = true; } };
+        try { await fs.writeFile({ path: tmp, data, directory: this.D, encoding: 'utf8', recursive: true }); }
+        catch { requeue(); return; } // 临时文件写不进（如存储满了）就不碰正式文件，免得截断完好的旧数据
+        try { await fs.rename({ from: tmp, to, directory: this.D, toDirectory: this.D }); }
         catch {
-          try { await fs.writeFile({ path: to, data, directory: this.D, encoding: 'utf8', recursive: true }); }
-          catch { if (this.gen.get(p) === g) { this.pending.set(p, o); failed = true; } } // 都写不进（比如存储满了）：期间没有更新的内容就放回队列，稍后重试
+          try { await fs.writeFile({ path: to, data, directory: this.D, encoding: 'utf8', recursive: true }); await fs.deleteFile({ path: tmp, directory: this.D }).catch(() => {}); }
+          catch { requeue(); } // 改名和直写都失败：保留完整的 .tmp 以便重启恢复，放回队列稍后重试
         }
       })
     ]);
@@ -97,8 +98,8 @@ const Platform = {
   onTheme() { if (NATIVE) Plug('StatusBar')?.setStyle({ style: isDarkUI() ? 'DARK' : 'LIGHT' }).catch(() => {}); },
   ...(NATIVE ? { loadDocs: () => NativeFS.loadDocs(), writeDoc: (p, o) => NativeFS.writeDoc(p, o), dropDoc: p => NativeFS.dropDoc(p), saveKeys() {}, flush: () => NativeFS.flush(), blobs: NativeFS.blobs } : { ...WebDocs, blobs: IdbBlobs }),
   cloudDb: async () => null, cloudFiles: async () => null,
-  async cloudBlob() { throw new Error('这个文件保存在 claude.ai 云端，请在 App 里重新导入原文件'); },
-  aiConfig: AIConfig, imgConfig: ImgConfig, anConfig: AnConfig, byoClaude: true,
+  async cloudBlob() { throw new Error('这个文件不在这台设备上，请重新导入原文件'); },
+  aiConfig: AIConfig, imgConfig: ImgConfig, anConfig: AnConfig,
   async ai() { const cfg = await AIConfig.get(); return cfg && cfg.key ? AIClient.create(cfg) : null; },
   async save(name, blob) {
     if (NATIVE) {
