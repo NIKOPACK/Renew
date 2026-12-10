@@ -38,12 +38,14 @@ function sheet(title, body) {
       if (ok) prevFocus.focus?.({ preventScroll: true });
       if (top && (!document.activeElement || document.activeElement === document.body)) $('h2', top)?.focus({ preventScroll: true });
     };
-    const a = Motion.anim(sh, [{ transform: from }, { transform: 'translateY(100%)' }], { duration: 280, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' });
-    Motion.anim(bg, [{ opacity: bgOp }, { opacity: 0 }], { duration: 280, fill: 'forwards' });
+    const a = Motion.anim(sh, [{ transform: from }, { transform: 'translateY(100%)' }], { duration: 160, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' });
+    Motion.anim(bg, [{ opacity: bgOp }, { opacity: 0 }], { duration: 160, fill: 'forwards' });
     if (a) a.onfinish = a.oncancel = finish; else finish();
     api.onclose?.();
   } };
-  $('.sheet-bg', w).onclick = () => api.close(); $('[data-close]', w).onclick = () => api.close();
+  const openedAt = performance.now();
+  $('.sheet-bg', w).onclick = () => { if (performance.now() - openedAt >= 180) api.close(); };
+  $('[data-close]', w).onclick = () => api.close();
   document.body.append(w); sheetDrag(api);
   const t = $('h2', w); t.tabIndex = -1; if (!typingIn(document.activeElement)) t.focus({ preventScroll: true });
   openSheets.push(w); syncInert();

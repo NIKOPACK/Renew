@@ -16,7 +16,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 const r = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const w = (p, s) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s); };
 const cp = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); };
-const copyData = to => { for (const f of fs.readdirSync(DATA)) cp(path.join(DATA, f), path.join(to, f)); };
+const copyData = to => fs.cpSync(DATA, to, { recursive: true });
 
 function buildContent() {
   const dirs = [path.join(ROOT, 'content'), ...(process.env.RENEW_CONTENT || '').split(path.delimiter).filter(Boolean).map(d => path.resolve(d))];
@@ -29,8 +29,10 @@ const NM = path.join(ROOT, 'node_modules');
 // KaTeX 样式：只保留 woff2 字体（所有现代浏览器都支持）
 const KX = path.join(NM, 'katex/dist');
 function katexCSS() {
-  return fs.readFileSync(path.join(KX, 'katex.min.css'), 'utf8').replace(/src:url\(fonts\/([\w-]+)\.woff2\) format\("woff2"\)(,url\([^)]*\) format\("[\w]+"\))*/g, (_, f) =>
-    `src:url(fonts/${f}.woff2) format("woff2")`);
+  return fs.readFileSync(path.join(KX, 'katex.min.css'), 'utf8')
+    .replace(/font-display:block/g, 'font-display:swap')
+    .replace(/src:url\(fonts\/([\w-]+)\.woff2\) format\("woff2"\)(,url\([^)]*\) format\("[\w]+"\))*/g, (_, f) =>
+      `src:url(fonts/${f}.woff2) format("woff2")`);
 }
 // 拼接源文件（顺序见 sources.mjs）。拼接前先检查：两个文件定义了同名的顶层函数 / 变量时，后一个会悄悄覆盖前一个，直接让构建失败
 function script() {
@@ -81,6 +83,7 @@ async function buildApp() {
 <title>温新</title>
 <link rel="icon" type="image/png" href="favicon-64.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+${['KaTeX_Main-Regular', 'KaTeX_Math-Italic', 'KaTeX_Main-Bold', 'KaTeX_Size1-Regular', 'KaTeX_Size2-Regular'].map(f => `<link rel="preload" as="font" type="font/woff2" href="vendor/katex/fonts/${f}.woff2" crossorigin>`).join('\n')}
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="app.css">
 </head>

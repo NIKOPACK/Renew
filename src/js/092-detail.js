@@ -1,9 +1,26 @@
-/* ============ 详解页：从右侧滑入的独立页面，整屏宽度阅读 ============ */
-/* 打开：点卡片上的「详解」，或在卡片上向左滑（页面跟手滑入）。
+/* ============ 详细学习与详细解答页：从右侧滑入的独立页面，整屏宽度阅读 ============ */
+/* 打开：点卡片上的「详细学习 / 详细解答」，或在卡片上向左滑（页面跟手滑入）。
    关闭：向右滑（页面跟手滑出）、左上角返回、Esc、安卓返回键。 */
+function kpStudyMeta(src) {
+  const raw = String(src || '');
+  const tags = [];
+  if (/```(?:plot|graph|tree|cells|seq)\b/i.test(raw)) tags.push('互动图示');
+  if (/!\[[^\]]*\]\(/i.test(raw)) tags.push('配图');
+  if (/\[!analogy\]/i.test(raw)) tags.push('类比');
+  if (/\[!example\]/i.test(raw)) tags.push('例题');
+  if (/\[!warn\]/i.test(raw)) tags.push('易错');
+  if (/\[!why\]/i.test(raw)) tags.push('原理');
+  if (/\[!exam\]/i.test(raw)) tags.push('考法');
+  if (/\[!tip\]/i.test(raw)) tags.push('口诀');
+  const n = plain(raw).length;
+  const readTime = n >= 200 ? `约 ${Math.max(1, Math.round(n / 320))} 分钟` : `${Math.max(1, n)} 字`;
+  const preview = plain(raw).slice(0, 48);
+  const previewHtml = previewHTML(raw, 48);
+  return { tags: tags.slice(0, 3), readTime, preview, previewHtml };
+}
 const Detail = {
   cur: null,
-  /* 详解正文（含公式和作图）渲染较慢：按原文缓存，卡片滑到屏幕中间时趁空闲提前渲染，左滑起手时就不会卡一下 */
+  /* 正文（含公式和作图）渲染较慢：按原文缓存，卡片滑到屏幕中间时趁空闲提前渲染，左滑起手时就不会卡一下 */
   mdc: new Map(),
   md(src) {
     const m = Detail.mdc; let v = m.get(src);
@@ -16,14 +33,44 @@ const Detail = {
     (window.requestIdleCallback || (f => setTimeout(f, 200)))(() => Detail.md(src), { timeout: 1500 });
   },
   html(p, k) {
-    const it = p.it, sec = SECS.get(it.sec), c = COURSES.get(it.course);
+    const it = p.it, sec = SECS.get(it.sec), c = COURSES.get(it.course), isStudy = k === 'd';
+    const kpRes = isStudy && it.t === 'kp' ? kpQuestions(it) : null;
+    const kpQs = kpRes ? orderPracticeQs(kpRes.all) : [];
+    const secQsFallback = isStudy && it.t === 'kp' && !kpQs.length ? orderPracticeQs(secQs(sec)) : [];
+    const freshN = kpQs.filter(q => !getSt(q)).length;
+    const pracList = kpQs.length ? kpQs : secQsFallback;
+    const pqRow = q => {
+      const s = getSt(q);
+      const stCls = !s ? '' : s.lr === 1 ? 'n' : 'y';
+      return `<button class="dtl-pq" data-d="prac-one" data-qid="${esc(q.id)}"><span class="dotst ${stCls}"></span><span class="dtl-pqt">${esc(TYPE_LABEL[q.t])}</span><span class="dtl-pqq">${previewHTML(q.title || q.q, 38)}</span>${ico('chev', 'chev')}</button>`;
+    };
+    const pracLabel = kpQs.length
+      ? `${freshN ? `<span class="num">${freshN}</span> 题未练 · ` : '已全练 · '}共 <span class="num">${kpQs.length}</span> 题`
+      : secQsFallback.length ? `本节习题 · <span class="num">${secQsFallback.length}</span> 题` : '暂无题目';
+    const pracBlock = isStudy && it.t === 'kp' ? `<div class="dtl-prac">
+      <div class="dtl-prach"><span class="dtl-pract">${ico('pen')}课后练</span><span class="dtl-pracs">${pracLabel}</span></div>
+      ${pracList.length ? `<div class="dtl-pqs">${pracList.slice(0, 4).map(pqRow).join('')}${pracList.length > 4 ? `<div class="dtl-pq-more">还有 ${pracList.length - 4} 道题，点下方按钮连续练</div>` : ''}</div>` : `<div class="small" style="margin:0 0 8px">这个知识点还没有课后练习，可立即出一组题巩固。</div>`}
+      ${kpQs.length ? `<button class="btn pri block dtl-cta" data-d="kp-prac">${ico('play', '', 'fill')}开始课后练（<span class="num">${kpQs.length}</span> 题）</button>`
+        : secQsFallback.length ? `<div class="acts" style="margin-top:8px"><button class="btn pri" data-d="sec-prac">${ico('play', '', 'fill')}练本节习题 (${secQsFallback.length})</button>${AI.ok ? `<button class="btn soft" data-d="kp-genq">${ico('wand')}AI 出课后练</button>` : ''}<button class="btn soft" data-d="kp-newq">${ico('plus')}手动出题</button></div>`
+        : `<div class="acts" style="margin-top:6px">${AI.ok ? `<button class="btn pri" data-d="kp-genq">${ico('wand')}AI 出课后练</button>` : ''}<button class="btn soft" data-d="kp-newq">${ico('plus')}手动出题</button></div>`}
+    </div>` : '';
+    const meta = isStudy ? kpStudyMeta(it[k]) : null;
+    const mastery = isStudy && it.t === 'kp' ? kpMastery(it) : null;
     const spk = typeof Speech !== 'undefined' && Speech.ok ? `<button class="ibtn" data-d="speak" aria-label="朗读">${ico('speaker')}</button>` : '';
-    return `<div class="dtl" role="dialog" aria-modal="true" aria-label="${k === 'd' ? '详解' : '详细解答'}">
-      <div class="dtl-bar"><button class="fbtn" data-d="back" aria-label="返回">${ico('back')}</button><span class="grow"></span><div class="fpill">${spk}<button class="ibtn" data-d="ask" aria-label="问 AI">${ico('spark')}</button></div></div>
+    const noteBtn = isStudy ? `<button class="ibtn" data-d="note" aria-label="笔记">${ico('edit')}</button>` : '';
+    return `<div class="dtl" data-cid="${esc(it.course)}" role="dialog" aria-modal="true" aria-label="${isStudy ? '详细学习' : '详细解答'}">
+      <div class="dtl-bar"><button class="fbtn" data-d="back" aria-label="返回">${ico('back')}</button><span class="grow"></span><div class="fpill">${spk}${noteBtn}<button class="ibtn" data-d="ask" aria-label="问 AI">${ico('spark')}</button></div></div>
       <div class="dtl-sc" tabindex="-1"><div class="dtl-in">
-        <div class="dtl-k"><i class="cdot" style="--c:${c.color}"></i><span>${esc(sec.title)}</span></div>
+        <div class="dtl-k"><i class="cdot" style="--c:${c.color}"></i><span>${esc(sec.title)}</span>${isStudy ? '<span class="dtl-badge">详细学习</span>' : ''}${mastery && mastery.st !== 'none' ? mTag(mastery.st) : ''}</div>
         <h2 class="pt">${esc(it.title || plain(it.q).slice(0, 40) || TYPE_LABEL[it.t])}</h2>
+        ${isStudy && meta ? `<div class="dtl-meta"><span class="kps-tag">${ico('clock')}${esc(meta.readTime)}</span>${meta.tags.map(t => `<span class="kps-tag">${esc(t)}</span>`).join('')}</div>` : ''}
+        ${isStudy && it.q ? `<div class="dtl-kpq"><div class="dtl-kpqh">${ico('check')}核心要点</div><div class="md">${md(it.q)}</div></div>` : ''}
         <div class="md dtl-md">${Detail.md(it[k])}</div>
+        ${isStudy ? `<div class="dtl-foot">
+          ${p.pk && p.g == null ? `<div class="dtl-rate"><button class="btn soft" data-d="rate" data-g="1">${ico('clock')}还没懂 · 重学</button><button class="btn pri" data-d="rate" data-g="3">${ico('check')}学懂了</button></div>` : ''}
+          ${pracBlock}
+          <div class="dtl-tools"><button class="btn soft sm" data-d="note">${ico('edit')}${S().notes?.[it.id] ? '编辑笔记' : '记笔记'}</button><button class="btn soft sm" data-d="ask">${ico('spark')}向 AI 追问</button></div>
+        </div>` : ''}
       </div></div>
     </div>`;
   },
@@ -60,8 +107,27 @@ const Detail = {
     };
     const key = e => { if (e.key === 'Escape' && !VizView.cur && !$('.sheet-wrap')) { e.preventDefault(); close(); } };
     addEventListener('keydown', key);
-    $('.dtl-bar', w).onclick = e => { const d = e.target.closest('[data-d]')?.dataset.d; if (d === 'back') close(); else if (d === 'ask') askAI(p.it, p); else if (d === 'speak') Speech?.toggleDetail?.(p.it, k); };
+    $('.dtl-bar', w).onclick = e => { const d = e.target.closest('[data-d]')?.dataset.d; if (d === 'back') close(); else if (d === 'ask') askAI(p.it, p.pk ? p : null); else if (d === 'note') noteSheet(p.it, p.pk ? p : null); else if (d === 'speak') Speech?.toggleDetail?.(p.it, k); };
+    $('.dtl-sc', w).onclick = e => {
+      const btn = e.target.closest('[data-d]'); if (!btn) return;
+      const d = btn.dataset.d;
+      if (d === 'kp-prac') { close(true); practiceKp(p.it); }
+      else if (d === 'prac-one') { const qid = btn.dataset.qid; if (qid && ITEMS.has(qid)) { close(true); go('session', { kind: 'items', ids: [qid], lab: '课后练：' + (p.it.title || '知识点') }); } }
+      else if (d === 'sec-prac') { const ids = orderPracticeQs(secQs(SECS.get(p.it.sec))).map(q => q.id); if (ids.length) { close(true); go('session', { kind: 'items', ids, lab: '课后练：' + (SECS.get(p.it.sec)?.title || '本节') }); } }
+      else if (d === 'kp-genq') { close(true); genSheet({ sid: p.it.sec, kpN: 0, qN: 3, focus: `围绕知识点「${p.it.title || plain(p.it.q).slice(0, 20)}」出课后练题目，每道题用 @kp ${p.it.title || ''} 标注关联` }); }
+      else if (d === 'kp-newq') { close(true); itemEditSheet({ sid: p.it.sec, type: 'choice', kpId: p.it.id }); }
+      else if (d === 'note') noteSheet(p.it, p.pk ? p : null);
+      else if (d === 'ask') askAI(p.it, p.pk ? p : null);
+      else if (d === 'rate' && p.pk && p.g == null) {
+        const g = +btn.dataset.g;
+        rate(p, g, false);
+        $$('.dtl-rate button', w).forEach(b => { b.disabled = true; b.classList.toggle('on', b === btn); });
+        const pr = $('.dtl-prac', w); if (pr && typeof Motion !== 'undefined') Motion.pop?.(pr, 1.02);
+        toast(g === 1 ? '已安排近期重学，也可以做几道课后练' : '已记录掌握情况，可以开始课后练');
+      }
+    };
     Detail.swipeBack(w, c, close);
+    hydrateCourseImgs(w, p.it.course);
     Detail.cur = close; Detail.el = w; Detail.c = c;
     return c;
   },
@@ -112,32 +178,32 @@ const Detail = {
   },
   /* 卡片外框 → 全屏的共享过渡；from=true 为展开，false 为收回 */
   morph(c, w, sc, b, open, done) {
-    // 外框与位移用两头缓的曲线；透明度按时间线性交叉淡化，保证卡片内容和详解内容都看得见
-    const W = innerWidth, H = innerHeight, E = 'cubic-bezier(.3,0,.15,1)', D = open ? 440 : 380;
+    // 外框与位移用快而稳的缓动；过渡中锁住详解页点击防误触，交叉淡化保证内容不闪空
+    const W = innerWidth, H = innerHeight, E = 'cubic-bezier(.2,.8,.2,1)', D = open ? 190 : 170;
     const box = `inset(${b.top}px ${W - b.r.right}px ${H - b.bot}px ${b.r.left}px round ${b.R}px)`, full = 'inset(0px 0px 0px 0px round 0px)';
     const cardBg = getComputedStyle(b.el).backgroundColor, pageBg = getComputedStyle(document.body).backgroundColor;
     // 卡片的快照放进详解页里，跟着外框一起长大并淡出（收回时反过来淡入）
     const g = b.el.cloneNode(true); g.removeAttribute('data-pk'); g.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
     g.className += ' dtl-ghost'; g.setAttribute('aria-hidden', 'true');
     g.style.cssText = `position:absolute;left:${b.r.left}px;top:${b.r.top}px;width:${b.r.width}px;height:${b.r.height}px;margin:0;transform-origin:0 0;pointer-events:none;box-shadow:none;border-radius:0`;
-    w.append(g); b.el.style.visibility = 'hidden'; w.style.transform = 'none';
+    w.classList.add('morphing'); w.append(g); b.el.style.visibility = 'hidden'; w.style.transform = 'none';
     // 快照以左上角为原点放大到全屏宽，卡片可见部分的顶边对齐屏幕顶边
     const s = W / b.r.width, gIn = 'none', gOut = `translate(${-b.r.left}px,${-b.r.top - (b.top - b.r.top) * s}px) scale(${s})`;
-    const inner = [$('.dtl-sc', w), $('.dtl-bar', w)], dy = Math.min(80, Math.max(24, b.top * .25));
+    const inner = [$('.dtl-sc', w), $('.dtl-bar', w)], dy = Math.min(18, Math.max(6, b.top * .08));
     const kf = (a, z) => open ? [a, z] : [z, a], o = { duration: D, easing: E, fill: 'both' }, lin = { duration: D, easing: 'linear', fill: 'both' };
     const anims = [
       w.animate(kf({ clipPath: box, backgroundColor: cardBg }, { clipPath: full, backgroundColor: pageBg }), o),
       g.animate(kf({ transform: gIn }, { transform: gOut }), o),
-      // 交叉淡化：两层的淡入淡出互相重叠一段，任何时刻卡片里都有内容（不重叠会出现一段空白卡片，看起来像闪了一下）
-      g.animate(open ? [{ opacity: 1 }, { opacity: 0, offset: .4 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 0, offset: .1 }, { opacity: 1, offset: .5 }, { opacity: 1 }], lin),
+      // 交叉淡化：两层的淡入淡出互相重叠，任何时刻都不出现空白卡片
+      g.animate(open ? [{ opacity: 1 }, { opacity: 0, offset: .55 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 1, offset: .55 }, { opacity: 1 }], lin),
       sc.animate(kf({ opacity: 0 }, { opacity: 1 }), o),
       ...inner.flatMap(e => [
         e.animate(kf({ transform: `translateY(${dy}px)` }, { transform: 'none' }), o),
-        e.animate(open ? [{ opacity: 0 }, { opacity: 0, offset: .1 }, { opacity: 1, offset: .5 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0, offset: .45 }, { opacity: 0 }], lin)
+        e.animate(open ? [{ opacity: 0 }, { opacity: 0, offset: .15 }, { opacity: 1, offset: .7 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0, offset: .75 }, { opacity: 0 }], lin)
       ])
     ];
     // 结束（或中途被打断）时清理：去掉快照、恢复卡片、撤掉动画
-    c.endMorph = () => { c.endMorph = null; g.remove(); b.el.style.visibility = ''; anims.forEach(a => a.cancel()); w.style.transform = ''; };
+    c.endMorph = () => { c.endMorph = null; w.classList.remove('morphing'); g.remove(); b.el.style.visibility = ''; anims.forEach(a => a.cancel()); w.style.transform = ''; };
     anims[0].onfinish = () => { if (!c.endMorph) return; c.endMorph(); done?.(); };
     return true;
   },
@@ -241,10 +307,21 @@ function hScrollable(t, stop) {
   }
   return false;
 }
-/* 卡片上的详解入口：只在有内容时出现（知识点直接可看；题目在作答后才出现） */
+/* 卡片上的详细学习 / 详细解答入口：只在有内容时出现（知识点直接可学；题目在作答后才出现） */
 function detailRow(p, k) {
   const v = p.it[k]; if (!v) return '';
-  return `<button class="drow" data-act="detail" data-k="${k}">${ico('bulb', '', 'fill')}<span class="pl">${k === 'd' ? '详解' : '详细解答'}</span><span class="pv">${esc(plain(v).slice(0, 40))}</span>${ico('chev', 'chev')}</button>`;
+  if (k !== 'd') {
+    return `<button class="drow" data-act="detail" data-k="${k}">${ico('bulb', '', 'fill')}<span class="pl">详细解答</span><span class="pv">${previewHTML(v, 44)}</span>${ico('chev', 'chev')}</button>`;
+  }
+  const meta = kpStudyMeta(v);
+  const metaHtml = [meta.readTime, ...meta.tags.slice(0, 2)].map(t => `<span class="kps-tag">${esc(t)}</span>`).join('');
+  return `<button class="drow kp-study" data-act="detail" data-k="d">
+    <span class="kps-ico">${ico('bookopen', '', 'fill')}</span>
+    <span class="kps-main">
+      <span class="kps-top"><span class="pl">详细学习</span>${metaHtml}<span class="kps-go">开始${ico('chev', 'chev')}</span></span>
+      ${meta.previewHtml ? `<span class="kps-pv">${meta.previewHtml}</span>` : ''}
+    </span>
+  </button>`;
 }
 /* 信息流里向左滑卡片 → 原卡片跟手左移、详解以卡片形态从右侧跟进，松手展开成整页（卡片不在屏幕上时整页推入） */
 (() => {

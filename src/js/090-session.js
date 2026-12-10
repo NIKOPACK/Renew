@@ -29,12 +29,12 @@ function viewSession(pr) {
   $('[data-close-s]', v).onclick = back;
   $('[data-typo]', v).onclick = typoSheet;
   $('[data-speak]', v)?.addEventListener('click', () => Speech?.toggleSession?.());
-  if (same && pr.step !== 'summary') for (const p of Feed.posts.values()) { const el = h(`<article class="post" data-pk="${p.pk}"${p.g != null ? ` data-rg="${p.g}"` : ''}></article>`); el.innerHTML = postHTML(p); $('#feed', v).append(el); }
+  if (same && pr.step !== 'summary') for (const p of Feed.posts.values()) { const el = h(`<article class="post" data-pk="${p.pk}" data-cid="${esc(p.it.course)}"${p.g != null ? ` data-rg="${p.g}"` : ''}></article>`); el.innerHTML = postHTML(p); $('#feed', v).append(el); hydrateCourseImgs(el, p.it.course); }
   $$('[data-step]', v).forEach(b => b.onclick = () => { if (b.dataset.step === pr.step) return; const np = { ...pr, step: b.dataset.step }; delete np.only; Nav.fx = stepDir(pr.step, np.step); Nav.stack[Nav.stack.length - 1].params = np; render(true); });
   const feed = $('#feed');
   if (pr.step === 'summary') { feed.append(summaryCard(pr)); return; }
   for (; Feed.rendered < Math.min(Feed.queue.length, 5); Feed.rendered++) feed.append(makePost(Feed.queue[Feed.rendered]));
-  if (Feed.rendered >= Feed.queue.length) feed.append(endCard(pr));
+  syncEndCard();
   Feed.obs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) moreFeed(); }, { rootMargin: '900px' });
   Feed.obs.observe($('.sentinel', v));
   feed.addEventListener('click', onFeedClick);
@@ -46,12 +46,22 @@ function updateSessionBar() {
 }
 /* 去掉结束卡片（连同外面的卡片框） */
 const dropEnd = feed => { const e = $('.endc', feed); if (e) (e.parentElement?.matches('article.post:not([data-pk])') ? e.parentElement : e).remove(); };
+function sessionCompleted() {
+  if (!Feed.queue.length) return true;
+  return Feed.rendered >= Feed.queue.length && Feed.posts.size >= Feed.queue.length && [...Feed.posts.values()].every(p => p.g != null);
+}
+function syncEndCard() {
+  const feed = $('#feed'); if (!feed || !Feed.params || Feed.params.step === 'summary') return;
+  if (Feed.params === Daily.pr && Feed.rendered >= Feed.queue.length) homeSlotRest(feed);
+  if (sessionCompleted()) { if (!$('.endc', feed)) feed.append(endCard(Feed.params)); }
+  else dropEnd(feed);
+}
 function moreFeed() {
   const feed = $('#feed'); if (!feed || Feed.params?.step === 'summary') return;
   const end = Math.min(Feed.queue.length, Feed.rendered + 5);
   const daily = Feed.params === Daily.pr; // 首页学习流里穿插自己的卡片
   for (; Feed.rendered < end; Feed.rendered++) { dropEnd(feed); feed.append(makePost(Feed.queue[Feed.rendered])); if (daily) homeSlotAfter(feed, Feed.rendered); }
-  if (Feed.rendered >= Feed.queue.length && !$('.endc', feed)) { if (daily) homeSlotRest(feed); feed.append(endCard(Feed.params)); }
+  syncEndCard();
 }
 function makePost(it) {
   const pk = 'p' + (++Feed.seq), st = getSt(it), pr = Feed.params;
@@ -60,7 +70,7 @@ function makePost(it) {
   // 知识点默认直接显示；设置里打开「主动回忆」后，复习时先遮住要点，让学生先回忆再查看（主动回忆比重读记得牢，评分也更准）
   if (it.t === 'kp') p.phase = review && P().recall === true ? 'front' : 'back';
   Feed.posts.set(pk, p);
-  const el = h(`<article class="post" data-pk="${pk}"></article>`); el.innerHTML = postHTML(p); watchPost(el); return Motion.reveal(el);
+  const el = h(`<article class="post" data-pk="${pk}" data-cid="${esc(it.course)}"></article>`); el.innerHTML = postHTML(p); hydrateCourseImgs(el, it.course); watchPost(el); return Motion.reveal(el);
 }
 /* 记下卡片进入屏幕中部的时刻，作为作答用时的起点；顺便趁空闲提前渲染它的详解 */
 function watchPost(el) {
@@ -75,6 +85,7 @@ const rerender = (p, fx, arg) => {
   const a = document.activeElement, sel = a !== el && el.contains(a) ? focusSel(a) : null;
   if (p.g != null) el.dataset.rg = String(p.g); else delete el.dataset.rg;
   el.innerHTML = postHTML(p);
+  hydrateCourseImgs(el, p.it.course);
   if (sel != null) { const b = sel ? $(sel, el) : null; if (b && !b.disabled) b.focus({ preventScroll: true }); else { el.tabIndex = -1; el.focus({ preventScroll: true }); } }
   if (fx) postFx(el, p, fx, arg, hadFoot);
 };
@@ -123,7 +134,7 @@ function rate(p, g, manual) {
     p.requeued = true; rq[it.id] = (rq[it.id] || 0) + 1; Feed.queue.splice(Math.min(Feed.queue.length, Feed.rendered + 3), 0, it);
     if (Feed.rendered < Feed.queue.length) { dropEnd($('#feed') || document); if (Feed.queue.length - Feed.rendered <= 1) moreFeed(); }
   }
-  saveSrs(it.course); saveState(); rerender(p, p.auto != null && first ? 'ans' : 'rate'); updateSessionBar(); if (first) dailyRated(g);
+  saveSrs(it.course); saveState(); rerender(p, p.auto != null && first ? 'ans' : 'rate'); updateSessionBar(); syncEndCard(); if (first) dailyRated(g);
   if (manual && P().autoNext !== false && !(g === 1 && isQ(it))) advance(p); // 题目没记住：先停在本卡标错因
 }
 function onFeedClick(e) {
@@ -145,6 +156,12 @@ function onFeedClick(e) {
   if (act === 'cause-ai') return diagnoseCause(p);
   if (act === 'orig') { Files.get(it.img).then(b => { if (!b) return toast('原图不在这台设备上'); const u = URL.createObjectURL(b); imgSheet(u).onclose = () => URL.revokeObjectURL(u); }); return; }
   if (act === 'ask') return askAI(it, p);
+  if (act === 'kp-prac') return practiceKp(it);
+  if (act === 'kp-genq') return genSheet({ sid: it.sec, kpN: 0, qN: 3, focus: `围绕知识点「${it.title || plain(it.q).slice(0, 20)}」出题，每道题用 @kp ${it.title || ''} 标注关联` });
+  if (act === 'recall-kp') { const kp = ITEMS.get(t.dataset.kid); if (kp) kpRecallSheet(kp, it, { startRevealed: p.auto === true && p.g !== 1 }); return; }
+  if (act === 'link-kp') return linkKpSheet(it, p);
+  if (act === 'expand-kp') return expandFromQuestion(it);
+  if (act === 'expand-var') return variantSheet([it.id]);
   if (act === 'opt') {
     const i = +t.dataset.i;
     if (it.t === 'multi') { p.picks.has(i) ? p.picks.delete(i) : p.picks.add(i); Motion.haptic(); rerender(p, 'pick', i); return; }

@@ -1,13 +1,13 @@
 /* ============ 导航 ============ */
 const Nav = { stack: [], tab: 'today' };
 /* AI 放在中间、做成圆形按钮：它从底部整屏升起（和其它标签的左右切换不同），更像一个「动作」而不是并列的页面 */
-const TAB_META = { today: ['home', '今日'], library: ['book', '课程'], ai: ['spark', 'AI'], notebook: ['notebook', '笔记'], review: ['calendar', '记录'] };
+const TAB_META = { today: ['home', '今日'], library: ['book', '课程'], ai: ['spark', 'AI 助手'], notebook: ['notebook', '笔记'], review: ['calendar', '学习记录'] };
 function renderTabbar() {
   $$('.tabbar button').forEach(b => {
     const on = b.dataset.tab === Nav.tab;
     if (b.firstElementChild && on === b.hasAttribute('aria-current')) return;
     const [i, l] = TAB_META[b.dataset.tab];
-    b.innerHTML = b.dataset.tab === 'ai' ? `<span class="aic">${ico(i, '', 'fill')}</span>` : `${ico(i, '', on ? 'fill' : '')}<span>${l}</span>`;
+    b.innerHTML = b.dataset.tab === 'ai' ? `<span class="aic">${ico(i, '', 'fill')}</span><span class="tl">${l}</span>` : `${ico(i, '', on ? 'fill' : '')}<span>${l}</span>`;
     b.dataset.tip = l;
     b.setAttribute('aria-label', l);
     on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
@@ -51,6 +51,7 @@ function render(anim, restore) {
   document.body.classList.toggle('aiv', top.view === 'ai');
   const fn = { today: viewToday, library: viewLibrary, course: viewCourse, section: viewSection, review: viewReview, ai: viewAI, settings: viewSettings, session: viewSession, materials: viewMaterials, notebook: viewNotebook, cmats: viewCourseMats, material: viewMaterial, notes: viewNotes, note: viewNote, search: viewSearch, insight: viewInsight, rvhub: viewRvhub, wrongbook: viewWrongbook, capture: viewCapture }[top.view];
   fn(top.params || {});
+  hydrateCourseImgs(v);
   renderTabbar(); updatePill();
   if (anim && had && !InputMode.mouse && (!document.activeElement || document.activeElement === document.body)) navFocus(v, restore ? top.fk : null);
   v.classList.toggle('enter', !!anim);

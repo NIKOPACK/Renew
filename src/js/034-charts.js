@@ -26,7 +26,12 @@ function chartLine(o) {
     return `<line class="ch-r" x1="${P.l}" x2="${CW - P.r}" y1="${f(yy)}" y2="${f(yy)}"/><text class="ch-t ch-rl" x="${CW - P.r}" y="${f(ly)}" text-anchor="end">${esc(r.label)}</text>`; }).join('');
   const vref = (o.vrefs || []).map(r => `<line class="ch-r" x1="${f(sx(r.x))}" x2="${f(sx(r.x))}" y1="${P.t}" y2="${P.t + ih}"/><text class="ch-t ch-rl" x="${f(sx(r.x)) - 4}" y="${P.t + ih - 5}" text-anchor="end">${esc(r.label)}</text>`).join('');
   const lines = (o.lines || []).map(l => `<path d="${path(l.pts)}" fill="none" stroke="${l.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" opacity="${l.op ?? 1}"/>`).join('');
-  const dots = (o.dots || []).map(d => `<circle cx="${f(sx(d.x))}" cy="${f(sy(d.y))}" r="4.5" fill="${d.hollow ? 'var(--surface)' : d.color}" stroke="${d.hollow ? d.color : 'var(--surface)'}" stroke-width="2"/>`).join('');
+  const singleDots = (o.lines || []).flatMap(l => {
+    const pts = l.pts.filter(Boolean); if (pts.length !== 1) return [];
+    const [x, y] = pts[0]; if ((o.dots || []).some(d => Math.abs(d.x - x) < 1e-6 && Math.abs(d.y - y) < 1e-6)) return [];
+    return [{ x, y, color: l.color }];
+  });
+  const dots = [...(o.dots || []), ...singleDots].map(d => `<circle cx="${f(sx(d.x))}" cy="${f(sy(d.y))}" r="4.5" fill="${d.hollow ? 'var(--surface)' : d.color}" stroke="${d.hollow ? d.color : 'var(--surface)'}" stroke-width="2"/>`).join('');
   const guides = (o.guides || []).map(g => `<line class="ch-gd" x1="${f(sx(g.x))}" x2="${f(sx(g.x))}" y1="${f(sy(g.y) + 5)}" y2="${f(P.t + ih)}"/>`).join('');
   const notes = (o.notes || []).map(n => `<text class="ch-t ch-nt${n.strong ? ' s' : ''}" x="${f(sx(n.x) + (n.dx || 0))}" y="${f(sy(n.y) + (n.dy || 0))}" text-anchor="${n.anchor || 'start'}">${esc(n.text)}</text>`).join('');
   Charts.reg.set(id, { o, sx, sy, ih, t: P.t });

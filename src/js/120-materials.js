@@ -222,7 +222,7 @@ const Runner = {
         const existing = secItems(sec).map(x => x.title || plain(x.q).slice(0, 18)).join('；');
         this.ctl = new AbortController();
         const { text } = await AI.fn(genPrompt({ course: c, chap: CHAPS.get(sec.chap), sec, kpN: dens.kp, qN: dens.q, material, existing, hasImages: images.length > 0, focus: '忠实贴合所给教材本节的脉络、定义口径、符号记法与核心例题；在此基础上合理扩展直观类比、图示、略去步骤的推导、易错辨析与变式练习；超出原书的延伸用 [!note] 标注' }), { signal: this.ctl.signal, cache: false, ...(images.length ? { images } : {}) });
-        const r = parseDSL(text, sec.id); if (!r.items.length) throw new Error('没有解析出内容');
+        const r = parseDSL(text, sec.id, 'g', { extraKps: secKps(sec) }); if (!r.items.length) throw new Error('没有解析出内容');
         saveItems(sec.id, r.items); step.st = 'done'; step.n = r.items.length;
       } catch (e) {
         step.st = e?.code === 'cancelled' ? 'wait' : 'err'; step.msg = e?.code ? AI.err(e) : String(e?.message || e);
@@ -275,18 +275,92 @@ async function importFiles(files, opt = {}) {
   try {
     for (const f of others) {
       const ext = (f.name.split('.').pop() || '').toLowerCase();
-      if (ext === 'json') { b.msg('正在读取 ' + f.name); const data = JSON.parse(await f.text()); if (isCoursePack(data)) { importPack(data); continue; } if (isBackup(data)) { b.s.close(); return importData(data); } toast('无法识别的 JSON 文件：' + f.name); continue; }
+      if (ext === 'zip' || ext === 'renew' || /zip/i.test(f.type)) {
+        b.msg('正在解压 ' + f.name);
+        const baseName = f.name.replace(/\.(?:renew\.zip|renew|zip)$/i, '');
+        const pack = await parseZipCourse(await f.arrayBuffer(), baseName);
+        const res = importPack(pack, baseName);
+        if (res?._assetsReady) await res._assetsReady;
+        if (pack._errors?.length) setTimeout(() => toast(`已跳过 ${pack._errors.length} 张格式有误的卡片：${pack._errors[0]}`), 400);
+        continue;
+      }
+      if (ext === 'json') {
+        b.msg('正在读取 ' + f.name);
+        const data = JSON.parse(await f.text());
+        if (isCoursePack(data)) {
+          const res = importPack(data);
+          if (res?._assetsReady) await res._assetsReady;
+          continue;
+        }
+        if (isBackup(data)) { b.s.close(); return importData(data); }
+        toast('无法识别的 JSON 文件：' + f.name); continue;
+      }
       if (['csv', 'tsv'].includes(ext)) { const t = await f.text(); b.s.close(); return csvImportSheet(t, f.name); }
       if (['txt', 'md', 'markdown'].includes(ext)) {
         const t = await f.text();
-        if (/^::\s*(kp|note|choice|multi|tf|qa|cloze|think)\b/m.test(t) || /^@course|^@chapter/m.test(t)) {
-          courseTexts.push({ name: f.name.replace(/\.[^.]+$/, ''), text: t });
+        if (isCourseDSLText(t)) {
+          courseTexts.push({ name: f.name.replace(/(\.renew)?\.[^.]+$/, ''), text: t });
           continue;
         }
       }
       const m = await ingestFile(f, b.msg); if (m) made.push(m);
     }
-    if (imgs.length) made.push(await ingestImages(imgs, '', b.msg));
+    // 同时选中课程源码（.md / .txt）与本地配图时，把源码引用到的图片打包为课程资产
+    let looseImgs = imgs;
+    if (courseTexts.length && imgs.length) {
+      const imgByName = new Map();
+      for (const im of imgs) {
+        imgByName.set(im.name, im);
+        imgByName.set(im.name.toLowerCase(), im);
+      }
+      const usedImgs = new Set();
+      const matchedAssets = {};
+      const matchFile = raw => {
+        const clean = String(raw || '').trim().split(/[?#]/)[0];
+        const base = clean.split('/').pop();
+        return base && (imgByName.get(base) || imgByName.get(base.toLowerCase()));
+      };
+      const hasCourse = courseTexts.some(x => /^@course|^@chapter/m.test(x.text) || /^\s*(?:\ufeff)?---[\s\S]{1,1200}\n---/m.test(x.text));
+      const groups = [];
+      if (hasCourse) {
+        const byId = new Map(); let lastId = '';
+        for (const x of courseTexts) {
+          const m = x.text.match(/^@course\s+([^\s|]+)/m) || x.text.match(/^id\s*:\s*["']?([^\s"'\n]+)/m);
+          const id = m ? m[1] : (lastId || x.name); lastId = id;
+          const g = byId.get(id) || { name: x.name, parts: [] }; g.parts.push(x.text); byId.set(id, g);
+        }
+        groups.push(...byId.values());
+      } else groups.push({ name: courseTexts[0].name, parts: courseTexts.map(x => x.text) });
+      const ensurePackAsset = async (im, prefix = 'a') => {
+        if (!im._assetKey) {
+          const blob = await shrinkImage(im, prefix === 'cov' ? 960 : 1600);
+          im._assetKey = prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+          matchedAssets[im._assetKey] = { type: blob.type || 'image/jpeg', data: await blobToB64(blob), name: im.name };
+          usedImgs.add(im);
+        }
+        return 'asset:' + im._assetKey;
+      };
+      for (const g of groups) {
+        const txt = g.parts.join('\n\n');
+        if (!/^@course|^@chapter|^\s*(?:\ufeff)?---/m.test(txt)) { importCardText(txt, g.name); continue; }
+        const c = parseCourseDSL(txt), errs = c._errors || [];
+        if (!c.title) c.title = g.name || '导入的课程';
+        if (c.cover) { const im = matchFile(c.cover); if (im) c.cover = await ensurePackAsset(im, 'cov'); }
+        const pend = [];
+        mapCourseMedia(c, raw => { const im = matchFile(raw); if (im) pend.push(im); return raw; });
+        for (const im of pend) await ensurePackAsset(im);
+        mapCourseMedia(c, raw => { const im = matchFile(raw); return im && im._assetKey ? 'asset:' + im._assetKey : raw; });
+        let total = 0;
+        c.chapters.forEach(ch => ch.sections.forEach(s => { total += s.items.length; s.items.forEach(it => delete it.id); }));
+        if (!total && !c.chapters.length) { toast(errs[0] || '没有解析出课程内容'); continue; }
+        const res = importPack({ format: 'renew-course', v: 2, course: c, assets: matchedAssets }, g.name);
+        if (res?._assetsReady) await res._assetsReady;
+        if (errs.length) setTimeout(() => toast(`已跳过 ${errs.length} 张格式有误的卡片：${errs[0]}`), 400);
+      }
+      courseTexts.length = 0;
+      looseImgs = imgs.filter(im => !usedImgs.has(im));
+    }
+    if (looseImgs.length) made.push(await ingestImages(looseImgs, '', b.msg));
   } catch (e) { b.s.close(); return toast('导入失败：' + (e.message || e)); }
   b.s.close();
   if (courseTexts.length) {

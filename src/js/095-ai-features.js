@@ -4,7 +4,7 @@ async function genDetail(p) {
   const btn = $(`[data-pk="${p.pk}"] [data-act="gen-d"]`); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>生成中…'; }
   try {
     const { text } = await AI.fn(`你是「${c.title}」的老师。为下面这个知识点写「详解」，帮助学生真正理解：讲清原理或原因，给出例子，指出易错点。300~600 字，Markdown，公式用 $...$，表格不超过 4 列。只输出详解正文。\n小节：${sec.title}\n知识点：${it.title}\n要点：\n${it.q}`, { cache: false });
-    patchItem(it, { d: text.trim() }); p.open = true; rerender(p); toast('详解已保存');
+    patchItem(it, { d: text.trim() }); p.open = true; rerender(p); toast('详细学习已保存');
   } catch (e) { toast(AI.err(e)); rerender(p); }
 }
 async function fixItem(p) {
@@ -92,8 +92,8 @@ function genSheet({ sid, kpN, qN, focus = '', weak = false }) {
     out.innerHTML = `<div class="prog"><span class="spin"></span>AI 正在阅读资料并编写…（通常 30 秒到 2 分钟）</div>`; go.disabled = true; stop.hidden = false; ctl = new AbortController();
     try {
       const { text, truncated } = await AI.fn(prompt, { signal: ctl.signal, ...(m.images.length ? { images: m.images } : {}), cache: false, onText: ({ text }) => { $('.prog', out) && ($('.prog', out).innerHTML = `<span class="spin"></span>已写好 ${(text.match(/^::/gm) || []).length} 张…`); } });
-      showGenerated(out, parseDSL(text, sid), sec, truncated, s);
-    } catch (e) { out.innerHTML = `<p class="small" style="color:var(--bad)">${esc(AI.err(e))}</p>`; if (e?.text) { const r = parseDSL(e.text, sid); if (r.items.length) showGenerated(out, r, sec, true, s); } }
+      showGenerated(out, parseDSL(text, sid, 'g', { extraKps: secKps(sec) }), sec, truncated, s);
+    } catch (e) { out.innerHTML = `<p class="small" style="color:var(--bad)">${esc(AI.err(e))}</p>`; if (e?.text) { const r = parseDSL(e.text, sid, 'g', { extraKps: secKps(sec) }); if (r.items.length) showGenerated(out, r, sec, true, s); } }
     go.disabled = false; stop.hidden = true;
   };
 }
@@ -110,9 +110,10 @@ function showGenerated(out, res, sec, truncated, s) {
 }
 function importSheet(sid) {
   const body = h(`<div style="display:flex;flex-direction:column;gap:12px"><label class="field"><span>卡片文本（:: 开头的格式，可从其他 AI 复制回来）</span><textarea class="inp" id="im-t" style="min-height:220px"></textarea></label><div class="acts"><button class="btn pri" id="im-go">解析</button><button class="btn" id="im-spec">复制格式说明</button></div><div id="im-out"></div></div>`);
-  const s = sheet('导入到「' + SECS.get(sid).title + '」', body);
+  const sec = SECS.get(sid);
+  const s = sheet('导入到「' + sec.title + '」', body);
   $('#im-spec', body).onclick = () => copyText(DSL_SPEC, '格式说明已复制');
-  $('#im-go', body).onclick = () => showGenerated($('#im-out', body), parseDSL($('#im-t', body).value, sid, 'i'), SECS.get(sid), false, s);
+  $('#im-go', body).onclick = () => showGenerated($('#im-out', body), parseDSL($('#im-t', body).value, sid, 'i', { extraKps: secKps(sec) }), sec, false, s);
 }
 function batchGenSheet(c) {
   const empties = courseSecs(c).filter(s => secStatus(s) === 'empty');
@@ -128,7 +129,7 @@ function batchGenSheet(c) {
       row.innerHTML = '<span class="spin" style="width:14px;height:14px;border-width:2px"></span> 生成中'; ctl = new AbortController();
       try {
         const { text } = await AI.fn(genPrompt({ course: c, chap: CHAPS.get(sec.chap), sec, kpN: Math.max(3, Math.min(8, sec.points.length || 4)), qN: 4 }), { signal: ctl.signal, cache: false });
-        const r = parseDSL(text, sec.id); if (r.items.length) { saveItems(sec.id, r.items); row.textContent = `完成：${r.items.length} 个`; $(`[data-s="${sec.id}"] .sti`, body).dataset.s = 'todo'; } else row.textContent = '没有解析出内容';
+        const r = parseDSL(text, sec.id, 'g', { extraKps: secKps(sec) }); if (r.items.length) { saveItems(sec.id, r.items); row.textContent = `完成：${r.items.length} 个`; $(`[data-s="${sec.id}"] .sti`, body).dataset.s = 'todo'; } else row.textContent = '没有解析出内容';
       } catch (e) { row.textContent = AI.err(e); if (e?.code === 'cancelled' || e?.code === 'not_granted') break; if (e?.code === 'rate_limited') await sleep(8000); }
     }
     $('#bg-stop', body).hidden = true; toast('批量生成结束'); logEvent('批量生成 ' + c.title);

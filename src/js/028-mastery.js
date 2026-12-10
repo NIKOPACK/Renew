@@ -38,8 +38,89 @@ function betaQ(p, a, b) {
   return (lo + hi) / 2;
 }
 
-/* --- 证据汇总 --- */
-const kpsOf = it => (it?.kps || []).filter(id => ITEMS.get(id)?.t === 'kp');
+/* --- 证据汇总 & 知识点↔题目关联 --- */
+const kpsOf = it => (it?.kps || []).filter(id => { const k = ITEMS.get(id); return k && k.t === 'kp' && visible(k); });
+function kpTitleTokens(title) {
+  const s = String(title || '').replace(/^\d+(?:\.\d+)*\s*/, '').trim();
+  if (!s) return [];
+  const raw = s.split(/[\s,，、；;：:（）()【】\[\]《》"'“”‘’/\-—·]+|[与和及的]/g).map(x => x.trim().toLowerCase()).filter(x => x.length >= 2);
+  const full = s.toLowerCase();
+  if (full.length >= 2 && !raw.includes(full)) raw.unshift(full);
+  return [...new Set(raw)];
+}
+const itemSearchText = it => `${it.title || ''} ${it.q || ''} ${(it.o || []).join(' ')} ${it.x || ''}`.toLowerCase();
+function inferKpIdsForQ(qIt, sec) {
+  const kps = secKps(sec);
+  if (!kps.length) return [];
+  if (kps.length === 1) return [kps[0].id];
+  const scored = new Map(kps.map(k => [k.id, 0]));
+  if (!qIt.pr) {
+    const list = secItems(sec), qi = list.indexOf(qIt);
+    for (let i = qi - 1; i >= 0; i--) {
+      if (list[i].t === 'kp') { scored.set(list[i].id, (scored.get(list[i].id) || 0) + 10); break; }
+    }
+  }
+  const hay = itemSearchText(qIt);
+  for (const k of kps) {
+    let sc = 0;
+    for (const tok of kpTitleTokens(k.title)) if (hay.includes(tok)) sc += tok.length >= 4 ? 3 : 2;
+    if (sc) scored.set(k.id, (scored.get(k.id) || 0) + sc);
+  }
+  const ranked = [...scored.entries()].filter(([, sc]) => sc > 0).sort((a, b) => b[1] - a[1]);
+  return ranked.length ? ranked.slice(0, 2).map(([id]) => id) : [];
+}
+function questionKps(qIt) {
+  if (!qIt || !isQ(qIt)) return { explicit: [], inferred: [], all: [], isInferred: false };
+  const explicit = kpsOf(qIt).map(id => ITEMS.get(id)).filter(Boolean);
+  if (explicit.length) return { explicit, inferred: [], all: explicit, isInferred: false };
+  const sec = SECS.get(qIt.sec); if (!sec) return { explicit: [], inferred: [], all: [], isInferred: false };
+  const inferred = inferKpIdsForQ(qIt, sec).map(id => ITEMS.get(id)).filter(Boolean);
+  return { explicit: [], inferred, all: inferred, isInferred: inferred.length > 0 };
+}
+function kpQuestions(kpIt) {
+  if (!kpIt || kpIt.t !== 'kp') return { explicit: [], inferred: [], all: [], isInferred: false };
+  const explicit = [];
+  for (const it of ITEMS.values()) {
+    if (it.course === kpIt.course && isQ(it) && visible(it) && kpsOf(it).includes(kpIt.id)) explicit.push(it);
+  }
+  explicit.sort((a, b) => (a.sec === kpIt.sec ? 0 : 1) - (b.sec === kpIt.sec ? 0 : 1));
+  if (explicit.length) return { explicit, inferred: [], all: explicit, isInferred: false };
+  const sec = SECS.get(kpIt.sec); if (!sec) return { explicit: [], inferred: [], all: [], isInferred: false };
+  const kps = secKps(sec), qs = secQs(sec);
+  if (!qs.length) return { explicit: [], inferred: [], all: [], isInferred: false };
+  if (kps.length === 1 && kps[0].id === kpIt.id) return { explicit: [], inferred: qs, all: qs, isInferred: true };
+  const inferred = qs.filter(q => !kpsOf(q).length && inferKpIdsForQ(q, sec).includes(kpIt.id));
+  return { explicit: [], inferred, all: inferred, isInferred: inferred.length > 0 };
+}
+function orderPracticeQs(list) {
+  const rank = q => {
+    const s = getSt(q);
+    if (!s) return q.src === 'variant' ? 0 : 1;
+    if (s.lapses && !s.cl) return 2;
+    if (q.src === 'variant') return 3;
+    return s.lr === 1 ? 4 : 5;
+  };
+  return [...list].sort((a, b) => rank(a) - rank(b));
+}
+function relatedQuestions(qIt, limit = 8) {
+  if (!qIt || !isQ(qIt)) return { items: [], kps: [], hasVariants: false, scope: 'kp' };
+  const { all: kps } = questionKps(qIt);
+  const seen = new Set([qIt.id]), vars = [], pool = [];
+  for (const it of ITEMS.values()) {
+    if (it.of === qIt.id && visible(it) && !seen.has(it.id)) { seen.add(it.id); vars.push(it); }
+  }
+  for (const kp of kps) {
+    for (const q of kpQuestions(kp).all) {
+      if (!seen.has(q.id)) { seen.add(q.id); pool.push(q); }
+    }
+  }
+  if (vars.length || pool.length) {
+    return { items: [...orderPracticeQs(vars), ...orderPracticeQs(pool)].slice(0, limit), kps, hasVariants: vars.length > 0, scope: 'kp' };
+  }
+  const sec = SECS.get(qIt.sec);
+  const fallback = sec ? orderPracticeQs(secQs(sec).filter(q => !seen.has(q.id))).slice(0, limit) : [];
+  return { items: fallback, kps, hasVariants: false, scope: 'section' };
+}
 function newEv() { return { a: 1, b: 1, n: 0, raw: 0, ok: 0, last: 0, recent: [] }; }
 function addEv(e, ok, w, t, k = 1) { if (ok) e.a += w; else e.b += w; e.n += w; e.raw += k; if (ok) e.ok += k; e.last = Math.max(e.last, t); }
 /* 一次性算出所有小节与知识点的证据；作答记录有变化时缓存失效 */
@@ -73,7 +154,8 @@ function judge(e, mem) {
 }
 function secMastery(sec) { return judge(evidence().sec.get(sec.id), memOf(secItems(sec))); }
 function kpMastery(it) {
-  const linked = secQs(SECS.get(it.sec)).filter(q => kpsOf(q).includes(it.id));
+  const linked = [];
+  for (const q of ITEMS.values()) if (q.course === it.course && isQ(q) && visible(q) && kpsOf(q).includes(it.id)) linked.push(q);
   return judge(evidence().kp.get(it.id), memOf([it, ...linked]));
 }
 /* 一门课的学情：每个小节、有证据的知识点、薄弱列表、错因分布 */

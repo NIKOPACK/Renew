@@ -5,25 +5,44 @@ const VizView = {
   open(fig) {
     const src = $('.vz-fr:not([hidden]) svg', fig) || $('.vz-stage > svg', fig) || $('svg', fig); if (!src || src.closest('button')) return;
     const vb = src.viewBox.baseVal, bw = vb.width || src.getBBox().width, bh = vb.height || src.getBBox().height;
-    const w = h(`<div class="vzv" role="dialog" aria-label="查看图示">
-      <div class="vzv-sc"><div class="vzv-in viz"></div></div>
+    const svg = src.cloneNode(true); svg.removeAttribute('style');
+    VizView._mount({
+      label: '查看图示', cls: 'viz', bw, bh, node: svg,
+      resize(w, h) { svg.setAttribute('width', w); svg.setAttribute('height', h); }
+    });
+  },
+  openImg(imgEl) {
+    const url = imgEl?.currentSrc || imgEl?.src; if (!url) return;
+    const bw = imgEl.naturalWidth || imgEl.clientWidth || 800, bh = imgEl.naturalHeight || imgEl.clientHeight || 600;
+    const pic = document.createElement('img'); pic.src = url; pic.alt = imgEl.alt || '插图'; pic.draggable = false;
+    const cap = imgEl.closest('.cfig')?.querySelector('figcaption')?.textContent || (imgEl.alt && !/^(?:插图|配图|image|img)$/i.test(imgEl.alt) ? imgEl.alt : '');
+    VizView._mount({
+      label: '查看图片', cls: 'vzv-img', bw, bh, node: pic, cap,
+      resize(w, h) { pic.style.width = w + 'px'; pic.style.height = h + 'px'; }
+    });
+  },
+  _mount({ label, cls, bw, bh, node, cap = '', resize }) {
+    const w = h(`<div class="vzv" role="dialog" aria-label="${esc(label)}">
+      <div class="vzv-sc"><div class="vzv-in ${cls}"></div></div>
+      ${cap ? `<div class="vzv-cap">${esc(cap)}</div>` : ''}
       <div class="vzv-bar"><button class="ibtn" data-z="close" aria-label="关闭">${ico('close')}</button><span class="grow"></span>
         <button class="ibtn" data-z="out" aria-label="缩小">${ico('minus')}</button><button class="vzv-pct" data-z="fit" aria-label="适合屏幕">100%</button><button class="ibtn" data-z="in" aria-label="放大">${ico('plus')}</button></div>
     </div>`);
-    const sc = $('.vzv-sc', w), inner = $('.vzv-in', w), svg = src.cloneNode(true), pct = $('.vzv-pct', w);
-    svg.removeAttribute('style'); inner.append(svg); document.body.append(w); document.body.classList.add('vzv-on');
+    const sc = $('.vzv-sc', w), inner = $('.vzv-in', w), pct = $('.vzv-pct', w);
+    inner.append(node); document.body.append(w); document.body.classList.add('vzv-on');
     const fit = () => Math.max(.1, Math.min((sc.clientWidth - 32) / bw, (sc.clientHeight - 32) / bh, 4));
     let s = 0;
+    const r = n => Math.round(n * 10) / 10;
     const set = (ns, fx = sc.clientWidth / 2, fy = sc.clientHeight / 2) => {
       if (!w.isConnected) return;
       ns = Math.max(fit() * .5, Math.min(ns, 12));
       const ox = sc.scrollLeft + fx - inner.offsetLeft, oy = sc.scrollTop + fy - inner.offsetTop, k = s ? ns / s : 1;
-      s = ns; svg.setAttribute('width', r(bw * s)); svg.setAttribute('height', r(bh * s));
-      inner.style.width = r(bw * s) + 'px'; inner.style.height = r(bh * s) + 'px';
+      s = ns; const cw = r(bw * s), ch = r(bh * s);
+      resize(cw, ch);
+      inner.style.width = cw + 'px'; inner.style.height = ch + 'px';
       sc.scrollLeft = inner.offsetLeft + ox * k - fx; sc.scrollTop = inner.offsetTop + oy * k - fy;
       pct.textContent = Math.round(s / fit() * 100) + '%';
     };
-    const r = n => Math.round(n * 10) / 10;
     const raf = requestAnimationFrame(() => set(fit()));
     let closing = false;
     const close = () => {
@@ -98,6 +117,8 @@ document.addEventListener('click', e => {
   }
   const f = e.target.closest('figure.viz');
   if (f && !e.target.closest('a,button,input,output,canvas,.vzv,.vz-cz,.vz-bar,.vz-ctl,.vz-mode,.vz-vals') && !f.classList.contains('is3d')) VizView.open(f);
+  const cimg = e.target.closest('.cfig img, .cimg-inl');
+  if (cimg && !e.target.closest('.vzv,button,a') && (cimg.currentSrc || cimg.src)) VizView.openImg(cimg);
 });
 
 /* ============ 可交互的函数图像：拖滑块实时重画、读数和提示跟着变；旋转体 3D 可以拖动旋转 ============ */

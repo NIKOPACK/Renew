@@ -75,9 +75,9 @@ async function diagnoseCause(p) {
 }
 
 /* ============ 题目 → 知识点 ============ */
-/* 只能从本小节已有的知识点卡里选；本节只有一个知识点时直接关联，不调用模型；你改过的不覆盖 */
+/* 只能从本小节已有的知识点卡里选；本节只有一个知识点时直接关联，不调用模型；你改过的和课程源码已标的不覆盖 */
 async function tagSection(sec, signal) {
-  const kps = secKps(sec), qs = secQs(sec).filter(q => q.kpsBy !== 'me' && !(q.kps?.length && q.kpsBy));
+  const kps = secKps(sec), qs = secQs(sec).filter(q => q.kpsBy !== 'me' && !q.kps?.length);
   if (!qs.length || !kps.length) return 0;
   if (kps.length === 1) { for (const q of qs) patchItem(q, { kps: [kps[0].id], kpsBy: 'auto' }); Att.ver++; return qs.length; }
   if (!AI.A) return 0;

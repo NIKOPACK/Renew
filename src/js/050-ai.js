@@ -5,7 +5,7 @@ const AI = {
     try { this.fn = await Platform.ai(); } catch { this.fn = null; }
     this.limits = this.fn ? await this.fn.limits().catch(() => null) : null;
     /* 分析模型（录题识别、盲解、错因、知识点、报告、变式题）：单独设置了就用它，否则用对话模型 */
-    try { const c = await Platform.anConfig?.get(); if (typeof AN_CFG !== 'undefined') AN_CFG = c; this.an = c?.key && c.model ? anWrap(AIClient.create(c)) : null; } catch { this.an = null; }
+    try { const c = await Platform.anConfig?.get(); if (typeof AN_CFG !== 'undefined') AN_CFG = c; this.an = c && !aiConfigProblem(c) ? anWrap(AIClient.create(c)) : null; } catch { this.an = null; }
     this.anLimits = this.an ? await this.an.limits().catch(() => null) : null;
     this.ready = true;
   },
@@ -20,9 +20,9 @@ const AI = {
   /* 分析功能（错因、报告、录题、变式题）：对话模型或分析模型任一可用即可 */
   requireA() { return this.A ? true : this.require(); },
   err(e) {
-    if (e?.an && ['auth', 'quota', 'no_key', 'no_model', 'network', 'timeout'].includes(e.code)) return { timeout: '分析模型长时间没有响应，请检查网络后重试。', auth: '分析模型的 API Key 无效或没有权限，请在「设置 → AI 服务 → 分析模型」里检查。', quota: '分析模型的账户余额或额度不足，请到服务商后台充值，或在设置里把分析模型改为「同对话模型」。', no_key: '分析模型还没有填写 API Key。', no_model: '分析模型还没有选择模型。', network: '连不上分析模型的服务，请检查网络或接口地址。' }[e.code];
+    if (e?.an && ['auth', 'quota', 'no_key', 'no_model', 'bad_base', 'network', 'timeout'].includes(e.code)) return { timeout: '分析模型长时间没有响应，请检查网络后重试。', auth: '分析模型的 API Key 无效或没有权限，请在「设置 → AI 服务 → 分析模型」里检查。', quota: '分析模型的账户余额或额度不足，请到服务商后台充值，或在设置里把分析模型改为「同对话模型」。', no_key: '分析模型还没有填写 API Key。', no_model: '分析模型还没有选择模型。', bad_base: '分析模型的接口地址无效或未填写，请在「设置 → AI 服务 → 分析模型」里检查。', network: '连不上分析模型的服务，请检查网络或接口地址。' }[e.code];
     const m = { not_granted: '你没有允许这个页面使用 Claude，可以在页面的权限菜单里重新打开。', rate_limited: '请求有点频繁，等一会儿再试。', prompt_too_large: '资料太长，请减少页数或分几次生成。', session_expired: '登录已过期，刷新页面后再试。', images_unavailable: '当前环境不能发送图片，请改用文字。', image_rejected: '有图片无法识别，请换成 JPG/PNG。', invalid_json: 'AI 返回的格式不对，请再试一次。', cancelled: '已停止。' };
-    const own = { no_key: '还没有填写 AI 服务的 API Key。', auth: 'API Key 无效或没有权限，请在「设置 → AI 服务」里检查。', quota: '账户余额或额度不足，请到服务商后台充值。', network: '连不上 AI 服务，请检查网络或接口地址。', overloaded: 'AI 服务繁忙，请稍后再试。', refusal: '模型拒绝回答这个请求，换个说法再试。', truncated: '回答太长被截断了，请缩小范围再试。', bad_request: '请求被 AI 服务拒绝' + (e?.detail ? '：' + String(e.detail).slice(0, 120) : '。'), no_model: '还没有选择模型，请在「设置 → AI 服务」里选择。', timeout: 'AI 服务长时间没有响应，请检查网络后重试。' };
+    const own = { no_key: '还没有填写 AI 服务的 API Key。', auth: 'API Key 无效或没有权限，请在「设置 → AI 服务」里检查。', quota: '账户余额或额度不足，请到服务商后台充值。', network: '连不上 AI 服务，请检查网络或接口地址。', overloaded: 'AI 服务繁忙，请稍后再试。', refusal: '模型拒绝回答这个请求，换个说法再试。', truncated: '回答太长被截断了，请缩小范围再试。', bad_request: '请求被 AI 服务拒绝' + (e?.detail ? '：' + String(e.detail).slice(0, 120) : '。'), no_model: '还没有选择模型，请在「设置 → AI 服务」里选择。', bad_base: '接口地址无效或未填写，请在「设置 → AI 服务」里检查。', timeout: 'AI 服务长时间没有响应，请检查网络后重试。' };
     return own[e?.code] || m[e?.code] || (['sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e?.code) ? 'AI 功能在当前环境不可用。' : 'AI 这次没有给出结果，请稍后再试。');
   }
 };
@@ -94,6 +94,7 @@ const DSL_SPEC = `输出格式（纯文本，不要 JSON，不要用代码块包
 ::qa                  问答题：问题；单独一行 "---"；答案；"?? 补充解答"
 ::cloze               填空题：正文中用 {{答案}} 挖空；"?? 详细解答"
 ::think 标题           思考/计算题：题目；每行 ">> 第 n 步提示"；一行 "= 结论"；"?? 详细解答"
+任何练习题在 ?? 解析前可用 "@kp 知识点标题"（多个用 "|" 分隔）显式关联本节或本课的知识点卡（如 "@kp 顺序表的特点"）。
 详解里可以使用提示块（每行以 > 开头），类型：analogy 打个比方、example 例题、warn 易错、exam 怎么考、tip 记忆口诀、why 为什么、key 重点。例如：
 > [!analogy] 打个比方
 > 顺序表像电影院的一排座位……
@@ -123,7 +124,7 @@ ${sec.points?.length ? '本节计划覆盖的知识点：' + sec.points.join('�
 0. 图优先：能用图讲清楚的（结构、过程、步骤、状态变化、对比），在详解里画图代替大段文字，图后只写一两句提示。
 1. 知识点卡（kp）每张讲一个主题。「要点」是必须记住的结论，3~6 行，分点；「详解」要生动、完整：先用 > [!analogy] 打比方或直观解释，再讲清原理和推导，配一个 > [!example] 例子；数据结构、流程、曲线等适合看图的内容用作图代码块（plot / graph / tree / cells）画出来，最后用 > [!warn] 写易错点、> [!exam] 写常见考法，有好记的口诀就加 > [!tip]。
 2. 练习题以理解和记忆为主。每道题都要在 ?? 后写出详细解答：先给答案，再逐步说明理由；选择题要说明每个干扰项错在哪里。计算量大的题改写为 think 类型，用 2~4 步 ">>" 提示思路。
-3. 编排：知识点卡按讲解顺序排列，每 1~2 张知识点卡后紧跟 1 道随堂小测（简单的选择、判断或填空）；然后单独一行 @practice，后面是本节练习。知识点卡约 ${kpN} 张，本节练习约 ${qN} 道，题型多样，覆盖本节所有考点。
+3. 编排：知识点卡按讲解顺序排列，每 1~2 张知识点卡后紧跟 1 道随堂小测（简单的选择、判断或填空）；然后单独一行 @practice，后面是本节练习。知识点卡约 ${kpN} 张，本节练习约 ${qN} 道，题型多样，覆盖本节所有考点。@practice 里的练习题尽量用 "@kp 知识点标题" 标出考查的知识点，方便学完知识点后练习和错题回想。
 4. 公式用 LaTeX（行内 $...$，独立一行 $$...$$）；可以用 **加粗**、列表、表格（不超过 4 列）；代码用 \`\`\` 包裹并尽量简短。
 5. ${material || hasImages
     ? '贴合原教材并合理扩展：主干内容严格遵循所给教材的章节逻辑、术语口径、符号记法、核心定义/定理与例题（原书例题优先改编为随堂小测、think 或练习）；在此基础上合理补充直观类比、矢量/交互图示、略去步骤的推导、反例与易错辨析及变式练习；超出原书的延伸背景用 > [!note] 或 > [!why] 标注「拓展」，绝不冒充原书结论，也不编造原书没有的定理编号或引文；用自己的话凝练表述，不大段照抄原文。'

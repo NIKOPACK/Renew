@@ -8,7 +8,7 @@ function insightRow() {
 }
 /* 练某个薄弱点：知识点 → 先看知识点卡，再做关联的题；小节 → 先做错过的题 */
 function weakItems(x) {
-  if (x.it) return [x.it, ...secQs(SECS.get(x.it.sec)).filter(q => kpsOf(q).includes(x.it.id))];
+  if (x.it) { const qs = kpQuestions(x.it).all; return [x.it, ...(qs.length ? orderPracticeQs(qs) : secQs(SECS.get(x.it.sec)))]; }
   const qs = secQs(x.sec), w = qs.filter(q => getSt(q)?.lapses && !getSt(q).cl);
   return [...w, ...qs.filter(q => !w.includes(q))];
 }
@@ -117,10 +117,10 @@ function reviewSec(sec) {
 }
 /* ---- 进步：之前 vs 现在的掌握度 + 每周正确率 ---- */
 function progTab(c) {
-  const rows = progressRows(c, 28).filter(r => r.d != null).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 8), wk = weeklyAcc(c.id);
+  const rows = progressRows(c, 28).filter(r => r.d != null).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 8), wk = weeklyAcc(c.id), hasWk = wk.some(w => w.n), lastWk = wk.at(-1);
   return `<div class="gh"><b>掌握度变化</b><span>4 周前 → 现在</span></div>
   ${rows.length ? `<div class="card card-in">${dumbbellRows(rows.map(r => ({ label: r.sec.title, a: r.a.p, b: r.b.p, st: r.b.st, attr: `data-is="${r.sec.id}"` })), { aLabel: '4 周前', bLabel: '现在', color: r => M_COLOR[r.st] || 'var(--mm)' })}</div>` : `<div class="card empty-s">${ico('clock')}数据不足（需积累 4 周的作答）</div>`}
-  ${wk.some(w => w.n) ? `<div class="gh"><b>每周正确率</b></div><div class="card card-in"><div class="wk">${wk.map((w, i) => `<div class="c ${w.n ? '' : 'z'}" title="${dayKey(w.from)}：${w.ok}/${w.n}"><b>${w.n ? Math.round(w.ok / w.n * 100) : ''}</b><i style="height:${w.n ? w.ok / w.n * 64 : 0}px"></i><span>${i === wk.length - 1 ? '本周' : (wk.length - 1 - i) + '周前'}</span></div>`).join('')}</div></div>` : ''}`;
+  ${hasWk ? `<div class="gh"><b>每周正确率</b>${lastWk?.n ? `<span>本周 ${lastWk.ok}/${lastWk.n} 题</span>` : ''}</div><div class="card card-in"><div class="wk">${wk.map((w, i) => `<div class="c ${w.n ? '' : 'z'}" title="${dayKey(w.from)}：${w.ok}/${w.n}"><b>${w.n ? Math.round(w.ok / w.n * 100) + '%' : ''}</b><i style="height:${w.n ? Math.max(6, Math.round(w.ok / w.n * 64)) : 3}px"></i><span>${i === wk.length - 1 ? '本周' : (wk.length - 1 - i) + '周前'}</span></div>`).join('')}</div></div>` : ''}`;
 }
 /* ---- 卡片的记忆曲线（卡片菜单里打开） ---- */
 function memorySheet(it) {

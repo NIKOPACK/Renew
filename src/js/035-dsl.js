@@ -15,14 +15,62 @@ function stableCardId(sid, it, used) {
   used.add(id);
   return id;
 }
-function parseDSL(text, sid, tag = 'g') {
+const normKpRef = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+function buildKpIndex(kps) {
+  const byId = new Map(), byAlias = new Map(), byTitle = new Map(), byNorm = new Map();
+  for (const k of kps || []) {
+    if (!k || k.t !== 'kp') continue;
+    if (k.id) byId.set(k.id, k.id);
+    if (k._kpAlias) byAlias.set(String(k._kpAlias).toLowerCase(), k.id);
+    const t = String(k.title || '').trim();
+    if (t) {
+      if (!byTitle.has(t)) byTitle.set(t, k.id);
+      const nt = normKpRef(t);
+      if (nt && !byNorm.has(nt)) byNorm.set(nt, k.id);
+    }
+  }
+  return ref => {
+    const r = String(ref || '').trim(); if (!r) return '';
+    return byId.get(r) || byAlias.get(r.toLowerCase()) || byTitle.get(r) || byNorm.get(normKpRef(r)) || '';
+  };
+}
+function resolveKpRefs(items, extraKps = []) {
+  const localKps = items.filter(it => it.t === 'kp');
+  const lookupLocal = buildKpIndex(localKps);
+  const lookupAll = extraKps?.length ? buildKpIndex([...localKps, ...extraKps]) : lookupLocal;
+  const unresolved = [];
+  let lastKp = null;
+  for (const it of items) {
+    if (it.t === 'kp') { lastKp = it; continue; }
+    if (Array.isArray(it._kpRefs) && it._kpRefs.length) {
+      const kps = [];
+      for (const r of it._kpRefs) {
+        const kid = lookupLocal(r) || lookupAll(r);
+        if (kid) { if (!kps.includes(kid)) kps.push(kid); }
+        else unresolved.push({ item: it, ref: r });
+      }
+      if (kps.length) it.kps = kps;
+    } else if (it._inline && lastKp && !it.kps?.length) {
+      it.kps = [lastKp.id];
+    }
+  }
+  for (const it of items) { delete it._kpAlias; delete it._kpRefs; delete it._inline; }
+  return { unresolved };
+}
+function parseDSL(text, sid, tag = 'g', opts = {}) {
   let src = String(text).replace(/\r/g, '').replace(/^\s*```[a-z]*\n/i, '').replace(/\n```\s*$/, '');
-  const items = [], errors = []; let cur = null, prMode = false, sawPr = false; const stamp = Date.now().toString(36);
+  const items = [], errors = []; let cur = null, prMode = false, sawPr = false, outerFence = false; const stamp = Date.now().toString(36);
   const close = () => {
+    outerFence = false;
     if (!cur) return; let mode = 'body', fence = false;
-    const body = [], opts = [], expl = [], steps = [], second = []; let ans = null;
+    const body = [], opts = [], expl = [], steps = [], second = [], kpRefs = []; let ans = null;
     for (const ln of cur.lines) {
       if (/^\s*```/.test(ln)) fence = !fence;
+      const km = !fence && cur.t !== 'kp' && /^@kp\s+(.+)$/i.exec(ln);
+      if (km) {
+        for (const r of km[1].split(/[|｜]/)) { const x = r.trim(); if (x && !kpRefs.includes(x)) kpRefs.push(x); }
+        continue;
+      }
       if (mode === 'expl') { expl.push(ln); continue; }
       if (!fence && ln.startsWith('??')) { mode = 'expl'; const r = ln.slice(2).trim(); if (r) expl.push(r); continue; }
       if ((cur.t === 'qa' || cur.t === 'kp') && !fence && ln.trim() === '---' && mode === 'body') { mode = 'second'; continue; }
@@ -36,6 +84,7 @@ function parseDSL(text, sid, tag = 'g') {
     }
     const it = { t: cur.t, q: body.join('\n').trim() };
     if (cur.title) it.title = cur.title; if (cur.imp) it.imp = cur.imp;
+    if (cur.t === 'kp' && cur.kpAlias) it._kpAlias = cur.kpAlias;
     try {
       if (it.t === 'kp') { if (!it.q) throw '缺少要点'; const d = second.join('\n').trim(); if (d) it.d = d; if (!it.title) it.title = plain(it.q).slice(0, 16); }
       else if (it.t === 'choice' || it.t === 'multi') {
@@ -49,27 +98,39 @@ function parseDSL(text, sid, tag = 'g') {
       if (!it.q) throw '缺少题干';
       if (expl.length) it.x = expl.join('\n').trim();
       if (prMode && it.t !== 'kp') it.pr = 1;
+      if (kpRefs.length) it._kpRefs = kpRefs;
       it.id = `${sid}-${tag}${stamp}${items.length.toString(36)}`; items.push(it);
     } catch (e) { errors.push(`${TYPE_LABEL[cur.t] || cur.t}「${(cur.title || body[0] || '').slice(0, 20)}」：${e}`); }
     cur = null;
   };
   for (const raw of src.split('\n')) {
     const ln = raw.replace(/\s+$/, '');
-    if (ln.startsWith('#!')) continue;
-    if (ln.startsWith('@')) { close(); if (/^@practice/.test(ln)) { prMode = true; sawPr = true; } continue; }
-    const m = /^::\s*([a-z]+)\s*(.*)$/.exec(ln);
+    if (cur && /^\s*```/.test(ln)) outerFence = !outerFence;
+    if (!outerFence && ln.startsWith('#!')) continue;
+    if (!outerFence && ln.startsWith('@')) {
+      if (cur && cur.t !== 'kp' && /^@kp(?:\s+|$)/i.test(ln)) { cur.lines.push(ln); continue; }
+      close(); if (/^@practice/.test(ln)) { prMode = true; sawPr = true; } continue;
+    }
+    const m = !outerFence && /^::\s*([a-z]+)\s*(.*)$/.exec(ln);
     if (m) {
       close(); let t = m[1]; if (t === 'note') t = 'kp';
       if (!TYPES.includes(t)) { errors.push('未知类型 ' + m[1]); continue; }
-      cur = { t, title: m[2].replace(/★/g, '').trim(), imp: Math.min(3, (m[2].match(/★/g) || []).length), lines: [] }; continue;
+      let rawTitle = m[2], kpAlias = '';
+      if (t === 'kp') {
+        const am = /\s*\{#([a-zA-Z0-9_-]{1,64})\}\s*/.exec(rawTitle);
+        if (am) { kpAlias = am[1]; rawTitle = (rawTitle.slice(0, am.index) + ' ' + rawTitle.slice(am.index + am[0].length)).trim(); }
+      }
+      cur = { t, title: rawTitle.replace(/★/g, '').trim(), imp: Math.min(3, (rawTitle.match(/★/g) || []).length), kpAlias, lines: [] }; continue;
     }
     if (cur) cur.lines.push(ln);
   }
   close();
   if (!sawPr) items.forEach(it => { if (it.t !== 'kp') it.pr = 1; });
+  else items.forEach(it => { if (it.t !== 'kp' && !it.pr && !it._kpRefs?.length) it._inline = 1; });
+  if (opts.resolve !== false) resolveKpRefs(items, opts.extraKps || []);
   return { items, errors };
 }
-function itemToDSL(it) {
+function itemToDSL(it, kpMap = null) {
   const L = [`::${it.t}${it.title ? ' ' + it.title : ''}${it.imp ? ' ' + '★'.repeat(it.imp) : ''}`];
   if (it.q) L.push(it.q);
   if (it.t === 'kp' && it.d) L.push('---', it.d);
@@ -77,6 +138,10 @@ function itemToDSL(it) {
   if (it.t === 'tf') L.push('= ' + (it.a ? '对' : '错'));
   if (it.t === 'qa') L.push('---', it.a);
   if (it.t === 'think') { (it.st || []).forEach(s => L.push('>> ' + s)); if (it.a) L.push('= ' + it.a); }
+  if (it.t !== 'kp' && Array.isArray(it.kps) && it.kps.length) {
+    const names = [...new Set(it.kps.map(id => kpMap?.get?.(id) || (typeof ITEMS !== 'undefined' ? ITEMS.get(id)?.title : '') || id).filter(Boolean))];
+    if (names.length) L.push('@kp ' + names.join(' | '));
+  }
   if (it.x) L.push('?? ' + it.x);
   return L.join('\n');
 }

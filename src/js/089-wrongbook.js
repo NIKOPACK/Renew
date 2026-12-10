@@ -31,8 +31,8 @@ function viewWrongbook({ course = '', cause = '', tab = 'todo' } = {}) {
     const zz = tab !== 'won' ? [...CAUSES, ['none', '未标', 'alert']].map(([k, l, i]) => { const n = byCause(k); return n || cause === k ? `<button class="chip" data-wz="${k}" aria-pressed="${cause === k}">${ico(i)}${l}<span class="n">${n}</span></button>` : ''; }).filter(Boolean) : [];
     return cc.length + zz.length > 1 ? `<div class="chips">${cc.join('')}${cc.length && zz.length ? '<i class="chip-sep"></i>' : ''}${zz.join('')}</div>` : ''; })()}
   ${tab !== 'won' && list.length ? `<button class="btn pri block" id="wb-go">${ico('play', '', 'fill')}练习 <span class="num">${list.length}</span> 道</button>` : ''}
-  ${list.length ? `<div class="group" style="--sepl:52px">${shown.map(it => { const s = getSt(it), lw = lastWrong(it.id), z = lw?.cause && CAUSE[lw.cause], vs = variantsOf(it.id).length;
-    return `<div class="rowi aqr wbr"><span class="tico soft" style="--c:${z ? (lw.by === 'rule' ? 'var(--ink-3)' : 'var(--warn)') : 'var(--bad)'}">${tileIco(z ? z.i : tab === 'won' ? 'trophy' : 'alert')}</span><button class="grow wr-t" data-wi="${it.id}"><div class="t wb-t">${esc(plain(it.title || it.q).slice(0, 40))}</div><div class="m">${esc(SECS.get(it.sec).title)} · ${ico('x')}<span class="num">${s.lapses}</span>${vs ? ` · ${ico('repeat')}<span class="num">${vs}</span>` : ''}${it.src === 'import' ? ` · ${ico('scan')}` : ''}${lw ? ` · ${dayKey(lw.t).slice(5)}` : ''}</div></button><button class="ibtn" data-wm="${it.id}" aria-label="更多">${ico('more')}</button></div>`; }).join('')}${list.length > shown.length ? `<button class="rowi more" id="wb-more"><span class="grow t" style="color:var(--accent)">${list.length - shown.length}</span></button>` : ''}</div>`
+  ${list.length ? `<div class="group" style="--sepl:52px">${shown.map(it => { const s = getSt(it), lw = lastWrong(it.id), z = lw?.cause && CAUSE[lw.cause], vs = variantsOf(it.id).length, k1 = kpsOf(it).map(kid => ITEMS.get(kid)?.title).find(Boolean);
+    return `<div class="rowi aqr wbr"><span class="tico soft" style="--c:${z ? (lw.by === 'rule' ? 'var(--ink-3)' : 'var(--warn)') : 'var(--bad)'}">${tileIco(z ? z.i : tab === 'won' ? 'trophy' : 'alert')}</span><button class="grow wr-t" data-wi="${it.id}"><div class="t wb-t">${esc(plain(it.title || it.q).slice(0, 40))}</div><div class="m">${esc(SECS.get(it.sec).title)}${k1 ? ` · ${ico('bulb')}${esc(k1.slice(0, 12))}` : ''} · ${ico('x')}<span class="num">${s.lapses}</span>${vs ? ` · ${ico('repeat')}<span class="num">${vs}</span>` : ''}${it.src === 'import' ? ` · ${ico('scan')}` : ''}${lw ? ` · ${dayKey(lw.t).slice(5)}` : ''}</div></button><button class="ibtn" data-wm="${it.id}" aria-label="更多">${ico('more')}</button></div>`; }).join('')}${list.length > shown.length ? `<button class="rowi more" id="wb-more"><span class="grow t" style="color:var(--accent)">${list.length - shown.length}</span></button>` : ''}</div>`
     : `<div class="empty">${tileIco(tab === 'won' ? 'trophy' : 'check')}<b>${tab === 'won' ? '暂无已攻克的题' : '没有错题'}</b></div>`}
   </div></div>`;
   const set = (o, anim) => { top.params = { course, cause, tab, ...o }; refresh(); anim?.(); };
@@ -85,10 +85,13 @@ function viewAsked({ course = '' } = {}) {
 }
 /* 错题本里每道题的菜单：不用先进刷题就能移出、放回、出变式题、看记忆曲线 */
 function wrongMenu(it, tab) {
-  if (!it) return; const st = getSt(it);
+  if (!it) return; const st = getSt(it), qk = questionKps(it), rel = relatedQuestions(it);
   menuSheet(plain(it.title || it.q).slice(0, 24), [
     { icon: 'play', label: '练习本题', run: () => go('session', { kind: 'items', ids: [it.id], lab: tab === 'won' ? '已攻克' : '错题巩固' }) },
-    tab !== 'won' && AI.A && { icon: 'repeat', label: '变式练习', run: () => variantSheet([it.id]) },
+    qk.all.length && { icon: 'brain', label: `知识回想：${(qk.all[0].title || '知识点').slice(0, 14)}`, run: () => kpRecallSheet(qk.all[0], it) },
+    rel.items.length && { icon: 'play', label: `同知识点拓展（${rel.items.length} 题）`, run: () => expandFromQuestion(it) },
+    tab !== 'won' && AI.A && { icon: 'repeat', label: 'AI 变式练习', run: () => variantSheet([it.id]) },
+    { icon: 'link', label: '关联知识点', run: () => linkKpSheet(it) },
     st && { icon: 'chart', label: '记忆曲线', run: () => memorySheet(it) },
     { icon: 'list', label: '打开所在小节', run: () => go('section', { id: it.sec }) },
     tab === 'won' ? { icon: 'alert', label: '放回待巩固', run: () => { st.cl = 0; st.won = 0; saveSrs(it.course); toast('已放回待巩固'); refresh(); } }

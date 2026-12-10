@@ -6,10 +6,27 @@ function msgHTML(m, i, last) {
   const pm = perms.map(p => `<div class="perm ${p.st}"><div class="pt">${p.st === 'allowed' ? ico('check') : p.st === 'pending' ? ico('alert') : ico('x')}${esc(p.label)}</div><div class="pd">${esc(p.detail)}</div>${p.st === 'pending' ? `<div class="pa"><button class="btn sm" data-deny="${p.id}">拒绝</button><button class="btn sm pri" data-allow="${p.id}">允许</button></div>` : `<div class="ps">${p.st === 'allowed' ? '已执行' + (p.res ? ' · ' + esc(p.res) : '') : p.st === 'expired' ? '已过期' : '已拒绝'}</div>`}</div>`).join('');
   const waiting = m.streaming && !m.text && !perms.some(p => p.st === 'pending');
   const text = m.text ? `<div class="md">${md(m.text)}</div>${m.streaming ? '<span class="caret"></span>' : ''}` : waiting ? `<div class="typing"><i></i><i></i><i></i></div>` : '';
+  const errCfg = m.err && ['auth', 'no_key', 'no_model', 'bad_base', 'network', 'quota'].includes(m.err.code);
+  const errCode = m.err ? (m.err.status ? `HTTP ${m.err.status}` : `代码 ${m.err.code}`) : '';
+  const errBox = !m.streaming && m.err ? `<div class="am-err" role="alert"><div class="am-err-h">${ico('alert')}<span class="grow">${esc(m.err.msg)}</span><span class="am-err-code">${esc(errCode)}</span></div><div class="am-err-acts">${last ? `<button class="btn sm pri" data-regen>${ico('sync')}重试</button>` : ''}${errCfg && Platform.aiConfigurable ? `<button class="btn sm soft" data-ai-cfg>${ico('gear')}去配置 AI 服务</button>` : ''}</div></div>` : '';
   const btns = m.buttons?.length ? `<div class="amb">${m.buttons.map((b, k) => `<button class="chip" data-mb="${i}:${k}">${ico(b.type === 'open_course' ? 'book' : b.type === 'open_section' ? 'play' : b.type === 'generate' ? 'wand' : b.type === 'wrong_book' ? 'alert' : b.type === 'practice' ? 'aim' : b.type === 'insight' ? 'insight' : 'review')}${esc(b.label || { open_section: '打开小节', start_review: '开始复习', wrong_book: '错题本', generate: '生成内容', practice: '专项练习', insight: '学情' }[b.type])}</button>`).join('')}</div>` : '';
   const hasCard = !m.streaming && m.text && /^::\s*(kp|choice|multi|tf|qa|cloze|think|note)\b/m.test(m.text);
   const foot = !m.streaming && m.text ? `<div class="amf"><button data-copy="${i}" aria-label="复制">${ico('file')}</button>${hasCard ? `<button data-tocard="${i}" aria-label="存为卡片">${ico('layers')}</button>` : ''}${last ? `<button data-regen aria-label="重新生成">${ico('sync')}</button>` : ''}</div>` : '';
-  return `<div class="am">${tg}${pm}${text}${btns}${foot}</div>`;
+  return `<div class="am">${tg}${pm}${text}${errBox}${btns}${foot}</div>`;
+}
+function showAiSetupNotice(reason) {
+  const box = $('#cm');
+  if (!box) { AI.require(); return; }
+  $$('.ai-need-card', box).forEach(x => x.remove());
+  const card = h(`<div class="card ai-need-card" role="status">
+    <div class="ai-need-h">${ico('spark')}<b>请先配置 AI 服务</b><button class="ibtn" data-need-close aria-label="关闭">${ico('close')}</button></div>
+    <p>${esc(reason || Platform.aiNeed)}。API Key 仅保存在本机，直连你选的模型服务商。</p>
+    <div class="acts"><button class="btn pri sm" data-need-cfg>${ico('gear')}去配置 AI 服务</button><button class="btn sm" data-need-close>暂不配置</button></div>
+  </div>`);
+  $('[data-need-cfg]', card).onclick = () => openAiSettings(true);
+  $$('[data-need-close]', card).forEach(b => b.onclick = () => card.remove());
+  box.append(card);
+  card.scrollIntoView({ block: 'nearest', behavior: Motion.scroll() });
 }
 /* 对话范围：可以多选课程，空数组表示全部课程（旧数据里是单个课程 id 或 null，读取时统一转成数组） */
 const ctxIds = v => (Array.isArray(v) ? v : v ? [v] : []).filter(id => COURSES.has(id));
@@ -75,7 +92,8 @@ function bindMsgActions(root, c) {
   $$('[data-copy]', root).forEach(b => b.onclick = () => copyText(c.msgs[+b.dataset.copy].text, '已复制'));
   $$('[data-askrec]', root).forEach(b => b.onclick = () => askMenu(b.dataset.askrec, () => drawMsgs()));
   $$('[data-tocard]', root).forEach(b => b.onclick = () => { const txt = c.msgs[+b.dataset.tocard].text; pickSection('存到哪一节？', sid => { const s = sheet('存为卡片 · ' + SECS.get(sid).title, `<div id="cc-out"></div>`); showGenerated($('#cc-out', s.body), parseDSL(txt, sid, 'a'), SECS.get(sid), false, s); }); });
-  $('[data-regen]', root)?.addEventListener('click', () => { const lastU = [...c.msgs].reverse().find(m => m.role === 'user'); if (!lastU || Chat.busy) return; if (lastU.att?.length && !lastU._att) return toast('原来的附件没有保存在本机，请重新附上后再发送'); c.msgs.splice(c.msgs.lastIndexOf(lastU)); aiSend(lastU.text, lastU._att || [], { ask: lastU.ask }); });
+  $$('[data-regen]', root).forEach(b => b.addEventListener('click', () => { const lastU = [...c.msgs].reverse().find(m => m.role === 'user'); if (!lastU || Chat.busy) return; if (lastU.att?.length && !lastU._att) return toast('原来的附件没有保存在本机，请重新附上后再发送'); c.msgs.splice(c.msgs.lastIndexOf(lastU)); aiSend(lastU.text, lastU._att || [], { ask: lastU.ask }); }));
+  $$('[data-ai-cfg]', root).forEach(b => b.addEventListener('click', () => openAiSettings(true)));
   $$('[data-mb]', root).forEach(b => b.onclick = () => { const [i, k] = b.dataset.mb.split(':').map(Number), bt = c.msgs[i].buttons[k];
     if (bt.type === 'open_course') { if (COURSES.has(bt.cid)) go('course', { id: bt.cid }); } else if (bt.type === 'open_section') go('section', { id: bt.sid }); else if (bt.type === 'generate') genSheet({ sid: bt.sid }); else if (bt.type === 'wrong_book') go('wrongbook'); else if (bt.type === 'practice') go('session', { kind: 'items', ids: (bt.ids || []).filter(id => ITEMS.has(id)), lab: '补弱' }); else if (bt.type === 'insight') go('insight', bt.cid ? { course: bt.cid } : {}); else openReview('review', bt.cid ? { course: bt.cid } : {}); });
 }

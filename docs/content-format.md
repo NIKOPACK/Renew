@@ -1,11 +1,48 @@
 # 课程格式
 
-课程用纯文本写成（UTF-8 的 `.txt`），一门课可以分成多个文件。`content/learn.txt` 是一个完整的示例。
+课程可用 Markdown（`.md`）或纯文本（`.txt`，UTF-8）写成，一门课可以是一个整课文件，也可以按章节拆成多个文件。`content/learn.txt` 是一个完整的示例。
 
-## 结构
+## 结构（Markdown 与 `@` 指令双支持）
+
+### 方式一：Markdown Frontmatter + 标题（推荐，兼容通用 MD 工具）
+
+```markdown
+---
+id: os2027
+title: 王道2027操作系统
+color: "#2f5bea"
+cat: 408考研
+desc: 依据《2027年操作系统考研复习指导》整理，含原书图解与交互图示
+cover: ./assets/cover.jpg
+icon: terminal
+author: 王道论坛
+source: 《2027年操作系统考研复习指导》
+---
+
+# 第1章 计算机系统概述 {#os2027c1}
+## 1.1 操作系统的基本概念
+
+::kp 操作系统特征 ★★
+- **并发**、**共享**、**虚拟**、**异步**
+---
+详解……
+![操作系统分层结构](./assets/os-layer.png "图 1-1 操作系统层次结构")
+
+@practice
+（本节练习题……）
+```
+
+- **YAML Frontmatter**：放在文件最开头（允许前导 `#!` 注释），用 `---` 包裹。支持字段：`id`、`title`、`color`、`cat`（别名 `category`）、`desc`（别名 `description`）、`cover`、`icon`、`author`、`source`。
+- **Markdown 章节标题**：当文件使用 Frontmatter 或以 `#` / `##` 组织（且未使用 `@chapter` / `@section`）时：
+  - `# 章标题 {#章id}`：开始一章。省略 `{#id}` 时自动生成 `<课程id>c<序号>`。
+  - `## 节标题`：开始一节，节 id 自动生成为 `<章id>s<序号>`。
+  - `### ` / `#### ` 始终作为卡片正文内的小标题，不会切分章节。
+
+### 方式二：经典 `@` 指令（100% 向下兼容）
 
 ```text
 @course learn | 学习的科学 | #3461f0 | 示例课程 | 一句话简介
+@cover ./assets/cover.jpg
 @chapter learn1 | 第1章 记忆是怎么消失的
 @section 1.1 遗忘曲线
 （卡片……）
@@ -19,11 +56,14 @@
 |---|---|
 | `@course id \| 标题 \| 颜色 \| 分类 \| 简介` | 开始一门课。`id` 用小写字母和数字，全局唯一 |
 | `@course id` | 单独一行：在另一个文件里续写已有的课程 |
+| `@cover 路径或URL` | 设置课程封面图（支持本地相对路径、`https://` 或 `asset:<key>`） |
+| `@icon 图标名` | 指定默认封面图标名（无图片封面时生效） |
+| `@meta key: value` | 补充 `author` / `source` 等课程元信息 |
 | `@chapter id \| 标题` | 开始一章。`id` 一般为「课程 id + 章号」，如 `learn1` |
 | `@section 标题` | 开始一节。节的 id 自动生成为「章 id + s + 序号」，如 `learn1s1` |
 | `@practice` | 之后的题目是本节练习（「练习」步骤）；之前的题目是穿插在知识点之间的随堂小测。一节没有 `@practice` 时，所有题目都算练习 |
 
-课程的显示顺序按文件名排序后首次出现的顺序，可以用文件名前缀控制（如 `1-xxx.txt`、`2-yyy.txt`）。
+课程的显示顺序按文件名排序后首次出现的顺序，可以用文件名前缀控制（如 `1-xxx.md`、`2-yyy.md`）。
 
 ## 卡片
 
@@ -94,11 +134,36 @@ D. 选项
 ?? 详细解答
 ```
 
+### 知识点与题目关联 `@kp`
+
+把题目和知识点绑定后，学生**学完知识点可一键刷关联练习**，**做错题后可一键主动回想知识点并拓展同类题/变式题**，掌握度统计也更准确：
+
+1. **随堂小测自动关联**：位于 `@practice` 之前、紧跟在 `::kp` 后的题目，如未单独写 `@kp`，会自动关联前面最近的一张 `::kp`。
+2. **显式关联（推荐在 `@practice` 练习题中使用）**：在题目卡片内部写一行 `@kp 知识点标题`（多个用 `|` 分隔，支持同节优先、全课匹配，也支持给 `::kp 标题 {#alias}` 设简短别名并用 `@kp alias` 引用）：
+
+```text
+::kp 艾宾浩斯与遗忘曲线 {#forget-curve} ★★
+- 遗忘先快后慢
+---
+详解……
+
+@practice
+
+::choice ★★
+关于遗忘曲线，下列说法正确的是（ ）
+A. ……
+B. ……
+= A
+@kp 艾宾浩斯与遗忘曲线
+?? 解析……
+```
+
 ## 正文语法
 
 正文是精简的 Markdown：
 
 - `**粗体**`、`*斜体*`、`==高亮==`、`` `代码` ``、列表（可以缩进两格写二级列表）、表格
+- 图片：标准 Markdown 语法 `![图注说明](./assets/fig1.png)` 或 `![说明](https://example.com/a.png "图注")`。支持**本地相对路径**（打包 `.renew.json` 时自动优化并内嵌，或 `--external-assets` 外置托管）、`https://` 外链、以及课程内置 `asset:<key>`。点击任意插图可全屏双指缩放查看，深色模式下自动配浅色画布衬底。
 - 公式：行内 `$...$`，独立公式 `$$...$$`（KaTeX）
 - 代码块：` ``` `
 - 图示：用下面的作图代码块（plot / graph / tree / cells / seq），App 会画成跟随主题配色的矢量图（离线可用）。不要用字符拼画示意图；旧的 ` ```diagram ` 仍按等宽文字显示
@@ -113,45 +178,68 @@ D. 选项
 
 ## 编译、校验与导入
 
-建议将一门课最终保存为**单个整课文件**（单个 `.txt` 或单个 `.renew.json` 课程包），方便在网页版和手机端一键导入：
+对于带封面或插图的课程，推荐打包为**单文件图文压缩包 `.renew.zip`**（内含 `course.md`、`course.json` 与 `assets/` 原图二进制，零 base64 膨胀，解压即可用任意 Markdown 编辑器查看修改）；纯文字课程也可用单个 `.md` / `.txt` 或 `.renew.json`：
 
-- **校验格式**：`npm run course:check -- path/to/course.txt`（或 `python3 scripts/build_content.py --check path/to/course.txt`，支持 `--strict` 将警告视为失败；检查卡片语法、代码块与公式配对、作图块与缺详解提示）
-- **打包成单一整课 `.renew.json`**：`npm run course:pack -- out/course.renew.json path/to/course.txt`（也可传多个分片 `.txt` 自动合成为单个 `.renew.json`）
-- **合并多文件分片为单一 `.txt`**：`python3 scripts/build_content.py --merge out/course.txt part1.txt part2.txt`
-- **生成 GitHub 课程仓库目录**：`npm run course:catalog -- out/repo --title "我的温新课程库" path/to/courses/`，会生成 `catalog.json` 以及每门课独立的 `<id>.renew.json`。推送到公开的 GitHub 仓库后，在 App「新建课程 → 从网络导入」中直接输入仓库链接（如 `https://github.com/用户名/仓库名`）即可浏览、多选导入或保进度更新。
+- **校验格式**：`npm run course:check -- path/to/course.md`（或 `python3 scripts/build_content.py --check path/to/course.md`，支持 `--strict` 将警告视为失败；检查卡片语法、代码块与公式配对、作图块、缺详解提示与本地图片文件是否存在）
+- **打包成单文件图文课程包 `.renew.zip`（推荐）**：`npm run course:pack -- out/course.renew.zip path/to/course.md`（自动优化封面与插图并按二进制原图写入 `assets/`；若仅需 JSON 也可输出 `out/course.renew.json` 或加 `--external-assets out/assets`；支持 `--max-width 1400`、`--quality 84`、`--no-optimize`）
+- **解包课程包为 Markdown 目录**：`python3 scripts/build_content.py --unpack out/dir path/to/course.renew.zip`（也支持 `.renew.json`），一键还原 `course.md` + `assets/` 便于在任意编辑器里修改后再重新打包
+- **合并多文件分片为单一源码**：`python3 scripts/build_content.py --merge out/course.md part1.md part2.md`
+- **生成 GitHub 课程仓库目录**：`npm run course:catalog -- out/repo --format zip --title "我的温新课程库" path/to/courses/`，会生成 `catalog.json` 以及每门课独立的 `<id>.renew.zip`（不加 `--format zip` 时默认生成 `.renew.json`）。推送到公开的 GitHub 仓库后，在 App「新建课程 → 从网络导入」中直接输入仓库链接（如 `https://github.com/用户名/仓库名`）即可浏览、多选导入或保进度更新。
 - **导入到已安装的 App**：
-  - 本地导入：在「课程 → 新建课程 → 导入」中选择单个 `.renew.json` 或单个 `.txt` 文件（也支持一次多选分片 `.txt` 自动合并导入）
-  - 网络导入：在「课程 → 新建课程 → 从网络导入」中输入 GitHub 公开仓库链接、`catalog.json` 目录链接，或单个 `.renew.json` / `.txt` 直链；支持勾选多门课程一次性导入或更新（同 `id` 课程自动保留 FSRS 进度、笔记与收藏），导入后的课程在课程页「… → 从网络更新」可一键拉取新版
+  - 本地导入：在「课程 → 新建课程 → 导入」中选择单个 `.renew.zip` / `.zip`、`.renew.json`、`.md` 或 `.txt` 文件（若同时多选 `.md`/`.txt` 与其引用的本地图片，或直接把文件夹打成 `.zip` 压缩包，App 会自动匹配并打包进课程；也支持一次多选分片源码自动合并导入）
+  - 网络导入：在「课程 → 新建课程 → 从网络导入」中输入 GitHub 公开仓库链接、`catalog.json` 目录链接，或单个 `.renew.zip` / `.renew.json` / `.md` / `.txt` 直链（远端 `.md`/`.txt` 中的相对图片路径会自动转为绝对地址）；支持勾选多门课程一次性导入或更新（同 `id` 课程自动保留 FSRS 进度、笔记与收藏），导入后的课程在课程页「… → 从网络更新」可一键拉取新版
 - **编译进内置课程**：放在 `content/` 下，或放在仓库外并设置 `RENEW_CONTENT=目录`，然后 `npm run build`
 
 ## 卡片 id 与复习记录
 
 卡片 id 由「节 id + 类型 + 标题（没有标题时取第一行）」计算得到。修改正文、选项、解答不会影响已有的复习记录；修改标题或第一行会被当作一张新卡片。
 
-## 课程包（`.renew.json`）
+## 课程包结构（`.renew.zip` 与 `.renew.json`）
 
-App 里「导出课程包」生成的 JSON，可以分享给别人导入：
+### `.renew.zip`（单文件图文课程压缩包，推荐）
+
+标准 ZIP 归档，兼容任意 ZIP 工具解压与常见 Markdown 编辑器直接编辑：
+
+```text
+os2027.renew.zip
+├── course.md          # 标准 Markdown 课程源码（Frontmatter + # 章 {#id} + ## 节 + ![图注](assets/xxx.png)）
+├── course.json        # 预编译课程结构（含 mdSig 签名与可选 progress，图片以 path: "assets/..." 引用）
+└── assets/
+    ├── cover.jpg      # 封面原图（二进制 STORE 存储）
+    └── a1234567890.png
+```
+
+解压后修改 `course.md` 并重新打包为 `.zip` 直接导入即可生效（`mdSig` 不一致时 App 会自动重新解析 `course.md`，无需手动删除 `course.json`）。
+
+### `.renew.json`（JSON 课程包）
+
+App 里「导出课程包」或 `build_content.py --pack` 生成的 JSON，可以分享给别人导入（`v: 2` 支持封面与插图资源，完全兼容 `v: 1` 及旧版 `xueliu-course`）：
 
 ```json
 {
   "format": "renew-course",
-  "v": 1,
+  "v": 2,
   "course": {
     "id": "learn", "title": "学习的科学", "cat": "示例课程", "color": "#3461f0", "desc": "……",
+    "cover": "asset:cover", "icon": "bulb", "author": "……", "source": "……",
     "chapters": [
       { "id": "learn1", "title": "第1章 ……", "sections": [
         { "id": "learn1s1", "title": "1.1 ……", "items": [
-          { "t": "kp", "title": "……", "q": "要点", "d": "详解", "imp": 2 },
+          { "t": "kp", "title": "……", "q": "要点", "d": "详解\n![图注](asset:a1234567890)", "imp": 2 },
           { "t": "choice", "q": "题干", "o": ["A", "B", "C", "D"], "a": 1, "x": "解答", "pr": 1 }
         ] }
       ] }
     ]
   },
+  "assets": {
+    "cover": { "type": "image/jpeg", "data": "<base64>", "name": "cover.jpg" },
+    "a1234567890": { "type": "image/png", "data": "<base64>", "name": "fig1.png" }
+  },
   "progress": {}
 }
 ```
 
-`t` 为卡片类型；`q` 题干或要点；`d` 详解；`o` 选项；`a` 答案（单选为序号，多选为序号数组，判断为布尔值，问答为文本）；`x` 解答；`st` 思考题步骤；`imp` 重要程度；`pr: 1` 表示本节练习；`progress` 为可选的学习进度。旧版本导出的含 `cards` 字段课程包或改名前「学流」导出的 `xueliu-course` 课程包同样可以兼容导入（其中的 `cards` 字段会自动忽略）。
+`t` 为卡片类型；`q` 题干或要点；`d` 详解；`o` 选项；`a` 答案（单选为序号，多选为序号数组，判断为布尔值，问答为文本）；`x` 解答；`st` 思考题步骤；`imp` 重要程度；`pr: 1` 表示本节练习；`kps` 为题目关联的知识点 `id` 数组；`assets` 为图片资源字典（支持 `data` base64 内嵌或 `url` 外链，仅允许 `png/jpg/webp/gif/avif`）；`progress` 为可选的学习进度。旧版本导出的含 `cards` 字段课程包或改名前「学流」导出的 `xueliu-course` 课程包同样可以兼容导入（其中的 `cards` 字段会自动忽略）。
 
 ## 作图
 

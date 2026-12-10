@@ -11,7 +11,7 @@ const Motion = {
   /* 数字翻牌微滚：数量变化时像翻牌表一样自下而上落位 */
   tick(el, dir = 1) { return this.anim(el, [{ opacity: .25, transform: `translateY(${dir * 7}px) scale(.94)` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: this.SPRING }); },
   /* 记忆显影：从柔和失焦到清晰定格（主动回忆展开、填空揭晓） */
-  clarify(els, o = {}) { [...els].filter(Boolean).forEach((el, i) => this.anim(el, [{ opacity: 0, filter: 'blur(4px)', transform: `translateY(${o.y ?? 6}px)` }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: o.d ?? 380, delay: (o.delay ?? 0) + i * (o.step ?? 40), easing: this.OUT, fill: 'backwards' })); },
+  clarify(els, o = {}) { [...els].filter(Boolean).forEach((el, i) => this.anim(el, [{ opacity: 0, filter: 'blur(3px)', transform: `translateY(${o.y ?? 4}px)` }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: o.d ?? 180, delay: (o.delay ?? 0) + i * (o.step ?? 20), easing: this.OUT, fill: 'backwards' })); },
   /* 印章微光：在按钮内部泛开一圈语义色柔和光晕（容器需 overflow:hidden） */
   seal(el) {
     if (!el || !this.ok() || !el.animate) return;
@@ -20,11 +20,11 @@ const Motion = {
     if (a) a.onfinish = a.oncancel = () => r.remove(); else r.remove();
   },
   shake(el) { return this.anim(el, [0, -8, 7, -5, 4, -2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 420, easing: 'ease-out' }); },
-  rise(els, o = {}) { [...els].filter(Boolean).forEach((el, i) => this.anim(el, [{ opacity: 0, transform: `translateY(${o.y ?? 10}px)` }, { opacity: 1, transform: 'none' }], { duration: o.d ?? 420, delay: (o.delay ?? 0) + i * (o.step ?? 45), easing: this.OUT, fill: 'backwards' })); },
-  swap(els, dir = 1) { const list = els && typeof els[Symbol.iterator] === 'function' ? [...els] : [els]; list.filter(Boolean).forEach(el => this.anim(el, [{ opacity: 0, transform: `translateX(${dir * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: 240, easing: this.OUT })); },
+  rise(els, o = {}) { [...els].filter(Boolean).forEach((el, i) => this.anim(el, [{ opacity: 0, transform: `translateY(${o.y ?? 6}px)` }, { opacity: 1, transform: 'none' }], { duration: o.d ?? 180, delay: (o.delay ?? 0) + i * (o.step ?? 20), easing: this.OUT, fill: 'backwards' })); },
+  swap(els, dir = 1) { const list = els && typeof els[Symbol.iterator] === 'function' ? [...els] : [els]; list.filter(Boolean).forEach(el => this.anim(el, [{ opacity: 0, transform: `translateX(${dir * 10}px)` }, { opacity: 1, transform: 'none' }], { duration: 170, easing: this.OUT })); },
   /* 展开 / 收起 高度动画 */
-  expand(el, d = 340) { if (!el || !this.ok()) return; const h = el.offsetHeight, ov = el.style.overflow; el.style.overflow = 'hidden'; const a = this.anim(el, [{ height: '0px', opacity: 0 }, { height: h + 'px', opacity: 1 }], { duration: d }); if (a) a.onfinish = a.oncancel = () => el.style.overflow = ov; else el.style.overflow = ov; },
-  collapse(el, done, d = 260) {
+  expand(el, d = 180) { if (!el || !this.ok()) return; const h = el.offsetHeight, ov = el.style.overflow; el.style.overflow = 'hidden'; const a = this.anim(el, [{ height: '0px', opacity: 0 }, { height: h + 'px', opacity: 1 }], { duration: d }); if (a) a.onfinish = a.oncancel = () => el.style.overflow = ov; else el.style.overflow = ov; },
+  collapse(el, done, d = 160) {
     if (!el || !this.ok()) return done();
     const h = el.offsetHeight; el.style.overflow = 'hidden';
     let ran = false; const fin = () => { if (!ran) { ran = true; done(); } };
@@ -36,8 +36,8 @@ const Motion = {
     if (!this.ok()) return;
     $$('[data-count]', root).forEach(el => {
       const tn = [...el.childNodes].find(n => n.nodeType === 3 && /\d/.test(n.nodeValue)); if (!tn) return;
-      const to = parseInt(tn.nodeValue, 10); if (!(to > 0)) return;
-      const t0 = performance.now(), dur = Math.min(900, 380 + to * 12), suf = tn.nodeValue.replace(/^\s*\d+/, '');
+      const to = parseInt(tn.nodeValue, 10); if (!(to >= 10)) return;
+      const t0 = performance.now(), dur = Math.min(240, 140 + to), suf = tn.nodeValue.replace(/^\s*\d+/, '');
       const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); tn.nodeValue = Math.round(to * e) + suf; if (k < 1 && tn.isConnected) requestAnimationFrame(step); };
       tn.nodeValue = '0' + suf; requestAnimationFrame(step);
     });
@@ -82,7 +82,7 @@ function navPlay(type, g) {
   const v = $('#view'), seq = ++Motion.seq, E = Motion.E;
   if (['next', 'prev'].includes(type)) {
     const s = type === 'next' ? 1 : -1;
-    Motion.anim($('#feed'), [{ transform: `translateX(${36 * s}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: Motion.OUT });
+    Motion.anim($('#feed'), [{ transform: `translateX(${18 * s}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: Motion.OUT });
     return;
   }
   if (!g) return;
@@ -96,17 +96,16 @@ function navPlay(type, g) {
   fixed.forEach(e => { e.dataset.navfix = 1; document.body.append(e); });
   const dx = Motion.dragX; Motion.dragX = 0;
   const fromX = dx ? `translateX(${dx}px)` : 'translateX(0)';
-  let gk, vk, dur = 440, gTop = false, ease = E;
+  let gk, vk, dur = 200, gTop = false, ease = E;
   switch (type) {
     case 'push': gk = [{ transform: 'translateX(0)', opacity: 1 }, { transform: 'translateX(-26%)', opacity: .7 }]; vk = [{ transform: 'translateX(100%)' }, { transform: 'translateX(0)' }]; break;
-    case 'pop': gTop = true; gk = [{ transform: fromX }, { transform: 'translateX(100%)' }]; vk = [{ transform: 'translateX(-26%)', opacity: .7 }, { transform: 'translateX(0)', opacity: 1 }]; if (dx) dur = 320; break;
-    case 'up': gk = [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.96)', opacity: .82 }]; vk = [{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }]; dur = 480; break;
-    case 'down': gTop = true; gk = [{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }]; vk = [{ transform: 'scale(.96)', opacity: .82 }, { transform: 'scale(1)', opacity: 1 }]; dur = 420; break;
-    /* 切标签：旧页留在下面、保持不透明，只往一侧挪一点；新页（自带不透明底色）盖在上面，从另一侧滑入并很快变实。
-       任何一帧里至少有一页是完整不透明的，不会出现两页都半透明、露出空底色的「闪一下」 */
-    case 'tab': { const d = Nav.dir || 1; gk = [{ transform: 'translateX(0)' }, { transform: `translateX(${-28 * d}px)` }]; vk = [{ opacity: 0, transform: `translateX(${40 * d}px)` }, { opacity: 1, offset: .45 }, { opacity: 1, transform: 'translateX(0)' }]; dur = 320; ease = Motion.OUT; break; }
+    case 'pop': gTop = true; gk = [{ transform: fromX }, { transform: 'translateX(100%)' }]; vk = [{ transform: 'translateX(-26%)', opacity: .7 }, { transform: 'translateX(0)', opacity: 1 }]; dur = dx ? 160 : 180; break;
+    case 'up': gk = [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.97)', opacity: .88 }]; vk = [{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }]; dur = 200; break;
+    case 'down': gTop = true; gk = [{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }]; vk = [{ transform: 'scale(.97)', opacity: .88 }, { transform: 'scale(1)', opacity: 1 }]; dur = 180; break;
+    /* 切标签：旧页留在下面、保持不透明，只往一侧微移；新页盖在上面滑入并快速变实，减少等待感 */
+    case 'tab': { const d = Nav.dir || 1; gk = [{ transform: 'translateX(0)' }, { transform: `translateX(${-12 * d}px)` }]; vk = [{ opacity: 0, transform: `translateX(${18 * d}px)` }, { opacity: 1, offset: .5 }, { opacity: 1, transform: 'translateX(0)' }]; dur = 170; ease = Motion.OUT; break; }
     /* 原地替换：旧页不动，新页在上面淡入（同样不会露出空底色） */
-    default: gk = [{ opacity: 1 }, { opacity: 1 }]; vk = [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }]; dur = 240; ease = Motion.OUT;
+    default: gk = [{ opacity: 1 }, { opacity: 1 }]; vk = [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }]; dur = 150; ease = Motion.OUT;
   }
   g.style.zIndex = gTop ? 6 : 4; v.classList.add('nav-anim'); v.style.zIndex = 5;
   if (type !== 'tab' && type !== 'fade') g.classList.add('shadow');
@@ -276,6 +275,6 @@ document.addEventListener('click', e => {
 document.addEventListener('click', e => {
   const sm = e.target.closest('details.tg > summary, .doc details > summary, .cap-x > summary'); if (!sm || !Motion.ok()) return;
   const d = sm.parentElement, body = $('.tgl, .md', d); if (!body) return; e.preventDefault();
-  if (d.open) Motion.collapse(body, () => { d.open = false; body.style.overflow = ''; }, 220);
-  else { d.open = true; Motion.expand(body, 300); }
+  if (d.open) Motion.collapse(body, () => { d.open = false; body.style.overflow = ''; }, 160);
+  else { d.open = true; Motion.expand(body, 180); }
 });

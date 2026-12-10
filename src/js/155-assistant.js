@@ -141,7 +141,17 @@ function historySheet() {
 }
 async function aiSend(text, att = [], opt = {}) {
   if (Chat.busy || (!text.trim() && !att.length)) return;
-  if (!AI.ok) { if (Platform.aiConfigurable) { AI.require(); return; } copyText(`${AI_RULES}\n\n${overviewText()}\n\n用户：${text}`, AI.need + '。已复制问题，可以粘贴到任意 AI'); return; }
+  if (!AI.ready) await AI.init();
+  const prob = !AI.ok ? (aiConfigProblem(AI_CFG) || { code: 'no_key', msg: Platform.aiNeed }) : aiConfigProblem(AI.fn?.cfg);
+  if (prob) {
+    if (Platform.aiConfigurable) {
+      if ($('#cm') || Nav.stack[Nav.stack.length - 1]?.view === 'ai') showAiSetupNotice(prob.msg);
+      else AI.require();
+      return;
+    }
+    copyText(`${AI_RULES}\n\n${overviewText()}\n\n用户：${text}`, AI.need + '。已复制问题，可以粘贴到任意 AI');
+    return;
+  }
   let c = Chat.get();
   const isNew = !c || !c.msgs.length;
   if (!c) { c = { id: newId('c'), title: (text || att[0]?.title || att[0]?.name || '附件').slice(0, 18), t: Date.now(), msgs: [], ctx: chatCtx() }; Chat.list.unshift(c); Chat.cur = c.id; }
@@ -178,7 +188,7 @@ async function aiSend(text, att = [], opt = {}) {
     }
   } catch (e) {
     if (e?.code === 'cancelled') msg.text = (e.text || msg.text || '') + (msg.text || e.text ? '' : '*已停止*');
-    else msg.text = (e?.text || msg.text || '') + `\n\n> ${AI.err(e)}`;
+    else { if (e?.text) msg.text = e.text; msg.err = { code: e?.code || 'error', status: e?.status || null, msg: AI.err(e) }; }
   }
   msg.streaming = false; Chat.busy = false; Chat.ctl = null;
   msg.parts.forEach(p => { if (p.st === 'run') p.st = 'done'; });

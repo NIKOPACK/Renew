@@ -42,7 +42,7 @@ const itemKey = it => it.t === 'qa' || it.t === 'think' ? ansKey('qa', it.a) : a
 
 /* ---- 举一反三：针对错题的知识点和错因出变式题，盲解答案与给定答案一致才保留 ---- */
 function variantPrompt(it) {
-  const lw = lastWrong(it.id), z = lw?.cause && CAUSE[lw.cause], sec = SECS.get(it.sec), kps = kpsOf(it).map(id => ITEMS.get(id)?.title).filter(Boolean);
+  const lw = lastWrong(it.id), z = lw?.cause && CAUSE[lw.cause], sec = SECS.get(it.sec), kps = questionKps(it).all.map(k => k.title).filter(Boolean);
   return `你是「${COURSES.get(it.course).title}」的老师。学生做错了下面这道题${z ? `，错因是「${z.l}」${lw.why ? `：${lw.why}` : ''}` : ''}。请出 2 道考查同一知识点${kps.length ? `（${kps.join('、')}）` : ''}的变式题，换数据、换情境或换问法，专门针对这个错误，难度相当。
 要求：
 - 只用 choice、multi、tf 题型，或答案是一个数的计算题（用 qa 类型，答案只写这个数）。
@@ -77,7 +77,8 @@ function variantSheet(ids) {
         for (const c of cands) {
           if (stopped) break; row.innerHTML = `<span class="spin" style="width:14px;height:14px;border-width:2px"></span> ${ico('check')}${ok} ${ico('x')}${bad}`;
           const r = await solveBlind(c, 3, ctl.signal); if (stopped) break; // 中途停止的不计为不一致
-          if (r.agree >= 2 && keyEq(r.key, itemKey(c))) { ok++; good.push({ ...c, pr: 1, src: 'variant', of: it.id, ...(it.kps?.length ? { kps: it.kps, kpsBy: 'auto' } : {}), ...(c.x ? {} : r.x ? { x: r.x } : {}) }); } else bad++;
+          const kpIds = questionKps(it).all.map(k => k.id);
+          if (r.agree >= 2 && keyEq(r.key, itemKey(c))) { ok++; good.push({ ...c, pr: 1, src: 'variant', of: it.id, ...(kpIds.length ? { kps: kpIds, kpsBy: 'auto' } : {}), ...(c.x ? {} : r.x ? { x: r.x } : {}) }); } else bad++;
         }
         if (good.length) { saveItems(it.sec, good); kept.push(...good.map(g => ITEMS.get(g.id)?.id || g.id)); }
         row.innerHTML = `${ico('check')}<b class="num">${ok}</b>${bad ? ` · ${ico('x')}<span class="num">${bad}</span> 答案不一致已丢弃` : ''}`;

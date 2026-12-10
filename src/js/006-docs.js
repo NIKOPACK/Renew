@@ -18,7 +18,8 @@ function docProblem(path, doc) {
   if (!idStr(id)) return 'id 不合法';
   switch (kind) {
     case 'course':
-      return doc.id === id && arrOk(doc.chapters, ch => isPlainObj(ch) && idStr(ch.id) && arrOk(ch.sections, s => isPlainObj(s) && idStr(s.id))) ? '' : '课程结构不对';
+      return doc.id === id && (doc.cover == null || typeof doc.cover === 'string') && (doc.assets == null || isPlainObj(doc.assets))
+        && arrOk(doc.chapters, ch => isPlainObj(ch) && idStr(ch.id) && arrOk(ch.sections, s => isPlainObj(s) && idStr(s.id))) ? '' : '课程结构不对';
     case 'sec': return arrOk(doc.items, itemOk) && arrOk(doc.order, idStr) ? '' : '小节内容不对';
     case 'srs': return doc.c == null || (isPlainObj(doc.c) && Object.entries(doc.c).every(([k, v]) => idStr(k) && isPlainObj(v))) ? '' : '复习记录不对';
     case 'note': return doc.id === id && idOk(doc.course) && idOk(doc.sec) && (doc.imgs == null || isPlainObj(doc.imgs)) ? '' : '笔记结构不对';

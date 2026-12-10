@@ -124,6 +124,8 @@ interface Prefs {
   haptic?: boolean;
   autoDiag?: boolean;
   askLog?: boolean;
+  /** 是否已完成首次进入引导 */
+  onboarded?: boolean;
   _t?: number;
 }
 
@@ -169,5 +171,32 @@ interface Note {
   imgs: Record<string, FileRef>;
   created: number;
   updated: number;
+  _t?: number;
+}
+
+/** 课程包导出/导入时的静态图片资源条目（.renew.json v2 的 assets[key]） */
+interface CourseAssetEntry {
+  type?: string;
+  data?: string;
+  url?: string;
+  name?: string;
+}
+
+/** 自建 / 导入课程文档 course/<id> */
+interface CourseDoc {
+  id: string;
+  title: string;
+  cat: string;
+  color: string;
+  desc?: string;
+  /** 封面：asset:<key> 或安全图片地址 */
+  cover?: string;
+  icon?: string;
+  author?: string;
+  source?: string;
+  /** 课程图片 key → 文件引用 */
+  assets?: Record<string, FileRef>;
+  remote?: { url: string; source?: string; at?: number };
+  chapters: any[];
   _t?: number;
 }

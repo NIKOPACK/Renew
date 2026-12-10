@@ -68,7 +68,7 @@ function askAI(it, p) {
     head: `<div class="askctx"><span class="ptype ${q ? 'q' : ''}">${TYPE_LABEL[it.t]}</span><span class="grow">${esc(plain(it.title || it.q).slice(0, 40))}</span><button class="askpro" data-promote aria-label="在 AI 页继续">${ico('grow')}<span>全屏</span></button></div>`,
     actions: [
       { icon: 'edit', label: '存为笔记', run: (t, x) => { const n = S().notes ||= {}; n[it.id] = n[it.id] ? n[it.id] + '\n\n' + t.trim() : t.trim(); saveState(); if (p) rerender(p); x.btn.innerHTML = ico('check') + '已存笔记'; x.btn.disabled = true; } },
-      { icon: 'bulb', label: '加入详解', run: (t, x) => { const k = isQ(it) ? 'x' : 'd', prev = (it[k] || '').trim(); patchItem(it, { [k]: prev ? prev + '\n\n' + t.trim() : t.trim() }); if (p) rerender(p); if (Detail.cur && Detail.el) $('.dtl-md', Detail.el).innerHTML = md(it[k]); x.btn.innerHTML = ico('check') + '已加详解'; x.btn.disabled = true; toast('已加入详解'); } },
+      { icon: 'bulb', label: q ? '加入详细解答' : '加入详细学习', run: (t, x) => { const k = isQ(it) ? 'x' : 'd', prev = (it[k] || '').trim(); patchItem(it, { [k]: prev ? prev + '\n\n' + t.trim() : t.trim() }); if (p) rerender(p); if (Detail.cur && Detail.el) $('.dtl-md', Detail.el).innerHTML = md(it[k]); x.btn.innerHTML = ico('check') + (q ? '已加解答' : '已加详细学习'); x.btn.disabled = true; toast(q ? '已加入详细解答' : '已加入详细学习'); } },
       { icon: 'layers', label: '转成卡片', run: t => saveReplyAsCard(t, it) }
     ] });
   $('[data-promote]', ui.sheet.body)?.addEventListener('click', () => promoteToChat(it, turns, ui.sheet));
@@ -84,17 +84,34 @@ function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, pla
   body.append(cmp.el);
   const s = sheet(title, body); s.onclose = () => ctl?.abort();
   const draw = () => {
-    box.innerHTML = turns.map((t, i) => t.role === 'user' ? userBubble(t) : `<div class="am"><div class="md">${md(t.content)}</div><div class="acts2">${actions.map((a, k) => `<button data-a="${k}" data-i="${i}">${ico(a.icon)}${esc(a.label)}</button>`).join('')}<button data-copy="${i}">${ico('file')}复制</button></div></div>`).join('');
+    box.innerHTML = turns.map((t, i) => {
+      if (t.role === 'user') return userBubble(t);
+      const errCfg = t.err && ['auth', 'no_key', 'no_model', 'bad_base', 'network', 'quota'].includes(t.err.code);
+      const errCode = t.err ? (t.err.status ? `HTTP ${t.err.status}` : `代码 ${t.err.code}`) : '';
+      const errBox = t.err ? `<div class="am-err" role="alert"><div class="am-err-h">${ico('alert')}<span class="grow">${esc(t.err.msg)}</span><span class="am-err-code">${esc(errCode)}</span></div><div class="am-err-acts">${i === turns.length - 1 ? `<button class="btn sm pri" data-retry="${i}">${ico('sync')}重试</button>` : ''}${errCfg && Platform.aiConfigurable ? `<button class="btn sm soft" data-ai-cfg>${ico('gear')}去配置 AI 服务</button>` : ''}</div></div>` : '';
+      const acts = t.content ? `<div class="acts2">${actions.map((a, k) => `<button data-a="${k}" data-i="${i}">${ico(a.icon)}${esc(a.label)}</button>`).join('')}<button data-copy="${i}">${ico('file')}复制</button></div>` : '';
+      return `<div class="am">${t.content ? `<div class="md">${md(t.content)}</div>` : ''}${errBox}${acts}</div>`;
+    }).join('');
     qk.style.display = !chips.length || (chipsOnce && turns.length > 0) ? 'none' : '';
   };
   box.onclick = e => {
-    const b = e.target.closest('[data-a],[data-copy]'); if (!b) return;
+    const b = e.target.closest('[data-a],[data-copy],[data-retry],[data-ai-cfg]'); if (!b) return;
+    if (b.hasAttribute('data-ai-cfg')) { openAiSettings(true); return; }
+    if (b.dataset.retry != null) {
+      const idx = +b.dataset.retry, u = turns[idx - 1];
+      if (!u || u.role !== 'user' || ctl) return;
+      turns.splice(idx - 1);
+      send(u.content, [], u.label);
+      return;
+    }
     if (b.dataset.copy) return copyText(turns[+b.dataset.copy].content, '已复制');
     const a = actions[+b.dataset.a]; if (a.close) s.close(); a.run(turns[+b.dataset.i].content, { btn: b, turns });
   };
   const send = async (text, att = [], label) => {
     if (ctl || (!text.trim() && !att.length)) return;
-    if (!AI.ok) { if (Platform.aiConfigurable) { AI.require(); return; } copyText(sys() + '\n\n' + text, AI.need + '。已复制问题，可以粘贴到任意 AI'); return; }
+    if (!AI.ready) await AI.init();
+    const prob = !AI.ok ? (aiConfigProblem(AI_CFG) || { code: 'no_key', msg: Platform.aiNeed }) : aiConfigProblem(AI.fn?.cfg);
+    if (prob) { if (Platform.aiConfigurable) { AI.require(); return; } copyText(sys() + '\n\n' + text, AI.need + '。已复制问题，可以粘贴到任意 AI'); return; }
     const pay = attPayload(att);
     turns.push({ role: 'user', content: text.trim() || '请看附件', label, att: attMeta(att), ctx: pay.text, blobs: att.filter(a => a.k === 'img').map(a => a.blob) }); draw();
     const bubble = h(`<div class="am"><div class="md"><div class="typing"><i></i><i></i><i></i></div></div></div>`); box.append(bubble); bubble.scrollIntoView({ block: 'end', behavior: Motion.scroll() });
@@ -104,7 +121,10 @@ function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, pla
         { signal: ctl.signal, cache: false, ...(pay.images.length ? { images: pay.images } : {}), onText: ({ text }) => { const n = Date.now(); if (n - last > 200) { last = n; $('.md', bubble).innerHTML = md(cleanAI(text)); } } });
       turns.push({ role: 'assistant', content: cleanAI(out) });
       try { onAsk?.(text.trim(), label, att); } catch {} // 有了回复才算一次提问
-    } catch (e) { if (e?.text) turns.push({ role: 'assistant', content: cleanAI(e.text) }); else if (e?.code !== 'cancelled') { turns.pop(); toast(AI.err(e)); } else turns.pop(); }
+    } catch (e) {
+      if (e?.code === 'cancelled') { if (e.text) turns.push({ role: 'assistant', content: cleanAI(e.text) }); else turns.pop(); }
+      else turns.push({ role: 'assistant', content: e?.text ? cleanAI(e.text) : '', err: { code: e?.code || 'error', status: e?.status || null, msg: AI.err(e) } });
+    }
     ctl = null; cmp.sync(); onSave?.(); draw(); box.lastElementChild?.scrollIntoView({ block: 'start', behavior: Motion.scroll() });
   };
   qk.onclick = e => { const b = e.target.closest('[data-q]'); if (!b) return; const [l, t] = chips[+b.dataset.q]; send(t, [], l); };
@@ -121,8 +141,12 @@ function noteSheet(it, p) {
 }
 function itemMenu(p) {
   const it = p.it, starred = !!S().stars[it.id], st = getSt(it), hasNote = !!S().notes?.[it.id];
+  const kpQ = !isQ(it) ? kpQuestions(it).all : [], qK = isQ(it) ? questionKps(it).all : [];
   menuSheet(TYPE_LABEL[it.t], [
     { icon: 'spark', label: '问 AI', run: () => askAI(it, p) },
+    !isQ(it) && kpQ.length && { icon: 'play', label: `关联练习（${kpQ.length} 题）`, run: () => practiceKp(it) },
+    isQ(it) && qK.length && { icon: 'brain', label: `知识回想：${(qK[0].title || '知识点').slice(0, 12)}`, run: () => kpRecallSheet(qK[0], it) },
+    isQ(it) && { icon: 'link', label: '关联知识点', run: () => linkKpSheet(it, p) },
     { icon: 'edit', label: hasNote ? '编辑笔记' : '写笔记', run: () => noteSheet(it, p) },
     { icon: 'star', label: starred ? '取消收藏' : '收藏', run: () => { if (starred) delete S().stars[it.id]; else S().stars[it.id] = 1; saveState(); toast(starred ? '已取消收藏' : '已收藏'); } },
     st && st.lapses && !st.cl && { icon: 'check', label: '移出错题本', run: () => { st.cl = 1; saveSrs(it.course); toast('已移出错题本'); } },

@@ -100,7 +100,7 @@ const Platform = {
   cloudDb: async () => null, cloudFiles: async () => null,
   async cloudBlob() { throw new Error('这个文件不在这台设备上，请重新导入原文件'); },
   aiConfig: AIConfig, imgConfig: ImgConfig, anConfig: AnConfig,
-  async ai() { const cfg = await AIConfig.get(); return cfg && cfg.key ? AIClient.create(cfg) : null; },
+  async ai() { const cfg = await AIConfig.get(); return cfg && !aiConfigProblem(cfg) ? AIClient.create(cfg) : null; },
   async save(name, blob) {
     if (NATIVE) {
       try {

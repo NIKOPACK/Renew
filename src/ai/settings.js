@@ -79,7 +79,7 @@ async function aiConfigSheet(kind = 'chat') {
     catch (e) { msg(`<span style="color:var(--bad)">${esc(AI.err(e))}</span>`); Motion.haptic('bad'); }
   };
   $('#ai-save', body).onclick = async () => {
-    const c = cfgOf(); if (c) { if (!c.key) return msg('先填写 API Key'); if (!c.model) return msg('先填写或选择模型'); }
+    const c = cfgOf(); if (c) { if (!c.key) return msg('先填写 API Key'); if (c.kind === 'openai' && !/^https?:\/\/\S+/i.test(c.base || '')) return msg('先填写有效的接口地址（以 https:// 或 http:// 开头）'); if (!c.model) return msg('先填写或选择模型'); }
     await CONF.set(c); if (AN) AN_CFG = c; else AI_CFG = c; await AI.reload(); s.close(); toast(AN ? '分析模型已保存' : 'AI 服务已保存'); refresh();
   };
   draw();

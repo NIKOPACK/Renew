@@ -9,7 +9,7 @@ const XSS = 'x"><img src=x onerror=alert(1)>';
 test('docProblem：App 自己写出的各类文档都能通过', () => {
   const ok = {
     'app/state': g.defaultState(), 'app/prefs': { fs: 17 },
-    'course/c1': { id: 'c1', title: '课', chapters: [{ id: 'ch1', sections: [{ id: 's1', points: ['要点'] }] }] },
+    'course/c1': { id: 'c1', title: '课', cover: 'asset:cover', assets: { cover: { l: 'b1' } }, chapters: [{ id: 'ch1', sections: [{ id: 's1', points: ['要点'] }] }] },
     'sec/s1': { items: [{ id: 'k1', t: 'kp', kps: ['k0'] }], order: ['k1'] },
     'srs/c1': { c: { k1: { reps: 1, lapses: 0 } } },
     'note/n1': { id: 'n1', course: 'c1', sec: null, imgs: { i1: { l: 'f1' } } },
@@ -35,6 +35,8 @@ test('docProblem：id 里带 HTML、类型不对的文档被拦下', () => {
   const bad = {
     ['course/' + XSS]: { id: XSS },
     'course/c1': { id: 'c2' },
+    'course/c3': { id: 'c3', assets: [] },
+    'course/c4': { id: 'c4', cover: 123 },
     'sec/s1': { items: [{ id: XSS }] },
     'sec/s2': { items: 5 },
     'srs/c1': { c: { [XSS]: {} } },

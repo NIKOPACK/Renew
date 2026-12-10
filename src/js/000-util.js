@@ -11,8 +11,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const clone = o => o == null ? o : JSON.parse(JSON.stringify(o));
 const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const SAFE_ASSET_KEY_RE = /^[a-zA-Z0-9._-]{1,80}$/;
+const SAFE_IMG_MIME_RE = /^image\/(?:jpeg|jpg|png|webp|gif|avif)$/i;
+const SAFE_DATA_IMG_RE = /^data:image\/(?:jpeg|jpg|png|webp|gif|avif);base64,[a-z0-9+/=\s]+$/i;
 const safeColor = (c, fb = '#2f5bea') => typeof c === 'string' && HEX_COLOR_RE.test(c.trim()) ? c.trim() : fb;
 const safeId = s => typeof s === 'string' && SAFE_ID_RE.test(s) ? s : '';
+function safeImgSrc(raw) {
+  const s = String(raw || '').trim();
+  if (!s || /[\p{Cc}\s"'<>\\`]/u.test(s)) return '';
+  if (s.startsWith('asset:')) return SAFE_ASSET_KEY_RE.test(s.slice(6)) ? s : '';
+  if (s.startsWith('img:')) return SAFE_ASSET_KEY_RE.test(s.slice(4)) ? s : '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^data\/assets\/[a-zA-Z0-9/_.-]+$/.test(s) && !s.includes('..')) return s;
+  if (SAFE_DATA_IMG_RE.test(s)) return s;
+  return '';
+}
 const isPlainObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const DAY = 864e5, CUT = 4 * 3600e3;
 const pad2 = n => String(n).padStart(2, '0');

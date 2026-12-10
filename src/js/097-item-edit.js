@@ -2,27 +2,73 @@
 /* 知识点和题目是课程章节下的内容：在小节页、学习时的卡片菜单里新建、编辑、删除，或移到同一门课的其他小节（保留复习进度）。
    内置课程的卡片只能改内容（以修正的形式保存，不改原文件），不能移动。 */
 const EDIT_TYPES = ['kp', 'choice', 'multi', 'tf', 'cloze', 'qa', 'think'];
-function itemEditSheet({ it = null, sid = '', type = 'kp', p = null } = {}) {
+function itemEditSheet({ it = null, sid = '', type = 'kp', p = null, kpId = '' } = {}) {
   const sec = SECS.get(it ? it.sec : sid); if (!sec) return; const c = COURSES.get(sec.course);
   const f = it
-    ? { t: it.t, title: it.title || '', q: it.q || '', d: it.d || '', o: [...(it.o || [])], ans: new Set([].concat(it.t === 'choice' || it.t === 'multi' ? it.a : [])), tf: it.t === 'tf' ? !!it.a : true, qa: it.t === 'qa' ? it.a || '' : '', steps: (it.st || []).join('\n'), concl: it.t === 'think' ? it.a || '' : '', x: it.x || '', sid: it.sec, imp: it.imp || 0 }
-    : { t: EDIT_TYPES.includes(type) ? type : 'kp', title: '', q: '', d: '', o: ['', '', '', ''], ans: new Set(), tf: true, qa: '', steps: '', concl: '', x: '', sid: sec.id, imp: 0 };
+    ? { t: it.t, title: it.title || '', q: it.q || '', d: it.d || '', o: [...(it.o || [])], ans: new Set([].concat(it.t === 'choice' || it.t === 'multi' ? it.a : [])), tf: it.t === 'tf' ? !!it.a : true, qa: it.t === 'qa' ? it.a || '' : '', steps: (it.st || []).join('\n'), concl: it.t === 'think' ? it.a || '' : '', x: it.x || '', sid: it.sec, imp: it.imp || 0, kps: new Set(kpsOf(it)) }
+    : { t: EDIT_TYPES.includes(type) ? type : 'kp', title: '', q: '', d: '', o: ['', '', '', ''], ans: new Set(), tf: true, qa: '', steps: '', concl: '', x: '', sid: sec.id, imp: 0, kps: new Set(kpId ? [kpId] : []) };
   if (f.o.length < 2) f.o = ['', ''];
   const body = h(`<div style="display:flex;flex-direction:column;gap:14px"></div>`);
   const ta = (id, label, val, rows, ph = '') => `<label class="field"><span>${label}</span><textarea class="inp" id="${id}" rows="${rows}" placeholder="${esc(ph)}">${esc(val)}</textarea></label>`;
+  let lastTaId = f.t === 'kp' ? 'ie-d' : 'ie-q';
+  body.addEventListener('focusin', e => { if (e.target?.tagName === 'TEXTAREA' && e.target.id) lastTaId = e.target.id; });
   const draw = () => {
     const t = f.t, isChoice = t === 'choice' || t === 'multi';
+    const curSec = SECS.get(f.sid) || sec, secKpList = secKps(curSec);
+    const kpLinkedN = it && t === 'kp' ? kpQuestions(it).all.length : 0;
     body.innerHTML = `<div class="chips wrapc">${EDIT_TYPES.map(k => `<button class="chip" data-ty="${k}" aria-pressed="${t === k}">${TYPE_LABEL[k]}</button>`).join('')}</div>
       <label class="field"><span>标题</span><input class="inp" id="ie-title" maxlength="80" value="${esc(f.title)}" placeholder="${t === 'kp' ? '如：遗忘曲线' : '可不填'}"></label>
-      ${ta('ie-q', t === 'kp' ? '要点' : t === 'cloze' ? '内容（用 {{答案}} 标出要填的地方）' : '题干', f.q, t === 'kp' ? 5 : 3, t === 'cloze' ? '记忆的稳定性 {{S}} 越大，遗忘越慢' : t === 'kp' ? '- 支持 Markdown、公式、作图' : '')}
-      ${t === 'kp' ? ta('ie-d', '详解', f.d, 5) : ''}
+      ${ta('ie-q', t === 'kp' ? '要点' : t === 'cloze' ? '内容（用 {{答案}} 标出要填的地方）' : '题干', f.q, t === 'kp' ? 5 : 3, t === 'cloze' ? '记忆的稳定性 {{S}} 越大，遗忘越慢' : t === 'kp' ? '- 支持 Markdown、公式、作图、插图' : '')}
+      ${t === 'kp' ? ta('ie-d', '详细学习', f.d, 5) : ''}
       ${isChoice ? `<div class="field"><span>选项（点字母标出正确答案）</span><div class="oped">${f.o.map((o, i) => `<div class="oprow"><button class="opk ${f.ans.has(i) ? 'on' : ''}" data-ok="${i}" aria-label="设为正确答案">${String.fromCharCode(65 + i)}</button><input class="inp" data-o="${i}" value="${esc(o)}">${f.o.length > 2 ? `<button class="ibtn" data-rmo="${i}" aria-label="删除选项">${ico('x')}</button>` : ''}</div>`).join('')}</div>${f.o.length < 6 ? `<button class="btn ghost sm" data-addo style="align-self:flex-start">${ico('plus')}选项</button>` : ''}</div>` : ''}
       ${t === 'tf' ? `<div class="field"><span>答案</span><div class="seg" role="group"><button data-tf="1" aria-pressed="${f.tf}">${ico('check')}对</button><button data-tf="0" aria-pressed="${!f.tf}">${ico('x')}错</button></div></div>` : ''}
       ${t === 'qa' ? ta('ie-a', '参考答案', f.qa, 4) : ''}
       ${t === 'think' ? ta('ie-st', '提示（一行一步）', f.steps, 4) + ta('ie-c', '结论', f.concl, 3) : ''}
       ${t !== 'kp' ? ta('ie-x', '解析', f.x, 3) : ''}
+      ${t !== 'kp' ? `<div class="field"><span>关联知识点${secKpList.length ? '（可多选）' : ''}</span>${secKpList.length ? `<div class="chips wrapc">${secKpList.map(k => `<button type="button" class="chip" data-ikp="${esc(k.id)}" aria-pressed="${f.kps.has(k.id)}">${esc(k.title || plain(k.q).slice(0, 16))}</button>`).join('')}</div>` : '<div class="small" style="margin:0">该小节暂无知识点卡</div>'}</div>` : (it ? `<div class="small" style="margin:0">${ico('link')}当前已关联 ${kpLinkedN} 道题目（在题目编辑或卡片菜单里可调整）</div>` : '')}
+      <div class="ie-imgbar"><button class="btn sm soft" data-insimg>${ico('imgadd')}插入图片</button><span class="small" style="margin:0">插入到当前光标位置，支持图注</span></div>
       <label class="field"><span>所在小节</span><select class="inp" id="ie-sec" ${it?.builtin ? 'disabled' : ''}>${c.chapters.map(ch => `<optgroup label="${esc(ch.title)}">${ch.sections.map(s => `<option value="${s.id}" ${s.id === f.sid ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}</optgroup>`).join('')}</select></label>
       <div class="acts">${it ? `<button class="btn danger" data-del>${ico(it.builtin ? 'eyeoff' : 'trash')}${it.builtin ? '不再显示' : '删除'}</button>` : ''}<button class="btn pri" data-save>${ico('check')}保存</button></div>`;
+  };
+  body.addEventListener('change', e => { if (e.target?.id === 'ie-sec') { read(); draw(); } });
+  const insertAtCursor = snippet => {
+    const target = $('#' + lastTaId, body) || $('#ie-d', body) || $('#ie-q', body);
+    if (!target) return;
+    const a = target.selectionStart ?? target.value.length, z = target.selectionEnd ?? target.value.length;
+    const before = target.value.slice(0, a), after = target.value.slice(z);
+    const pre = before && !before.endsWith('\n') ? '\n' : '', suf = after && !after.startsWith('\n') ? '\n' : '';
+    target.value = before + pre + snippet + suf + after;
+    const pos = before.length + pre.length + snippet.length;
+    target.focus(); target.setSelectionRange(pos, pos);
+    read();
+  };
+  const pickLocalImg = () => {
+    const inp = h('<input type="file" accept="image/*" hidden>'); document.body.append(inp);
+    inp.onchange = async () => {
+      const file = inp.files[0]; inp.remove(); if (!file) return;
+      const blob = await shrinkImage(file, 1600);
+      const ref = await Files.put(blob, blob.type || 'image/jpeg');
+      const key = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
+      const doc = Store.get('course/' + c.id);
+      if (doc) { doc.assets = { ...(doc.assets || {}), [key]: ref }; c.assets = doc.assets; Store.put('course/' + c.id, doc); }
+      else { c.assets = { ...(c.assets || {}), [key]: ref }; }
+      const alt = file.name.replace(/\.[^.]+$/, '').slice(0, 30) || '插图';
+      insertAtCursor(`![${alt}](asset:${key})`);
+      toast('已插入图片');
+    };
+    inp.click();
+  };
+  const insertUrlSheet = () => {
+    const ub = h(`<div style="display:flex;flex-direction:column;gap:12px"><label class="field"><span>图片链接</span><input class="inp" id="iu-u" type="url" placeholder="https://..."></label><label class="field"><span>图注说明（可选）</span><input class="inp" id="iu-a" placeholder="如：图 1-1 状态转换图"></label><button class="btn pri" id="iu-ok">插入</button></div>`);
+    const us = sheet('插入图片链接', ub);
+    $('#iu-ok', ub).onclick = () => {
+      const u = safeImgSrc($('#iu-u', ub).value.trim());
+      if (!u || !/^https?:\/\//i.test(u)) return toast('请输入有效的 http/https 图片链接');
+      const alt = $('#iu-a', ub).value.trim().replace(/[\]\n]/g, '') || '插图';
+      us.close();
+      insertAtCursor(`![${alt}](${u})`);
+    };
+    setTimeout(() => $('#iu-u', ub)?.focus(), 60);
   };
   const val = id => $('#' + id, body)?.value;
   const read = () => {
@@ -45,6 +91,7 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null } = {}) {
     else if (t === 'cloze') { if (!q.includes('{{')) return '用 {{答案}} 标出要填的地方'; }
     else if (t === 'qa') { out.a = f.qa.trim(); if (!out.a) return '写一下参考答案'; }
     else if (t === 'think') { out.st = f.steps.split('\n').map(x => x.trim()).filter(Boolean); out.a = f.concl.trim() || undefined; }
+    if (t !== 'kp' && (f.kps.size || it?.kps?.length)) { out.kps = [...f.kps]; out.kpsBy = 'me'; }
     return out;
   };
   body.onclick = async e => {
@@ -54,6 +101,14 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null } = {}) {
     else if (b.dataset.rmo) { read(); const i = +b.dataset.rmo; f.o.splice(i, 1); f.ans = new Set([...f.ans].filter(x => x !== i).map(x => x > i ? x - 1 : x)); draw(); }
     else if (b.hasAttribute('data-addo')) { read(); f.o.push(''); draw(); $(`[data-o="${f.o.length - 1}"]`, body)?.focus(); }
     else if (b.dataset.tf) { read(); f.tf = b.dataset.tf === '1'; draw(); }
+    else if (b.dataset.ikp) { read(); const kid = b.dataset.ikp; f.kps.has(kid) ? f.kps.delete(kid) : f.kps.add(kid); Motion.haptic?.(); draw(); }
+    else if (b.hasAttribute('data-insimg')) {
+      if (c.builtin) insertUrlSheet();
+      else menuSheet('插入图片', [
+        { icon: 'imgadd', label: '从本机选择图片', run: pickLocalImg },
+        { icon: 'link', label: '输入图片链接', run: insertUrlSheet }
+      ]);
+    }
     else if (b.hasAttribute('data-del')) {
       if (!await confirmBox(it.builtin ? '不再显示这张卡片' : '删除这张卡片', it.builtin ? '可以在设置里恢复。' : '删除后不能恢复，复习记录也会一起删除。', it.builtin ? '不再显示' : '删除', true)) return;
       removeItem(it); saveState(); s.close(); const card = p && $(`[data-pk="${p.pk}"]`); if (card) Motion.collapse(card, () => card.remove(), 260); else if (!p) refresh(); toast(it.builtin ? '已隐藏' : '已删除');
@@ -65,7 +120,7 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null } = {}) {
         const st = clone(getSt(it)), id = it.id; removeItem(it); saveItems(f.sid, [{ id, ...fields }]);
         if (st) { setSt(ITEMS.get(id), st); saveSrs(c.id); }
       } else saveItems(it.sec, [{ id: it.id, ...fields }]);
-      saveState(); s.close(); toast('已保存');
+      Att.ver++; saveState(); s.close(); toast('已保存');
       if (p && it && f.sid === p.it.sec && ITEMS.get(it.id) === p.it) { Object.assign(p, { phase: p.it.t === 'kp' || p.g != null ? 'back' : 'front', picks: new Set(), rev: new Set(), step: 0 }); rerender(p); }
       else if (!p) refresh();
     }

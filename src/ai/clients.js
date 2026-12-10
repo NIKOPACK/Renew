@@ -17,6 +17,23 @@ const AI_PRESETS = {
 /* 这些 Claude 模型支持服务端拒答兜底（refusal 时自动换模型重试） */
 const CLAUDE_FALLBACK = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2']);
 const AIErr = (code, extra = {}) => Object.assign(new Error(code), { code }, extra);
+/** 校验 AI 配置是否完整有效，有问题返回 { code, msg }，否则返回 null */
+function aiConfigProblem(cfg) {
+  if (!cfg || !String(cfg.key || '').trim()) return { code: 'no_key', msg: '尚未填写有效的 API Key' };
+  if (!String(cfg.model || '').trim()) return { code: 'no_model', msg: '尚未选择或填写模型名称' };
+  if (cfg.kind !== 'anthropic' && !/^https?:\/\/\S+/i.test(String(cfg.base || '').trim())) return { code: 'bad_base', msg: '尚未填写有效的接口地址（需以 https:// 或 http:// 开头）' };
+  return null;
+}
+function withTurnTimeout(outerSignal, fn) {
+  const ctl = new AbortController();
+  let late = false, timer = 0;
+  const kick = () => { clearTimeout(timer); timer = setTimeout(() => { late = true; ctl.abort(); }, AIClient.idleMs); };
+  const stop = () => ctl.abort();
+  outerSignal?.addEventListener('abort', stop);
+  kick();
+  return fn({ signal: ctl.signal, kick, isLate: () => late })
+    .finally(() => { clearTimeout(timer); outerSignal?.removeEventListener('abort', stop); });
+}
 
 const imgPart = async blob => ({ type: blob.type || 'image/jpeg', data: await blobToB64(blob) });
 function normInput(input) {
@@ -64,15 +81,17 @@ async function anthropicClient(cfg) {
 function anthropicErr(e, text) {
   const A = window.Anthropic;
   if (!A) return AIErr('network');
+  const st = e?.status ? { status: e.status } : {};
   if (e instanceof A.APIUserAbortError) return AIErr('cancelled', { text });
   if (e instanceof A.APIConnectionError) return AIErr('network', { text });
-  if (e instanceof A.AuthenticationError || e instanceof A.PermissionDeniedError) return AIErr('auth', { text });
-  if (e instanceof A.RateLimitError) return AIErr('rate_limited', { text });
-  if (e instanceof A.BadRequestError) return AIErr('bad_request', { detail: e.message, text });
-  if (e instanceof A.APIError) return AIErr(e.status === 402 ? 'quota' : e.status >= 500 ? 'overloaded' : 'bad_request', { detail: e.message, text });
+  if (e instanceof A.AuthenticationError || e instanceof A.PermissionDeniedError) return AIErr('auth', { ...st, detail: e.message, text });
+  if (e instanceof A.RateLimitError) return AIErr('rate_limited', { ...st, detail: e.message, text });
+  if (e instanceof A.BadRequestError) return AIErr('bad_request', { ...st, detail: e.message, text });
+  if (e instanceof A.APIError) return AIErr(e.status === 402 ? 'quota' : e.status >= 500 ? 'overloaded' : 'bad_request', { ...st, detail: e.message, text });
   return null;
 }
 async function anthropicRun(cfg, input, opts = {}) {
+  const prob = aiConfigProblem(cfg); if (prob) throw AIErr(prob.code);
   const client = await anthropicClient(cfg), signal = opts.signal;
   /** @type {{ role: string, content: any[] }[]} */
   const msgs = normInput(input).map(m => ({ role: m.role, content: [{ type: 'text', text: m.content }] }));
@@ -82,15 +101,22 @@ async function anthropicRun(cfg, input, opts = {}) {
   for (let turn = 0; turn < 16; turn++) {
     // 思考强度（effort）：只发给支持它的 Claude 模型
     const params = { model: cfg.model, max_tokens: 64000, messages: msgs, ...(defs.length ? { tools: defs } : {}), ...(cfg.effort && /^claude-(opus-5|sonnet-5|fable-5|mythos-5|haiku-5|opus-4-[78])/.test(cfg.model) ? { output_config: { effort: cfg.effort } } : {}) };
-    const stream = CLAUDE_FALLBACK.has(cfg.model)
-      ? client.beta.messages.stream({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal })
-      : client.messages.stream(params, { signal });
     if (text && !/\n$/.test(text)) text += '\n\n';
     const before = text;
-    stream.on('text', d => { text += d; opts.onText?.({ text, delta: d }); });
     let msg;
-    try { msg = await stream.finalMessage(); parseRetries = 0; }
-    catch (e) {
+    try {
+      msg = await withTurnTimeout(signal, async ({ signal: tSig, kick, isLate }) => {
+        const stream = CLAUDE_FALLBACK.has(cfg.model)
+          ? client.beta.messages.stream({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal: tSig })
+          : client.messages.stream(params, { signal: tSig });
+        stream.on('text', d => { kick(); text += d; opts.onText?.({ text, delta: d }); });
+        stream.on('inputJson', () => kick());
+        try { return await stream.finalMessage(); }
+        catch (e) { if (isLate()) throw AIErr('timeout', { text }); throw e; }
+      });
+      parseRetries = 0;
+    } catch (e) {
+      if (e?.code === 'timeout') throw e;
       const m = anthropicErr(e, text); if (m) throw m;
       if (signal?.aborted) throw AIErr('cancelled', { text });
       if (parseRetries++ < 2) { text = before; continue; } // 工具参数无法解析：重发本轮
@@ -118,15 +144,15 @@ async function anthropicModels(cfg) {
 const oaUrl = (cfg, path) => String(cfg.base || '').replace(/\/+$/, '') + path;
 function httpErr(status, body) {
   const detail = body?.error?.message || body?.message || (typeof body === 'string' ? body.slice(0, 200) : '');
-  if (status === 401 || status === 403) return AIErr('auth', { detail });
-  if (status === 402 || /insufficient|balance|余额|quota|arrear/i.test(detail)) return AIErr('quota', { detail });
-  if (status === 429) return AIErr('rate_limited', { detail });
-  if (status === 404 && /model/i.test(detail)) return AIErr('bad_request', { detail: '模型不存在：' + detail });
-  if (status >= 500) return AIErr('overloaded', { detail });
-  return AIErr('bad_request', { detail: detail || 'HTTP ' + status });
+  if (status === 401 || status === 403) return AIErr('auth', { status, detail });
+  if (status === 402 || /insufficient|balance|余额|quota|arrear/i.test(detail)) return AIErr('quota', { status, detail });
+  if (status === 429) return AIErr('rate_limited', { status, detail });
+  if (status === 404 && /model/i.test(detail)) return AIErr('bad_request', { status, detail: '模型不存在：' + detail });
+  if (status >= 500) return AIErr('overloaded', { status, detail });
+  return AIErr('bad_request', { status, detail: detail || 'HTTP ' + status });
 }
 /* 一轮请求：优先浏览器 fetch 流式读取；若被跨域限制挡住且在 App 中，改用原生 HTTP（非流式） */
-async function oaTurn(cfg, body, signal, onDelta) {
+async function oaTurn(cfg, body, signal, onDelta, onPing) {
   const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key };
   let res;
   try { res = await fetch(oaUrl(cfg, '/chat/completions'), { method: 'POST', headers, body: JSON.stringify({ ...body, stream: true }), signal }); }
@@ -150,6 +176,7 @@ async function oaTurn(cfg, body, signal, onDelta) {
   try {
     for (;;) {
       const { done, value } = await reader.read(); if (done) break;
+      onPing?.();
       buf += dec.decode(value, { stream: true });
       let i; while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
@@ -168,7 +195,7 @@ async function oaTurn(cfg, body, signal, onDelta) {
   return { calls: calls.filter(Boolean) };
 }
 async function openaiRun(cfg, input, opts = {}) {
-  if (!cfg.model) throw AIErr('no_model');
+  const prob = aiConfigProblem(cfg); if (prob) throw AIErr(prob.code);
   const signal = opts.signal, tools = opts.tools || [];
   /** @type {any[]} 之后会追加带 tool_calls / tool_call_id 的消息 */
   const msgs = normInput(input).map(m => ({ role: m.role, content: m.content }));
@@ -182,7 +209,13 @@ async function openaiRun(cfg, input, opts = {}) {
     if (text && !/\n$/.test(text)) text += '\n\n';
     let turnText = '';
     let r;
-    try { r = await oaTurn(cfg, { model: cfg.model, messages: msgs, ...(defs.length ? { tools: defs } : {}) }, signal, d => { turnText += d; text += d; opts.onText?.({ text, delta: d }); }); }
+    try {
+      r = await withTurnTimeout(signal, ({ signal: tSig, kick, isLate }) =>
+        oaTurn(cfg, { model: cfg.model, messages: msgs, ...(defs.length ? { tools: defs } : {}) }, tSig, d => {
+          kick(); turnText += d; text += d; opts.onText?.({ text, delta: d });
+        }, kick).catch(e => { if (isLate()) throw AIErr('timeout', { text }); throw e; })
+      );
+    }
     catch (e) { if (e?.code) { e.text = text; throw e; } throw AIErr('network', { text }); }
     if (!r.calls.length) break;
     msgs.push({ role: 'assistant', content: turnText || null, tool_calls: r.calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) });
@@ -210,13 +243,7 @@ const AIClient = {
     const run = cfg.kind === 'anthropic' ? (i, o) => anthropicRun(cfg, i, o) : (i, o) => openaiRun(cfg, i, o);
     const fn = async (input, opts = {}) => {
       if (opts.signal?.aborted) throw AIErr('cancelled');
-      if (opts.tools) return run(input, opts);
-      const ctl = new AbortController(); let late = false, timer = 0; // 90 秒没有任何输出就超时
-      const kick = () => { clearTimeout(timer); timer = setTimeout(() => { late = true; ctl.abort(); }, AIClient.idleMs); };
-      const stop = () => ctl.abort(); opts.signal?.addEventListener('abort', stop); kick();
-      try { return await run(input, { ...opts, signal: ctl.signal, onText: x => { kick(); opts.onText?.(x); } }); }
-      catch (e) { if (late) throw AIErr('timeout'); throw e; }
-      finally { clearTimeout(timer); opts.signal?.removeEventListener('abort', stop); }
+      return run(input, opts);
     };
     fn.json = async (input, opts = {}) => {
       const withHint = typeof input === 'string' ? input + JSON_HINT : input.map((m, i) => i === input.length - 1 ? { ...m, content: m.content + JSON_HINT } : m);
@@ -226,7 +253,7 @@ const AIClient = {
     fn.cfg = cfg;
     return fn;
   },
-  idleMs: 90e3, // 多久没有任何输出算超时（助手对话除外）
+  idleMs: 60e3, // 单轮网络响应多久没有任何输出算超时
   models: cfg => cfg.kind === 'anthropic' ? anthropicModels(cfg) : openaiModels(cfg),
   async test(cfg) { const { text } = await this.create(cfg)('只回复两个字：你好', {}); return text.trim(); }
 };

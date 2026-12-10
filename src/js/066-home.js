@@ -67,6 +67,15 @@ function dailyRated(g) {
   if (!left && !Daily.party && g !== 1) { Daily.party = 1; if (!auto) setTimeout(() => Motion.confetti(), 300); } // 刚自动打卡时已撒过花
 }
 function updateDayband() {
+  const rv = $('#td-rv');
+  if (rv) {
+    const n = Math.min(dueItems().length, reviewLeft());
+    rv.classList.toggle('has-due', n > 0);
+    rv.setAttribute('aria-label', '复习' + (n ? ` ${n} 个` : ''));
+    let bg = $('.badge', rv);
+    if (n) { if (!bg) { bg = document.createElement('span'); bg.className = 'badge num'; rv.append(bg); } bg.textContent = n > 99 ? '99+' : String(n); }
+    else bg?.remove();
+  }
   const b = $('#view .dayband'); if (!b || Nav.stack[Nav.stack.length - 1]?.view !== 'today') return;
   const prevW = $('.db-bar i', b)?.style.width || '0%', prevT = $$('.db-k b', b).map(x => x.textContent), hadCk = !!$('.db-ck', b);
   b.outerHTML = dayBandHTML();
@@ -114,6 +123,24 @@ function viewRvhub() {
     else if (b.dataset.rvk === 'star') star ? openReview('star') : toast('学习时点卡片右上角「…」→ 收藏');
   };
 }
+function onboardingCardHTML() {
+  if (P().onboarded || Object.values(S().stats).some(x => x && (x.n > 0 || x.r > 0))) return '';
+  return `<section class="card onboard" id="onboard" aria-label="新手引导">
+    <div class="ob-h"><b>欢迎使用温新</b><button class="ibtn" data-ob-close aria-label="关闭引导">${ico('close')}</button></div>
+    <div class="ob-list">
+      <div>${ico('lock')}<span><b>纯本地存储</b>：学习记录与笔记仅保存在本机，建议定期在「设置」导出备份</span></div>
+      <div>${ico('brain')}<span><b>FSRS 记忆复习</b>：按掌握程度评分排期，可在「设置」开启「主动回忆」先想再看</span></div>
+      <div>${ico('spark')}<span><b>自带 Key 用 AI</b>：AI 助手与解析需在「设置 → AI 服务」填入 API Key（仅存本机）</span></div>
+    </div>
+    <div class="acts"><button class="btn soft sm" data-ob-ai>${ico('gear')}去配置 AI</button><button class="btn pri sm" data-ob-close>知道了，开始学习</button></div>
+  </section>`;
+}
+function bindOnboarding(v) {
+  const ob = $('#onboard', v); if (!ob) return;
+  const dismiss = () => { P().onboarded = true; savePrefs(); ob.remove(); };
+  $$('[data-ob-close]', ob).forEach(b => b.onclick = dismiss);
+  $('[data-ob-ai]', ob)?.addEventListener('click', () => { dismiss(); openAiSettings(true); });
+}
 function viewToday() {
   const v = $('#view'), d = new Date(Date.now() - CUT), pr = dailyPr(), same = Feed.params === pr;
   if (!same) { Feed.params = pr; Feed.queue = dailyQueue(Daily.extra); Feed.posts.clear(); Feed.rendered = 0; Feed.results = new Map(); Feed.resKey = 'daily'; }
@@ -121,16 +148,17 @@ function viewToday() {
   const W = homeSlots(), H = homeCfg(); Daily.wfeed = W.feed;
   v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><div class="date">${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}</div><h1>今日</h1></div>${(n => `<button class="round rvb${n ? ' has-due' : ''}" id="td-rv" title="复习" aria-label="复习${n ? ` ${n} 个` : ''}">${ico('review')}${n ? `<span class="badge num">${n > 99 ? '99+' : n}</span>` : ''}</button>`)(Math.min(dueItems().length, reviewLeft()))}<button class="round" id="td-plan" title="学习计划" aria-label="学习计划">${ico('target')}</button><button class="round" data-go="settings" title="设置" aria-label="设置">${ico('gear')}</button></header>
   ${dayBandHTML()}
+  ${onboardingCardHTML()}
   ${W.top.length ? '<div class="feed home hws" id="hws"></div>' : ''}<div class="feed home" id="feed"></div><div class="sentinel"></div></div>`;
-  bindDayband(v); $('#td-plan').onclick = planSheet;
+  bindDayband(v); bindOnboarding(v); $('#td-plan').onclick = planSheet;
   $('#td-rv').onclick = () => go('rvhub');
   const feed = $('#feed'), top = $('#hws');
   if (top) { W.top.forEach(w => top.append(homeWidgetEl(w))); bindHomeWidgets(top); }
   bindHomeWidgets(feed);
   if (!Feed.queue.length && !W.top.length && !W.feed.length && (!H.learn || !shownCourses().length || !activeCourses().length)) { feed.append(startCard()); return; }
-  if (same) { let i = 0; for (const p of Feed.posts.values()) { const el = h(`<article class="post" data-pk="${p.pk}"></article>`); el.innerHTML = postHTML(p); feed.append(el); homeSlotAfter(feed, i++); } }
+  if (same) { let i = 0; for (const p of Feed.posts.values()) { const el = h(`<article class="post" data-pk="${p.pk}" data-cid="${esc(p.it.course)}"></article>`); el.innerHTML = postHTML(p); feed.append(el); hydrateCourseImgs(el, p.it.course); homeSlotAfter(feed, i++); } }
   else for (; Feed.rendered < Math.min(Feed.queue.length, 5); Feed.rendered++) { feed.append(makePost(Feed.queue[Feed.rendered])); homeSlotAfter(feed, Feed.rendered); }
-  if (Feed.rendered >= Feed.queue.length) { homeSlotRest(feed); feed.append(endCard(pr)); }
+  syncEndCard();
   Feed.obs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) moreFeed(); }, { rootMargin: '900px' });
   Feed.obs.observe($('.sentinel', v));
   feed.addEventListener('click', onFeedClick);
@@ -170,7 +198,7 @@ function dailyEndCard() {
 }
 /* 「今日」弹层：原首页的任务清单、打卡、本周 */
 function todaySheet() {
-  const M = todayModel(), ck = S().checkins[dayKey()], sk = streak(), ckGoal = Math.max(1, Math.min(M.goal, CHECKIN_N));
+  const M = todayModel(), ck = S().checkins[dayKey()], sk = streak(), ckGoal = checkinGoal();
   const nGoal = M.courses.reduce((s, x) => s + (x.sec ? Math.max(x.pace, x.done) : x.done), 0), rGoal = M.t.r + M.due;
   const task = (done, title, sub, attrs, right = '') => `<button class="rowi ${done ? 'done' : ''}" ${attrs}><span class="chk ${done ? 'on' : ''}">${ico('check')}</span><span class="grow"><div class="t">${title}</div>${sub ? `<div class="m">${sub}</div>` : ''}</span>${right}${ico('chev', 'chev')}</button>`;
   const rows = [task(M.due === 0, '复习', '', 'data-rv="review"', M.due ? `<span class="r num">${M.due}</span>` : '')];

@@ -1012,7 +1012,7 @@ await run('学情分析：作答记录、错因、掌握度、错题本、录题
   await page.click('#in-tab [data-t="map"]'); await page.waitForSelector('#in-report');
   await shot(page, 'insight');
   // 4) AI 报告：自动关联知识点（非法 id 被丢弃）；带裸数字或不存在占位符的结论被删去；数字由代码填入
-  await page.evaluate(() => runReport(COURSES.get('learn'))); await page.waitForSelector('.rp'); await page.waitForTimeout(200);
+  await page.evaluate(() => { delete practiceItems(SECS.get('learn1s1'))[0].kps; return runReport(COURSES.get('learn')); }); await page.waitForSelector('.rp'); await page.waitForTimeout(200);
   const rp = await page.evaluate(() => ({ rep: S().reports.learn, kpOk: practiceItems(SECS.get('learn1s1')).every(x => x.kps?.length === 1 && ITEMS.get(x.kps[0])?.t === 'kp') }));
   check(log.includes('tag') && rp.kpOk, '关联知识点：只保留本节已有的知识点 id');
   check(rp.rep.findings.length === 1 && !/37/.test(JSON.stringify(rp.rep.findings)), '报告校验：模型自己写的数字、不存在的占位符被删去');
@@ -1886,6 +1886,7 @@ await run('从网络导入课程（GitHub 仓库目录 / 多选导入与保进�
   await page.locator('[data-ri="1"]').uncheck();
   check(/导入 1 门课程/.test(await page.locator('#ri-lbl').textContent()), '取消勾选第 2 门后按钮显示「导入 1 门课程」');
   await page.click('#ri-run'); await page.waitForSelector('.chead');
+  await page.waitForSelector('#ri-list', { state: 'detached' });
   const st1 = await page.evaluate(() => {
     const c = COURSES.get('netds'), kp = courseSecs(c)[0].items[0];
     setSt(kp, schedule(null, 3, Date.now())); saveSrs(c.id);
@@ -1920,6 +1921,323 @@ await run('从网络导入课程（GitHub 仓库目录 / 多选导入与保进�
   await page.fill('#ri-url', 'demo/nocat');
   await page.click('#ri-go'); await page.waitForSelector('#ri-list .ri-item');
   check(await page.locator('#ri-list .ri-item').count() === 1 && /netos/.test(await page.locator('#ri-list').textContent()), '无 catalog.json 的 GitHub 仓库：支持简写并自动回退 API 列出课程文件');
+
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('课程封面图片、卡片内插图、全屏缩放与 Markdown v2 导入导出', async () => {
+  const { page, ctx, errors } = await newPage();
+  const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const mdSrc = [
+    '---',
+    'id: mdv2',
+    'title: MD课程测试',
+    'color: "#2f5bea"',
+    'cat: 测试',
+    'desc: 含封面与插图',
+    'cover: asset:cover',
+    'icon: terminal',
+    'author: 测试',
+    'source: 《测试教材》',
+    '---',
+    '',
+    '# 第1章 第一章 {#mdv2c1}',
+    '## 1.1 插图小节',
+    '',
+    '::kp 带图知识点 ★★',
+    '- 核心要点',
+    '![层次示意图](asset:fig1 "图 1-1")',
+    '---',
+    '详解内容：',
+    '![详解图](asset:fig1 "图 1-2")',
+    '',
+    '@practice',
+    '::tf',
+    '这是一道带图判断题',
+    '= 对',
+    '?? 解析说明。',
+  ].join('\n');
+
+  const res = await page.evaluate(async ({ mdSrc, pngB64 }) => {
+    const c = parseCourseDSL(mdSrc);
+    const pack = {
+      format: 'renew-course', v: 2, course: c,
+      assets: {
+        cover: { type: 'image/png', data: pngB64, name: 'cover.png' },
+        fig1: { type: 'image/png', data: pngB64, name: 'fig1.png' },
+      }
+    };
+    const r = importPack(pack, 'mdv2');
+    if (r?._assetsReady) await r._assetsReady;
+    return {
+      ok: !!COURSES.get('mdv2'),
+      cover: COURSES.get('mdv2')?.cover,
+      chCount: COURSES.get('mdv2')?.chapters?.length,
+      hasAsset: !!COURSES.get('mdv2')?.assets?.fig1,
+    };
+  }, { mdSrc, pngB64: PNG_B64 });
+  check(res.ok && res.cover === 'asset:cover' && res.chCount === 1 && res.hasAsset, 'Markdown v2 + v2 课程包（含内嵌封面与插图）导入成功');
+
+  await page.waitForSelector('.chead .cover.has-cov img.cov-img');
+  await page.waitForFunction(() => !!$('.chead .cover.img-ok'));
+  check(await page.evaluate(() => !!$('.chead .cover.img-ok .cov-img')?.src && /来源：《测试教材》/.test($('.cdesc')?.textContent || '')), '课程详情页封面图加载完成并显示来源');
+
+  // 书架页也能看到封面图
+  await page.evaluate(() => go('library', {}, { tab: true }));
+  await page.waitForFunction(() => !!$('[data-course="mdv2"] .cover.img-ok .cov-img')?.src);
+  check(true, '书架页展示课程封面图片');
+
+  // 进入学习流：渲染卡片插图且可点开放大查看
+  await page.evaluate(() => startSection('mdv2c1s1'));
+  await page.waitForSelector('.post .cfig img[src]');
+  const imgInfo = await page.evaluate(() => {
+    const im = $('.post .cfig img');
+    const cap = $('.post .cfig figcaption')?.textContent;
+    return { src: im?.src || '', w: im?.naturalWidth || 0, cap };
+  });
+  check(imgInfo.src && imgInfo.w > 0 && imgInfo.cap === '图 1-1', `学习流卡片插图渲染成功（图注：${imgInfo.cap}）`);
+
+  await page.click('.post .cfig img');
+  await page.waitForSelector('.vzv .vzv-in.vzv-img img');
+  check(await page.evaluate(() => $('.vzv-cap')?.textContent === '图 1-1'), '点击卡片插图可全屏缩放查看并展示图注');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(180);
+
+  // 打开详细学习页，确认详细学习正文内的插图同样正常加载
+  await page.click('.post [data-act="detail"]');
+  await page.waitForSelector('.dtl .dtl-md .cfig img[src]');
+  check(await page.evaluate(() => $('.dtl .dtl-md .cfig img')?.naturalWidth > 0 && $('.dtl .dtl-md .cfig figcaption')?.textContent === '图 1-2'), '详解页内插图水合加载成功');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(380);
+
+  // 导出 v2 课程包含 assets 并检查无水平溢出
+  const packed = await page.evaluate(async () => {
+    const p = await coursePackWithAssets(COURSES.get('mdv2'), false);
+    return { v: p.v, hasCover: !!p.assets?.cover?.data, hasFig1: !!p.assets?.fig1?.data, overflow: document.documentElement.scrollWidth > innerWidth };
+  });
+  check(packed.v === 2 && packed.hasCover && packed.hasFig1 && !packed.overflow, 'coursePackWithAssets 正确导出内嵌图片资源且页面无横向溢出');
+
+  // 导出为 .renew.zip 压缩包并重新解析导入（图片以二进制打包在 assets/，不含 base64）
+  const zipRes = await page.evaluate(async () => {
+    const blob = await courseZipBlob(COURSES.get('mdv2'), false);
+    const buf = await blob.arrayBuffer();
+    const entries = await Zip.unpack(buf);
+    const pack = await parseZipCourse(buf, 'mdv2');
+    pack.course.id = 'mdv2zip';
+    const r = importPack(pack, 'mdv2zip');
+    if (r?._assetsReady) await r._assetsReady;
+    const c2 = COURSES.get('mdv2zip');
+    return {
+      isZip: Zip.isZip(buf),
+      hasCourseMd: entries.has('course.md'),
+      hasCourseJson: entries.has('course.json'),
+      assetFiles: [...entries.keys()].filter(k => k.startsWith('assets/')),
+      okReimport: !!c2 && !!c2.cover && Object.keys(c2.assets || {}).length === 2,
+    };
+  });
+  check(zipRes.isZip && zipRes.hasCourseMd && zipRes.hasCourseJson && zipRes.assetFiles.length === 2 && zipRes.okReimport, `.renew.zip 打包导出（course.md + course.json + ${zipRes.assetFiles.length} 张原图）并无损重新导入`);
+
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('知识点↔题目关联：学后练习、错题知识回想与题目拓展、手动关联', async () => {
+  const { page, ctx, errors } = await newPage();
+  // 1) 从示例课程「学习的科学」1.1 节知识点卡查看「详细学习」入口并打开全屏详细学习页，再点关联练习
+  await page.evaluate(() => go('section', { id: 'learn1s1' }));
+  await page.waitForSelector('[data-kp]');
+  // 小节展开区的「进入详细学习」入口
+  await page.locator('[data-kp]').first().click();
+  await page.waitForSelector('.kopen [data-kp-study]');
+  await page.locator('.kopen [data-kp-study]').first().click();
+  await page.waitForSelector('.dtl .dtl-kpq');
+  const secStudyOk = await page.evaluate(() => !!$('.dtl .dtl-kpq') && /详细学习/.test($('.dtl .dtl-badge')?.textContent || ''));
+  check(secStudyOk, '小节展开支持直接点击「进入详细学习」打开全屏详细学习页');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(350);
+
+  await page.click('#start');
+  await page.waitForSelector('.post .kp-study[data-act="detail"]');
+  const studyEntry = await page.evaluate(() => ({
+    text: $('.post .kp-study')?.textContent || '',
+    tags: $$('.post .kp-study .kps-tag').length,
+    pv: !!$('.post .kp-study .kps-pv'),
+  }));
+  check(/详细学习/.test(studyEntry.text) && studyEntry.tags >= 2 && studyEntry.pv, `知识点卡展示重构后的「详细学习」主入口（含时长/要素标签与预览）`);
+  await page.locator('.post .kp-study[data-act="detail"]').first().click();
+  await page.waitForSelector('.dtl .dtl-prac [data-d="kp-prac"]');
+  const dtlOk = await page.evaluate(() => ({
+    hasKpq: !!$('.dtl .dtl-kpq'),
+    hasMeta: $$('.dtl .dtl-meta .kps-tag').length >= 1,
+    hasRate: $$('.dtl .dtl-rate [data-d="rate"]').length === 2,
+    hasPracCard: !!$('.dtl .dtl-prac'),
+    pqCount: $$('.dtl .dtl-pq').length,
+    hasPrac: /开始课后练/.test($('.dtl [data-d="kp-prac"]')?.textContent || ''),
+  }));
+  check(dtlOk.hasKpq && dtlOk.hasMeta && dtlOk.hasRate && dtlOk.hasPracCard && dtlOk.pqCount >= 1 && dtlOk.hasPrac, `全屏详细学习页展示核心要点、学习自评、课后练题目列表（${dtlOk.pqCount} 题）与开始课后练按钮`);
+
+  // 无关联题的知识点打开详细学习时，仍显示「课后练」兜底操作（手动出题 / AI / 本节习题）
+  const fallbackOk = await page.evaluate(() => {
+    const emptySec = { id: 'tmpsec', course: 'learn', items: [{ id: 'tmpkp', t: 'kp', title: '空练习点', q: '- 要点', d: '详细内容', sec: 'tmpsec', course: 'learn' }] };
+    SECS.set('tmpsec', emptySec);
+    ITEMS.set('tmpkp', emptySec.items[0]);
+    const html = Detail.html({ it: emptySec.items[0] }, 'd');
+    SECS.delete('tmpsec');
+    ITEMS.delete('tmpkp');
+    return /课后练/.test(html) && /data-d="kp-newq"/.test(html);
+  });
+  check(fallbackOk, '无关联题的知识点详细学习页也提供课后练（手动出题/AI）兜底入口');
+
+  await page.locator('.dtl [data-d="kp-prac"]').click();
+  await page.waitForSelector('#view .post .opt, #view .post .cz-btn, #view .post .btn[data-act="reveal"]');
+  const qCnt = await page.evaluate(() => Feed.queue.length);
+  check(qCnt >= 1 && /课后练：/.test(await page.locator('#view .scrumb').textContent() || ''), `详细学习页学完后点击开始课后练进入专属练习流（共 ${qCnt} 题）`);
+
+  // 2) 进入单选练习题，故意选错 → 出现「知识回想」与「题目拓展」闭环区
+  await page.evaluate(() => {
+    const sec = SECS.get('learn1s2');
+    const tf = secQs(sec).find(q => q.t === 'tf');
+    go('session', { kind: 'items', ids: [tf.id] });
+  });
+  await page.waitForSelector('.post [data-act="tf"]');
+  const wrongVal = await page.evaluate(() => String(!Feed.queue[0].a));
+  await page.click(`.post [data-act="tf"][data-v="${wrongVal}"]`);
+  await page.waitForSelector('.post .wloop');
+  const loop = await page.evaluate(() => ({
+    hasRecall: $$('.post .wkp-btn[data-act="recall-kp"]').length >= 1,
+    recallText: $('.post .wkp-btn')?.textContent?.trim() || '',
+    hasExpand: !!$('.post [data-act="expand-kp"]'),
+    expandText: $('.post [data-act="expand-kp"]')?.textContent?.trim() || '',
+  }));
+  check(loop.hasRecall && /间隔效应/.test(loop.recallText), `答错后显示关联知识点回想按钮（${loop.recallText}）`);
+  check(loop.hasExpand && /同知识点拓展/.test(loop.expandText), `答错后显示同知识点题目拓展按钮（${loop.expandText}）`);
+
+  // 3) 点击知识点打开「知识回想」抽屉（主动回忆模式：先遮罩 → 揭晓要点 → 展开详解）
+  await page.click('.post .wkp-btn[data-act="recall-kp"]');
+  await page.waitForSelector('.sheet .rc-sheet [data-kr="rev"]');
+  check(await page.locator('.sheet .recall').count() === 1, '知识回想抽屉默认进入主动回忆遮罩态');
+  await page.click('.sheet .btn[data-kr="rev"]');
+  await page.waitForSelector('.sheet .keypts');
+  if (await page.locator('.sheet [data-kr="det"]').count()) {
+    await page.click('.sheet [data-kr="det"]');
+    await page.waitForSelector('.sheet .panel.open .pb');
+  }
+  check(await page.locator('.sheet .keypts').count() === 1, '揭晓要点并可就地展开知识点详解');
+  await page.click('.sheet [data-kr="ok"]');
+  await page.waitForTimeout(250);
+
+  // 4) 点击「同知识点拓展」跳到同一知识点下的其他题目
+  await page.click('.post [data-act="expand-kp"]');
+  await page.waitForSelector('#view .post');
+  const expOk = await page.evaluate(() => /拓展：/.test($('#view .scrumb')?.textContent || '') && Feed.queue?.length >= 1);
+  check(expOk, '点击同知识点拓展进入关联拓展练习流');
+
+  // 5) 手动调整关联知识点并保存到状态
+  const linkedOk = await page.evaluate(async () => {
+    const sec = SECS.get('learn1s1'), kp = secKps(sec)[1], q = secQs(sec).find(x => x.t === 'choice');
+    linkKpSheet(q);
+    await new Promise(r => setTimeout(r, 80));
+    const chip = $(`.sheet [data-lk="${kp.id}"]`);
+    chip?.click();
+    await new Promise(r => setTimeout(r, 50));
+    $('.sheet [data-lk-save]')?.click();
+    await new Promise(r => setTimeout(r, 80));
+    return kpsOf(q).includes(kp.id) && q.kpsBy === 'me';
+  });
+  check(linkedOk, '支持通过「关联知识点」弹窗手动多选并持久化保存');
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('QA 评审修复：AI 校验/报错重试、单题完成条件、KaTeX 预加载与摘要、学情单点图、桌面标签与引导', async () => {
+  const { page, ctx, errors } = await newPage();
+  // 1) 首次进入轻量引导卡可展示且可关闭
+  const obInit = await page.evaluate(() => ({ has: !!$('#onboard'), txt: $('#onboard')?.textContent || '' }));
+  check(obInit.has && /纯本地存储/.test(obInit.txt) && /FSRS/.test(obInit.txt) && /API Key/.test(obInit.txt), '首次访问「今日」展示涵盖本地存储、FSRS 与 BYOK 的引导卡');
+  await page.click('#onboard [data-ob-close]');
+  check(await page.evaluate(() => !$('#onboard') && P().onboarded === true), '点击关闭后引导卡收起并持久化状态');
+
+  // 2) 未配置 AI 时点击快捷指令不静默挂起，直接弹出配置引导卡
+  await page.click('.tabbar [data-tab="ai"]'); await page.waitForSelector('.sgs [data-sg="3"]');
+  await page.click('.sgs [data-sg="3"]'); await page.waitForSelector('.ai-need-card');
+  const aiNeed = await page.evaluate(() => ({ busy: Chat.busy, typing: !!$('.typing'), hasBtn: !!$('.ai-need-card [data-need-cfg]') }));
+  check(!aiNeed.busy && !aiNeed.typing && aiNeed.hasBtn, '未配置 AI 点击「今天怎么学」不挂起，直接弹出「去配置 AI 服务」提示卡');
+
+  // 3) 请求失败（401）展示明确错误码与重试按钮，恢复后点重试成功
+  let failOnce = true;
+  await page.route('https://api.deepseek.com/**', async r => {
+    const body = r.request().postDataJSON?.() || {};
+    if (failOnce && body.tools) { failOnce = false; return r.fulfill({ status: 401, json: { error: { message: 'invalid api key' } } }); }
+    if (!body.tools) return r.fulfill({ headers: { 'content-type': 'text/event-stream' }, body: sse([oa({ content: '{"ask":false}' })]) });
+    return r.fulfill({ headers: { 'content-type': 'text/event-stream' }, body: sse([oa({ content: '重试成功！' })]) });
+  });
+  await page.evaluate(async () => {
+    const cfg = { provider: 'deepseek', kind: 'openai', key: 'sk-bad', model: 'deepseek-chat', base: 'https://api.deepseek.com', vision: false };
+    await Platform.aiConfig.set(cfg); AI_CFG = cfg; await AI.reload();
+  });
+  await page.fill('#ch-in', '测试报错重试'); await page.click('#ch-send');
+  await page.waitForSelector('.am-err');
+  const errUi = await page.evaluate(() => ({ code: $('.am-err-code')?.textContent || '', regen: !!$('.am-err [data-regen]'), cfg: !!$('.am-err [data-ai-cfg]') }));
+  check(/HTTP 401/.test(errUi.code) && errUi.regen && errUi.cfg, `请求失败展示明确错误码与重试/配置按钮（${errUi.code}）`);
+  await page.click('.am-err [data-regen]');
+  await page.waitForFunction(() => !Chat.busy && /重试成功/.test($('#cm')?.textContent || ''));
+  check(true, '点击重试按钮可重新发起并成功收到回复');
+
+  // 4) 单道单选题未作答时不渲染「练习完成 查看小结」，作答后才显示
+  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForSelector('.qrow [data-q="learn1s1-1dwae7x"]');
+  await page.click('.qrow [data-q="learn1s1-1dwae7x"]'); await page.waitForSelector('#feed .post .opt');
+  check(await page.evaluate(() => $('#sc')?.textContent === '0/1' && !$('#feed .endc')), '单道单选题 0/1 未作答时不提前显示「练习完成」');
+  await page.click('#feed .post .opt[data-i="2"]'); await page.waitForSelector('#feed .endc');
+  check(await page.evaluate(() => $('#sc')?.textContent === '1/1' && /练习完成/.test($('#feed .endc h3')?.textContent || '')), '作答完成后才展示「练习完成 查看小结」');
+
+  // 5) KaTeX 预加载 & 列表摘要公式渲染
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'www/index.html'), 'utf8');
+  const katexCss = fs.readFileSync(path.join(ROOT, 'www/vendor/katex/katex.min.css'), 'utf8');
+  check(indexHtml.includes('KaTeX_Main-Regular.woff2') && !katexCss.includes('font-display:block') && katexCss.includes('font-display:swap'), 'KaTeX 核心字体预加载且使用 font-display:swap');
+  await page.evaluate(() => {
+    const sec = SECS.get('learn1s1');
+    saveItems(sec.id, [{ id: 'kp-math-test', t: 'kp', title: '香农定理', q: '容量 $C = W\\log_2(1 + S/N)$\n$$E = mc^2$$' }]);
+    go('section', { id: sec.id });
+  });
+  await page.waitForSelector('.kprev');
+  const kprev = await page.evaluate(() => {
+    const el = [...$$('.kprev')].find(x => x.textContent.includes('容量'));
+    return { hasKatex: !!el?.querySelector('.katex'), text: el?.textContent || '' };
+  });
+  check(kprev.hasKatex && !kprev.text.includes('$'), '小节列表摘要已渲染 KaTeX 公式且不裸露 $ 源码');
+
+  // 6) 学习日历打卡说明 + 学情单数据点柱条可见
+  await page.click('.tabbar [data-tab="review"]'); await page.waitForSelector('#cal .cal-leg');
+  check(await page.evaluate(() => /自动打卡/.test($('#cal .cal-leg')?.textContent || '')), '学习日历底部明确说明打卡门槛');
+  await page.click('#rv-ins'); await page.waitForSelector('#in-tab [data-t="prog"]');
+  await page.click('#in-tab [data-t="prog"]'); await page.waitForSelector('.wk');
+  await page.waitForTimeout(260);
+  const wkBar = await page.evaluate(() => {
+    const bar = $('.wk .c:not(.z) i');
+    const r = bar?.getBoundingClientRect();
+    return { cnt: $$('.wk .c:not(.z) i').length, h: r ? Math.round(r.height) : 0, op: bar ? +getComputedStyle(bar).opacity : 0 };
+  });
+  check(wkBar.cnt === 1 && wkBar.h >= 6 && wkBar.op > .9, `单数据点每周正确率柱条可见（高度 ${wkBar.h}px）`);
+
+  // 7) 学习计划弹窗：图标间距与本地化日期占位
+  await page.evaluate(() => { go('today', {}, { tab: true }); }); await page.waitForSelector('#td-plan');
+  await page.click('#td-plan'); await page.waitForSelector('.pdate-lbl');
+  const planUi = await page.evaluate(() => {
+    const t = $('.rowi .t.has-ico'), ic = $('.rowi .t.has-ico .ic');
+    return { dateLbl: $('.pdate-lbl')?.textContent?.trim(), gap: t && ic ? getComputedStyle(t).gap : '' };
+  });
+  check(planUi.dateLbl === '选择日期' && planUi.gap === '8px', `学习计划显示中文日期占位「${planUi.dateLbl}」且靶心图标间距为 ${planUi.gap}`);
+  await page.click('.sheet [data-close]');
+
+  // 8) 桌面宽屏左侧导航显示文字标签
+  await page.setViewportSize({ width: 1280, height: 800 }); await page.waitForTimeout(150);
+  const dock = await page.evaluate(() => {
+    const r = $('.tabbar').getBoundingClientRect();
+    const labels = $$('.tabbar button').map(b => { const sp = b.querySelector('span:not(.badge):not(.aic)'); return sp && getComputedStyle(sp).display !== 'none' ? sp.textContent.trim() : ''; });
+    return { w: Math.round(r.width), labels };
+  });
+  check(dock.w === 72 && dock.labels.filter(Boolean).length === 5 && dock.labels.includes('学习记录') && dock.labels.includes('AI 助手'), `宽屏左侧导航保持 72px 且 5 项均显示文字标签（${dock.labels.join(' / ')}）`);
 
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
