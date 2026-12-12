@@ -70,7 +70,14 @@ const lastWrong = id => { const l = attOf(id); for (let i = l.length - 1; i >= 0
 /* 补录纸上作答（录题时用）：有卡片的按卡片记，只有数量的按小节记 */
 /** @param {{ it: any, ok: boolean, ans?: any, t?: number, cause?: string }} o */
 function attPaper({ it, ok, ans, t = Date.now(), cause }) {
-  const rec = { id: it.id, c: it.course, s: it.sec, t, m: 'paper', g: ok ? 3 : 1, ok: !!ok, first: true };
+  const dk = dayKey(t), prev = attOf(it.id);
+  let isFirst = true;
+  for (const r of prev) {
+    if (dayKey(r.t) !== dk) continue;
+    if (r.t <= t) isFirst = false;
+    else if (r.first) { r.first = false; attSave(r); }
+  }
+  const rec = { id: it.id, c: it.course, s: it.sec, t, m: 'paper', g: ok ? 3 : 1, ok: !!ok, first: isFirst };
   if (ans !== undefined && ans !== null && ans !== '') rec.ans = ans;
   if (cause) { rec.cause = cause; rec.by = 'me'; }
   return attAdd(rec);

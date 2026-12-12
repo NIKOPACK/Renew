@@ -16,17 +16,17 @@ function viewInsight({ course, tab = 'map', all = false } = {}) {
   if (!list.length) { v.innerHTML = appbar('学情') + `<div class="wrap wide"><div class="empty">${tileIco('insight')}<b>还没有课程</b></div></div>`; $('[data-back]', v).onclick = back; return; }
   if (tab === 'mem') tab = 'rec';
   if (!INS_TABS.some(t => t[0] === tab)) tab = 'map';
-  const cur = list.find(x => x.c.id === course) || list[0], c = cur.c, top = Nav.stack[Nav.stack.length - 1]; top.params = { course: c.id, tab, all };
+  const cur = list.find(x => x.c.id === course) || list[0], c = cur.c, top = Nav.stack[Nav.stack.length - 1]; if (top) top.params = { course: c.id, tab, all };
   const fix = fixList(c, cur), body = tab === 'rec' ? recTab(c) : tab === 'prog' ? progTab(c) : mapTab(c, cur, fix, all);
   v.innerHTML = appbar('') + `<div class="wrap wide"><div class="stack">
-  <header style="padding:4px 4px 0"><div class="eyebrow" style="color:${c.color}">学情</div><h1 class="phead">${esc(c.title)}</h1></header>
-  ${list.length > 1 ? `<div class="chips">${list.map(x => `<button class="chip" data-ic="${x.c.id}" aria-pressed="${x.c.id === c.id}"><i class="cdot" style="--c:${x.c.color}"></i>${esc(x.c.title)}</button>`).join('')}</div>` : ''}
+  <header style="padding:4px 4px 0"><div class="eyebrow" style="color:${safeColor(c.color)}">学情</div><h1 class="phead">${esc(c.title)}</h1></header>
+  ${list.length > 1 ? `<div class="chips">${list.map(x => `<button class="chip" data-ic="${x.c.id}" aria-pressed="${x.c.id === c.id}"><i class="cdot" style="--c:${safeColor(x.c.color)}"></i>${esc(x.c.title)}</button>`).join('')}</div>` : ''}
   <div class="seg" id="in-tab">${INS_TABS.map(([k, l, i]) => `<button data-t="${k}" aria-pressed="${tab === k}">${ico(i)}${l}</button>`).join('')}</div>
   ${body}
   ${(n => n ? `<div class="group"><button class="rowi" id="in-asks"><span class="grow"><div class="t">${ico('chat')}提问记录</div></span><span class="r num">${n}</span>${ico('chev', 'chev')}</button></div>` : '')(askLive().filter(r => r.c === c.id).length)}
   </div></div>`;
   $('#in-asks', v)?.addEventListener('click', () => go('wrongbook', { tab: 'ask', course: c.id }));
-  const set = (o, anim) => { top.params = { course: c.id, tab, all, ...o }; Nav.fx = null; refresh(); anim?.(); };
+  const set = (o, anim) => { if (top) top.params = { course: c.id, tab, all, ...o }; Nav.fx = null; refresh(); anim?.(); };
   $('[data-back]', v).onclick = back;
   $$('[data-ic]', v).forEach(b => b.onclick = () => set({ course: b.dataset.ic, all: false }, () => { const st = $('#view .stack'); if (st) { st.classList.add('sub-anim'); Motion.rise([...st.children].slice(2), { y: 8, d: 280, step: 30 }); } }));
   $$('#in-tab button', v).forEach(b => b.onclick = () => {
@@ -57,13 +57,13 @@ function fixRow(x, i) {
   const sec = fixSec(x), why = x.asked ? `${ico('chat')}提问 <span class="num">${x.asks}</span> 次` : `${ico('x')}<span class="num">${x.raw - x.ok}/${x.raw}</span> 答错${x.asks ? ` · ${ico('chat')}<span class="num">${x.asks}</span>` : ''}`;
   return `<div class="rowi wrow"><button class="grow wr-t" data-fo="${i}"><div class="t">${esc(weakTitle(x))}</div><div class="m">${x.it ? `<span class="ell">${esc(sec.title)}</span> · ` : ''}${why}</div></button><button class="play sm" data-fx="${i}" aria-label="练这里">${ico('play', '', 'fill')}</button></div>`;
 }
-/* ---- 概览：知识点覆盖 → 知识地图 → 要补的 → AI 分析 ---- */
+/* ---- 概览：知识点掌握概览 → 知识地图 → 待加强 → AI 分析 ---- */
 function mapTab(c, cur, fix, all) {
   const shown = all ? fix : fix.slice(0, 4), cov = courseKpCoverage(c);
-  return `${cov.total ? `<div class="group"><button class="rowi" id="in-kps"><span class="tico" style="--c:${c.color}">${tileIco('bulb')}</span><span class="grow"><div class="t">学习情况</div><div class="m">整体进度 <span class="num">${cov.pct}%</span> · ${cov.total} 个知识点</div></span>${ico('chev', 'chev')}</button></div>` : ''}
+  return `${cov.total ? `<div class="group"><button class="rowi" id="in-kps"><span class="tico" style="--c:${safeColor(c.color)}">${tileIco('bulb')}</span><span class="grow"><div class="t">掌握概览</div><div class="m">${cov.total} 个知识点</div></span><span class="r num">${cov.pct}%</span>${ico('chev', 'chev')}</button></div>` : ''}
   ${knowledgeMap(c, cur)}
   <div class="gh"><b>待加强</b>${fix.length > 4 ? `<button class="link" id="in-all">${all ? '收起' : `全部 <span class="num">${fix.length}</span>`}</button>` : ''}</div>
-  ${fix.length ? `<div class="group">${shown.map(fixRow).join('')}</div>` : `<div class="card empty-s">${ico('check')}${!cur.rows.length ? '尚未产生薄弱项，开始学习与练习后会实时更新' : cur.cnt.none === cur.rows.length ? '数据积累中，暂无明显薄弱项' : '暂无薄弱项'}</div>`}
+  ${fix.length ? `<div class="group">${shown.map(fixRow).join('')}</div>` : `<div class="card empty-s">${ico('check')}${!cur.rows.length ? '暂无薄弱项' : cur.cnt.none === cur.rows.length ? '数据积累中，暂无明显薄弱项' : '暂无薄弱项'}</div>`}
   <div class="gh"><b>AI 分析</b></div><div id="in-report">${reportBlock(c)}</div>`;
 }
 /* 知识地图：按章分组，每节一个色块。颜色表示掌握状态（另有 ✓ / ! 图标），数据不足为斜线纹理，未学为空框；右上角是问过 AI 的次数 */
@@ -102,7 +102,7 @@ function recTab(c) {
     if (r.cause && CAUSE[r.cause]) causeCounts.set(r.cause, (causeCounts.get(r.cause) || 0) + 1);
   }
   const causeRows = [...causeCounts.entries()].sort((a, b) => b[1] - a[1]);
-  return `<div class="card mem-head"><b class="num">${recs.length}</b><span>个知识点建议优先巩固${urgentN ? `（重点巩固 ${urgentN} 个）` : ''}<small>综合正确率、错题错因、作答耗时、提问与练习覆盖度智能评估</small></span>${recs.length ? `<button class="btn pri sm" id="in-rv-go">${ico('play', '', 'fill')}开始复习</button>` : `<button class="btn soft sm" id="in-rv-free">${ico('review')}自由复习</button>`}</div>
+  return `<div class="card mem-head"><b class="num">${recs.length}</b><span class="grow">个知识点建议优先巩固${urgentN ? `（重点巩固 ${urgentN} 个）` : ''}<small>综合正确率、错题错因、作答耗时与提问记录评估</small></span>${recs.length ? `<button class="btn pri sm" id="in-rv-go">${ico('play', '', 'fill')}开始复习</button>` : `<button class="btn soft sm" id="in-rv-free">${ico('review')}自由复习</button>`}</div>
   ${recs.length ? `<div class="gh"><b>推荐巩固顺序</b><span>点击查看记录</span></div><div class="group">${recs.slice(0, 12).map(({ kp, profile }) => {
     const sec = SECS.get(kp.sec);
     const badge = profile.level === 'urgent' ? '<span class="rv-lvl urg">重点</span>' : '<span class="rv-lvl rec">建议</span>';
@@ -167,6 +167,8 @@ function itemDiagSheet(it) {
     tip: x => { const p = pts[x - 1]; return p ? [[Math.round(p[1] * 100) + '%', `第 ${x} 次（${p[2] ? '答对' : '答错'}）`]] : []; },
   }) : '';
   const statusLab = st?.lapses && !st.cl ? '待攻克错题' : st?.won ? '已攻克' : qs.done ? '正常' : '未作答';
+  const trace = memoryTrace(it);
+  const stabTxt = trace.st?.s > 0 ? ` · 稳定度 ${Math.round(trace.st.s * 10) / 10} 天` : '';
   const body = h(`<div style="display:flex;flex-direction:column;gap:12px">
     <div class="small" style="margin:0"><b>${esc(plain(it.title || it.q).slice(0, 48))}</b></div>
     <div class="kp3 ss3">
@@ -174,7 +176,7 @@ function itemDiagSheet(it) {
       <div><b class="num">${qs.done ? qs.acc + '%' : '—'}</b><span>${ico('check')}正确率</span></div>
       <div><b class="num">${avgSec}</b><span>${ico('clock')}平均用时</span></div>
     </div>
-    <div class="small" style="margin:0;color:var(--ink-2)">当前状态：<b>${statusLab}</b>${qs.wrong ? ` · 累计答错 ${qs.wrong} 次` : ''}</div>
+    <div class="small" style="margin:0;color:var(--ink-2)">当前状态：<b>${statusLab}</b>${qs.wrong ? ` · 累计答错 ${qs.wrong} 次` : ''}${stabTxt}</div>
     ${chart}
     ${kps.length ? `<div class="kptags" style="margin-top:2px">${kps.map(k => `<button class="kptag" data-dkp="${esc(k.id)}">${ico('bulb')}${esc(k.title || '知识点')} · ${kpProgress(k).pct}%</button>`).join('')}</div>` : ''}
     ${atts.length ? `<div class="kpr-list">${atts.slice().reverse().slice(0, 10).map(r => {

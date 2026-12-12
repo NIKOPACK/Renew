@@ -11,17 +11,52 @@ import { chromium, devices } from 'playwright';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WWW = path.join(ROOT, 'www'), SHOTS = path.join(ROOT, 'tests', 'screenshots');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png' };
 fs.mkdirSync(SHOTS, { recursive: true });
 
+let useRouteStatic = false;
 const server = http.createServer((req, res) => {
   const p = path.join(WWW, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
   if (!p.startsWith(WWW) || !fs.existsSync(p)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res);
 });
-await new Promise(r => server.listen(0, r));
-const URL0 = `http://localhost:${server.address().port}/index.html`;
-const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+try {
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, resolve); });
+} catch {
+  useRouteStatic = true;
+}
+const URL0 = useRouteStatic ? 'http://localhost:18780/index.html' : `http://localhost:${server.address().port}/index.html`;
+const launchOpts = process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
+const attachStaticRoute = async ctx => {
+  if (!useRouteStatic) return;
+  await ctx.route('http://localhost:18780/**', r => {
+    const p = path.join(WWW, decodeURIComponent(new URL(r.request().url()).pathname).replace(/\/$/, '/index.html'));
+    if (!p.startsWith(WWW) || !fs.existsSync(p)) return r.fulfill({ status: 404, body: '' });
+    return r.fulfill({ status: 200, contentType: TYPES[path.extname(p)] || 'application/octet-stream', body: fs.readFileSync(p) });
+  });
+};
+let browser;
+try {
+  const realBrowser = await chromium.launch(launchOpts);
+  const origNewContext = realBrowser.newContext.bind(realBrowser);
+  realBrowser.newContext = async opts => { const ctx = await origNewContext(opts); await attachStaticRoute(ctx); return ctx; };
+  browser = realBrowser;
+} catch {
+  // 受限沙盒环境（如 macOS Seatbelt 禁用 MachPortRendezvous）回退为每上下文独立单进程 Chromium
+  const children = new Set();
+  browser = {
+    async newContext(opts) {
+      const b = await chromium.launch({ ...launchOpts, args: ['--single-process'] });
+      children.add(b);
+      const ctx = await b.newContext(opts);
+      await attachStaticRoute(ctx);
+      const origClose = ctx.close.bind(ctx);
+      ctx.close = async () => { try { await origClose(); } finally { children.delete(b); await b.close().catch(() => {}); } };
+      return ctx;
+    },
+    async close() { await Promise.all([...children].map(b => b.close().catch(() => {}))); children.clear(); }
+  };
+}
 
 let failed = 0;
 // 各组并发跑：每组的结果先记在自己名下，跑完再按原来的顺序打印
@@ -2222,6 +2257,67 @@ await run('QA 评审修复：AI 校验/报错重试、单题完成条件、KaTeX
   await ctx.close();
 });
 
+await run('极简学习情况与采集记录：默认 0%、无手动标注、自动同步采集记录', async () => {
+  const { page, ctx, errors } = await newPage();
+  await page.click('.tabbar [data-tab="review"]');
+  await page.waitForSelector('.cov-hero');
+  const init = await page.evaluate(() => {
+    const txt = $('#view').textContent || '';
+    const tiles = $$('#view [data-kp-tile]');
+    return {
+      heroPct: $('.cov-hero .cov-pct')?.textContent?.trim(),
+      tileCount: tiles.length,
+      allZero: tiles.length > 0 && tiles.every(b => $('.mt-pct', b)?.textContent?.trim() === '0%'),
+      noNoise: !/待采集|未采集|配套\s*\d+\s*题|未录作业|未诊断|手动标注/.test(txt),
+    };
+  });
+  check(init.heroPct === '0%' && init.tileCount >= 8 && init.allZero && init.noNoise, `掌握概览默认全部 0%（${init.tileCount} 个知识点），无待采集/未采集与冗余文案`);
+
+  // 点击未学习知识点：弹窗仅显示 0% 掌握度与「暂无采集记录」，无手动标注或多余操作按钮
+  const firstKpId = await page.locator('#view [data-kp-tile]').first().getAttribute('data-kp-tile');
+  await page.locator('#view [data-kp-tile]').first().click();
+  await page.waitForSelector('.sheet .kpr-card');
+  const emptySheet = await page.evaluate(() => {
+    const txt = $('.sheet .kpr-wrap')?.textContent || '';
+    return {
+      pct: $('.sheet .kpr-pct')?.textContent?.trim(),
+      hasHeader: /采集记录/.test($('.sheet .kpr-gh')?.textContent || ''),
+      hasEmpty: /暂无采集记录/.test($('.sheet .kpr-empty')?.textContent || ''),
+      noButtons: $$('.sheet .kpr-wrap button').length === 0,
+      noNoise: !/待采集|未采集|配套|未录作业|未诊断|手动/.test(txt),
+    };
+  });
+  check(emptySheet.pct === '0%' && emptySheet.hasHeader && emptySheet.hasEmpty && emptySheet.noButtons && emptySheet.noNoise, '未采集知识点弹窗仅展示 0% 进度与「采集记录（暂无采集记录）」，无手动标注与多余按钮');
+  await page.click('.sheet [data-close]');
+  await page.waitForTimeout(250);
+
+  // 完成关联练习题作答后，自动同步更新该知识点的掌握度百分比与采集记录列表
+  const qInfo = await page.evaluate(kpId => {
+    const kp = ITEMS.get(kpId);
+    const q = kpQuestions(kp).all.find(x => x.t === 'choice');
+    return { qId: q.id, right: q.a };
+  }, firstKpId);
+  await page.evaluate(qId => go('session', { kind: 'items', ids: [qId] }), qInfo.qId);
+  await page.waitForSelector('#feed .post .opt');
+  await page.click(`#feed .post .opt[data-i="${qInfo.right}"]`);
+  await page.waitForSelector('#feed .post .verdict.ok');
+
+  await page.evaluate(() => go('review', {}, { tab: true }));
+  await page.waitForSelector(`[data-kp-tile="${firstKpId}"]`);
+  await page.click(`[data-kp-tile="${firstKpId}"]`);
+  await page.waitForSelector('.sheet .kpr-list .kpr-ev');
+  const recSheet = await page.evaluate(() => ({
+    pct: parseInt($('.sheet .kpr-pct')?.textContent || '0', 10),
+    evCount: $$('.sheet .kpr-list .kpr-ev').length,
+    evRes: $('.sheet .kpr-list .kpr-ev .kpr-ev-res')?.textContent || '',
+  }));
+  check(recSheet.pct > 0 && recSheet.evCount >= 1 && /答对/.test(recSheet.evRes), `答题后自动采集并同步掌握度（${recSheet.pct}%）与采集记录（${recSheet.evCount} 条：${recSheet.evRes}）`);
+  await page.click('.sheet [data-close]');
+
+  check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
 const only = process.argv.slice(2), todo = groups.filter(g => !only.length || only.some(s => g.name.includes(s)));
 const jobs = Math.max(1, Math.min(todo.length, +process.env.E2E_JOBS || 4)), t0 = Date.now();
 for (const g of todo) g.done = new Promise(r => g.finish = r);
@@ -2236,7 +2332,7 @@ const worker = async () => {
 const printer = async () => { for (const g of todo) { await g.done; console.log(`${g.name}（${(g.ms / 1000).toFixed(1)}s）`); g.out.forEach(l => console.log(l)); } };
 await Promise.all([printer(), ...Array.from({ length: jobs }, worker)]);
 if (!todo.length) { console.log('没有匹配的测试组：' + only.join(' ')); failed++; }
-await browser.close(); server.close();
+await browser.close(); if (!useRouteStatic) server.close();
 console.log(`\n${todo.length} 组，${jobs} 路并发，用时 ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
 process.exit(failed ? 1 : 0);

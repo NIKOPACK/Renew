@@ -65,16 +65,25 @@ function askAI(it, p) {
     ['出道类似题', '出一道类似的题考我，题目在前，答案和解析放在最后，以"答案："开头。']
   ].filter(Boolean);
   const ui = aiChatSheet({ title: '问 AI', ids: ['ak-in', 'ak-go'], placeholder: '继续问…', turns, chips, kbCourse: it.course, kbSeed: plain(it.title || it.q).slice(0, 60), sys: () => ctx, onSave: () => AskMem.save(), onAsk: (t, label, att, replyTurn) => {
-    askFromCard(it, t, label, att, wrong);
-    if (typeof BgAgent !== 'undefined') {
+    const cardRec = askFromCard(it, t, label, att, wrong);
+    if (typeof BgAgent !== 'undefined' && (!label || (Array.isArray(att) && att.length > 0))) {
+      const priorTurns = turns.length > 2
+        ? turns.slice(-4, -2).map(x => `${x.role === 'user' ? '学生' : '助手'}：${String(x.content || '').slice(0, 180)}`).join('\n')
+        : '';
+      const kpList = it.t === 'kp'
+        ? [it.id]
+        : (typeof questionKps === 'function' ? questionKps(it).all.map(k => k.id) : kpsOf(it));
       BgAgent.enqueue({
         type: 'record_qa',
+        askId: cardRec?.id || '',
+        secId: it.sec,
         question: t,
         answer: replyTurn?.content || '',
+        prevContext: priorTurns,
         courseIds: [it.course],
-        kpIds: it.t === 'kp' ? [it.id] : kpsOf(it),
+        kpIds: kpList,
         att,
-        t: Date.now(),
+        t: cardRec?.t || Date.now(),
       });
     }
   },
@@ -122,7 +131,7 @@ function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, pla
   };
   const send = async (text, att = [], label) => {
     if (ctl || (!text.trim() && !att.length)) return;
-    const guard = typeof AgentGuard !== 'undefined' ? AgentGuard.check(text, Date.now(), { hasAtt: att.length > 0 }) : { ok: true };
+    const guard = typeof AgentGuard !== 'undefined' ? AgentGuard.check(text, Date.now(), { hasAtt: att.length > 0, fresh: turns.length === 0 }) : { ok: true };
     if (!guard.ok) { toast(guard.msg); return; }
     if (!AI.ready) await AI.init();
     const prob = !AI.ok ? (aiConfigProblem(AI_CFG) || { code: 'no_key', msg: Platform.aiNeed }) : aiConfigProblem(AI.fn?.cfg);
@@ -205,7 +214,7 @@ addEventListener('keydown', e => {
   const el = currentPost(); if (!el) return; const p = Feed.posts.get(el.dataset.pk); if (!p) return;
   const k = e.key.toLowerCase(), click = sel => { const b = $(sel, el); if (b && !b.disabled) { b.click(); return true; } return false; };
   if (k === ' ' || k === 'enter') { e.preventDefault(); if (!click('[data-act="reveal"]') && !click('[data-act="submit"]')) { if (p.g != null) advance(p); } }
-  else if (/^[1-4]$/.test(k)) { e.preventDefault(); click(`.rate[data-g="${k}"]`); }
+  else if (/^[1-4]$/.test(k)) { e.preventDefault(); click(`[data-act="rate"][data-g="${k}"], .rate[data-g="${k}"]`); }
   else if (/^[a-f]$/.test(k)) { if (click(`[data-act="opt"][data-i="${k.charCodeAt(0) - 97}"]`)) e.preventDefault(); else if (k === 'a' && p.it.t === 'tf') click('[data-act="tf"][data-v="true"]'); else if (k === 'b' && p.it.t === 'tf') click('[data-act="tf"][data-v="false"]'); }
   else if (k === 'i') { e.preventDefault(); askAI(p.it, p); }
   else if (k === 'h') { e.preventDefault(); click('[data-act="step"]'); }

@@ -109,11 +109,19 @@ function syncKpFromQuestion(qIt, ok, now = Date.now(), { reviewKpId = null, snap
           next.ivl = Math.max(next.ivl, prev.ivl || 0);
         }
       } else if (!prev.lapses && (prev.ivl || 0) <= 5) {
-        // 刚学完不久又做对了配套题：把默认的短期初学间隔顺延到至少 10 天
-        next = { ...prev, last: now, reps: (prev.reps || 0) + 1, lr: 4, ivl: Math.max(prev.ivl || 0, 10), s: Math.max(prev.s || 0, 10), due: dayStart(now) + Math.max(prev.ivl || 0, 10) * DAY };
+        // 刚学完不久又做对了配套题：把默认的短期初学间隔顺延到至少 10 天，且绝不缩短已有排期
+        const targetIvl = Math.max(prev.ivl || 0, 10);
+        const targetDue = Math.max(prev.due || 0, dayStart(now) + targetIvl * DAY);
+        const effIvl = Math.max(targetIvl, Math.round((targetDue - dayStart(now)) / DAY));
+        next = { ...prev, last: now, reps: (prev.reps || 0) + 1, lr: 4, ivl: effIvl, s: Math.max(prev.s || 0, 10), due: targetDue };
+        delete next.ext;
       } else {
         // 知识点已在更远期排期中：保持原排期不变，避免频繁提前复习
         next = { ...prev };
+      }
+      if (prev) {
+        if ((prev.due || 0) > next.due) next.due = prev.due;
+        if ((prev.ivl || 0) > (next.ivl || 0)) next.ivl = prev.ivl;
       }
     } else {
       // 答错了：将该知识点拉回近期复习

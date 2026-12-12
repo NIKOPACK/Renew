@@ -134,15 +134,29 @@ const REPORT_RULES = `你是学习分析助手。下面是学生一门课的学�
 5. action.type 只能是 practice（练这些题）、explain（换个讲法再学一遍）、variant（针对错题出变式题）、review（按计划复习）；action.ref 是一个 id。
 只输出 JSON：{"summary":"一句话总评","findings":[{"text":"…","refs":["s:…"],"action":{"type":"practice","ref":"s:…"}}]}`;
 /* 校验一条文字：占位符必须存在；去掉占位符和引用对象的标题后不能再有数字 */
+const STAT_TOKEN_RE = /\b(?:top|no|rank|day|days|week|weeks|chap|sec|step|lv|level|score|acc|err|q|kp|s)\d+\b|\b[pP]\d{2,3}\b/i;
 function checkText(text, E) {
   const t = String(text || '').trim(); if (!t) return null;
   const phs = [...t.matchAll(/\{([a-z]+(?::[\w.-]+?)?\.\w+|n)\}/gi)].map(m => m[1]);
   if (phs.some(k => !(k in E.M))) return null;
   let rest = t.replace(/\{[^}]*\}/g, '');
-  for (const title of Object.values(E.R).sort((a, b) => b.length - a.length)) if (title) rest = rest.split(title).join('');
-  for (const it of ITEMS.values()) if (it.course === E.ins.c.id && it.title && rest.includes(it.title)) rest = rest.split(it.title).join('');
-  if (/\d/.test(rest.replace(/O\([^)]*\)|[A-Za-z]+\d+[A-Za-z\d]*|\$[^$]*\$/g, ''))) return null;
   if (/[{}]/.test(rest)) return null;
+  const safeStripTitle = title => title && title.length >= 2 && !/^\d+(?:[./-]\d+)*$/.test(title.trim());
+  for (const title of Object.values(E.R).sort((a, b) => b.length - a.length)) {
+    if (safeStripTitle(title)) rest = rest.split(title).join('');
+  }
+  for (const it of ITEMS.values()) {
+    if (it.course === E.ins.c.id && safeStripTitle(it.title) && rest.includes(it.title)) rest = rest.split(it.title).join('');
+  }
+  for (const m of rest.matchAll(/\$([^$]*)\$/g)) {
+    const rawMath = m[1];
+    if (/%/.test(rawMath)) return null;
+    const noCmd = rawMath.replace(/\\[A-Za-z]+/g, '');
+    if (/\d/.test(noCmd) && !/[A-Za-z\u0370-\u03ff]/.test(noCmd)) return null;
+  }
+  rest = rest.replace(/\$[^$]*\$/g, '').replace(/\bO\([^)]*\)/g, '');
+  if (STAT_TOKEN_RE.test(rest)) return null;
+  if (/\d/.test(rest.replace(/\b[A-Za-z]\d+\b/g, ''))) return null;
   return t;
 }
 function validateReport(j, E) {

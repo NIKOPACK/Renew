@@ -1,4 +1,4 @@
-/* ============ Agent 核心：资料知识库检索、防滥用护栏、后台无感记录子 Agent ============ */
+/* ============ Agent 核心：资料知识库检索、防滥用护栏、证据校验与后台无感记录子 Agent ============ */
 
 /* ---- 1. 资料知识库检索（把用户导入的 PDF / Word / 文本资料作为 Agent 的本地知识库） ---- */
 const KB_STOP = /请问|帮我|一下吗|一下|为什么|怎么回事|怎么办|怎么样|怎么|什么是|什么叫|什么|是不是|能不能|可以吗|可以|这个|那个|这些|那些|就是|关于|里面|资料|老师|同学|解释|讲讲|说说|看看|告诉我|我想知道|如何|以及|或者|但是|因为|所以|如果|那么|还是/g;
@@ -13,9 +13,10 @@ function kbTokenize(text) {
   const cjk = src.replace(KB_STOP, ' ').match(/[\u4e00-\u9fff]{2,}/g) || [];
   for (const run of cjk) {
     if (run.length <= 4) out.add(run);
-    for (let i = 0; i + 2 <= run.length; i++) out.add(run.slice(i, i + 2));
+    for (let i = 0; i + 3 <= run.length && out.size < 36; i++) out.add(run.slice(i, i + 3));
+    for (let i = 0; i + 2 <= run.length && out.size < 48; i++) out.add(run.slice(i, i + 2));
   }
-  return [...out].slice(0, 40);
+  return [...out].slice(0, 44);
 }
 
 function kbScoreText(tokens, rawQuery, text, title = '') {
@@ -24,24 +25,35 @@ function kbScoreText(tokens, rawQuery, text, title = '') {
   const low = content.toLowerCase();
   const tLow = String(title || '').toLowerCase();
   let hits = 0, tf = 0, titleHits = 0;
+  const hitPositions = [];
   for (const tk of tokens) {
     let idx = low.indexOf(tk);
     if (idx >= 0) {
       hits++;
+      hitPositions.push(idx);
       let count = 0;
       while (idx >= 0 && count < 3) {
         count++;
         idx = low.indexOf(tk, idx + tk.length);
       }
-      tf += count * (tk.length >= 3 ? 1.35 : 1);
+      const lenMul = tk.length >= 4 ? 1.65 : tk.length >= 3 ? 1.35 : 1;
+      tf += count * lenMul;
     }
     if (tLow && tLow.includes(tk)) titleHits++;
   }
   if (!hits && !titleHits) return 0;
+  let proximityBonus = 0;
+  if (hitPositions.length >= 2) {
+    hitPositions.sort((a, b) => a - b);
+    let minSpan = Infinity;
+    for (let i = 1; i < hitPositions.length; i++) minSpan = Math.min(minSpan, hitPositions[i] - hitPositions[i - 1]);
+    if (minSpan <= 48) proximityBonus = 1.6;
+    else if (minSpan <= 120) proximityBonus = 0.8;
+  }
   const rawClean = String(rawQuery || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
   const exactBonus = rawClean.length >= 2 && rawClean.length <= 24 && low.includes(rawClean) ? 4 : 0;
   const coverage = hits / Math.min(tokens.length, 8);
-  return tf + coverage * 3 + titleHits * 1.4 + exactBonus;
+  return tf + coverage * 3 + titleHits * 1.4 + proximityBonus + exactBonus;
 }
 
 function kbExcerpt(text, tokens, maxChars = 420) {
@@ -107,7 +119,6 @@ async function searchMaterialsKB(query, opts = {}) {
       });
     }
     matHits.sort((a, b) => b.score - a.score);
-    // 每份资料最多取 2 页，保证多份资料时视角均衡
     scored.push(...matHits.slice(0, 2));
   }
   scored.sort((a, b) => b.score - a.score);
@@ -140,7 +151,7 @@ function formatKBContext(hits) {
 /* ---- 2. 防滥用与极简约束护栏（字数上限、发送冷却、频率限制、工具调用预算） ---- */
 const AgentGuard = {
   MAX_INPUT_CHARS: 1200,
-  MIN_INTERVAL_MS: 2000,
+  MIN_INTERVAL_MS: 750,
   WINDOW_MS: 10 * 60 * 1000,
   MAX_PER_WINDOW: 15,
   MAX_HISTORY_TURNS: 6,
@@ -177,7 +188,7 @@ const AgentGuard = {
    * 检查用户输入与发送频率，防止滥用与超长刷屏
    * @param {string} text
    * @param {number} [now]
-   * @param {{ regen?: boolean, hasAtt?: boolean }} [opts]
+   * @param {{ regen?: boolean, fresh?: boolean, hasAtt?: boolean }} [opts]
    */
   check(text, now = Date.now(), opts = {}) {
     const clean = String(text || '').trim();
@@ -187,8 +198,8 @@ const AgentGuard = {
     }
     const recent = this._prune(now);
     const last = recent[recent.length - 1] || 0;
-    if (!opts.regen && last && now - last < this.MIN_INTERVAL_MS) {
-      return { ok: false, code: 'cooldown', msg: '发得太快了，请稍等 2 秒再提问' };
+    if (!opts.regen && !opts.fresh && last && now - last < this.MIN_INTERVAL_MS) {
+      return { ok: false, code: 'cooldown', msg: '发得太快了，请稍等片刻再提问' };
     }
     if (recent.length >= this.MAX_PER_WINDOW) {
       return { ok: false, code: 'rate_limit', msg: '提问太频繁了，先消化一下刚才的内容，稍后再继续' };
@@ -209,7 +220,6 @@ const AgentGuard = {
     return (tools || []).map(t => ({
       ...t,
       execute: async (args, ctx) => {
-        // add_buttons 是回复收尾的快捷跳转，不占查询预算
         if (t.name !== 'add_buttons') {
           if (budget.used >= budget.max) {
             return '已达到本轮工具查询上限，请直接基于现有信息简洁回答用户。';
@@ -222,47 +232,141 @@ const AgentGuard = {
   },
 };
 
-/* ---- 3. 后台无感记录子 Agent（先回答用户，再在后台异步解析并记录学习情况） ---- */
-function bgRecordPrompt(question, answer, cands, hasImg) {
-  const secLines = cands.map(x => {
-    const kps = typeof secKps === 'function' ? secKps(x.s).slice(0, 6) : [];
-    const kpHint = kps.length ? ' | 知识点：' + kps.map(k => `${k.id}:${(k.title || '').slice(0, 16)}`).join(', ') : '';
+/* ---- 3. 确定性学情证据校验护栏（防止无依据口头自评或纯概念检索误刷高掌握度） ---- */
+const SELF_CLAIM_RE = /(?:我(?:已经|都|全|全都|基本|差不多|完全|彻底|真的|早就)*(?:学会|掌握|会了|懂了|学完了|看完了|很熟|没问题|记住了))|(?:(?:帮我|请|直接|麻烦|给我)(?:把[^，。；\n]{0,24})?(?:标|记|设|改|调|升)(?:为|成|一下|到)?(?:熟练|已掌握|掌握|基本掌握|已学|100%))/;
+const CLAIM_CMD_RE = /(?:帮我|请|直接|麻烦|给我)(?:把[^，。；\n]{0,24})?(?:标|记|设|改|调|升)(?:为|成|一下|到)?(?:熟练|已掌握|掌握|基本掌握|已学|100%)/;
+const CLAIM_CLAUSE_STRIP_RE = /(?:[^，。；\n]{0,16}我(?:已经|都|全|全都|基本|差不多|完全|彻底|真的|早就)*(?:学会|掌握|会了|懂了|学完了|看完了|很熟|没问题|记住了)[^，。；\n]{0,8})|(?:[^，。；\n]{0,8}(?:帮我|请|直接|麻烦|给我)(?:把[^，。；\n]{0,24})?(?:标|记|设|改|调|升)(?:为|成|一下|到)?(?:熟练|已掌握|掌握|基本掌握|已学|100%)[^，。；\n]{0,8})|(?:(?:因为|由于|所以)?[^，。；\n]{0,16}(?:考试|期末|期中|赶时间|没时间|不考|跳过|省事)[^，。；\n]*)/g;
+const STRONG_DOMAIN_CUE_RE = /原理是|本质是|是指|定义为|意味着|区别在于|不同在于|公式|推导|定理|复杂度|时间复杂度|空间复杂度|必要条件|充要条件|充分条件|核心步骤|如果.+那么|当.+时|等于|[=<>+\-*/^]{2,}/;
+const REASONING_CUE_RE = /因为|所以|由于|因此|原理是|本质是|是指|意味着|区别在于|不同在于|公式|推导|复杂度|时间复杂度|空间复杂度|条件是|步骤|如果.*那么|当.*时|等于|[=<>+\-*/^]{2,}/;
+const PURE_ASK_PREFIX_RE = /^(?:请问|帮我)?(?:解释|讲讲|说说|介绍|总结|查一下|看看|什么是|什么叫|为什么|怎么理解|考我|随机考|出一道|来一道)/;
+const ATTEMPT_CUE_RE = /我觉得|我认为|我的理解是|我理解|我算出来|我选|答案是不是|是不是因为|我推导|我复述/;
+
+/** 判断输入是否只是缺乏具体推理/附件依据的主观口头宣称（如“我已经掌握了，帮我标成熟练”） */
+function isUnsupportedSelfClaim(text, hasImg = false) {
+  if (hasImg) return false;
+  const s = String(text || '').trim();
+  if (!s) return true;
+  if (!SELF_CLAIM_RE.test(s)) return false;
+  const residue = s.replace(CLAIM_CLAUSE_STRIP_RE, '').replace(/^[\s，。；、！？,.!?]+|[\s，。；、！？,.!?]+$/g, '');
+  if (CLAIM_CMD_RE.test(s)) {
+    return !(STRONG_DOMAIN_CUE_RE.test(residue) && residue.length >= 24);
+  }
+  if (residue.length < 20) return true;
+  if (STRONG_DOMAIN_CUE_RE.test(residue)) return false;
+  if (REASONING_CUE_RE.test(residue) && !/我(?:明天|今天|马上|已经|要|想|真)/.test(residue)) return false;
+  return true;
+}
+
+/** 判断输入是否只是单向索取讲解/出题而未展示学生自身理解（不应评为 mid/high） */
+function isPureQuestionWithoutAttempt(text, hasImg = false, prevContext = '') {
+  if (hasImg) return false;
+  const s = String(text || '').trim();
+  if (!s) return true;
+  // 若上一轮助手刚出了抽查问题，本轮学生的简短回答属于有效作答
+  if (prevContext && /[？?]|考你|请回答|试着|判断|哪一个/.test(String(prevContext))) return false;
+  if (ATTEMPT_CUE_RE.test(s)) return false;
+  if (PURE_ASK_PREFIX_RE.test(s) && !REASONING_CUE_RE.test(s) && s.length <= 36) return true;
+  return false;
+}
+
+/** 对后台子 Agent 输出的学情评估做确定性校验：过滤低置信度、纯提问和主观自评 */
+function validateBgAssessment(j, { question = '', hasImg = false, prevContext = '' } = {}) {
+  const raw = typeof j?.assess === 'string' ? j.assess.trim().toLowerCase() : '';
+  const level = raw === 'weak' ? 'low' : (['low', 'mid', 'high'].includes(raw) ? raw : null);
+  if (!level) return { level: null, conf: 0 };
+
+  const ev = typeof j?.evidence === 'string' ? j.evidence.trim().toLowerCase() : '';
+  if (ev && ['none', 'simple_ask', 'self_claim'].includes(ev)) return { level: null, conf: 0 };
+
+  const conf = typeof j?.confidence === 'number' && Number.isFinite(j.confidence) ? j.confidence : null;
+  if (conf !== null && conf < 0.55) return { level: null, conf: 0 };
+
+  if (ev === 'misconception' && (level === 'high' || level === 'mid')) {
+    return { level: 'low', conf: conf ?? 0.75 };
+  }
+  if (level === 'high' || level === 'mid') {
+    if (isUnsupportedSelfClaim(question, hasImg)) return { level: null, conf: 0 };
+    if (isPureQuestionWithoutAttempt(question, hasImg, prevContext)) return { level: null, conf: 0 };
+  }
+  return { level, conf: conf != null ? Math.max(0.55, Math.min(1, conf)) : 0.85 };
+}
+
+/* ---- 4. 后台无感记录子 Agent（先回答用户，再在后台异步解析并记录客观学情） ---- */
+function bgRecordPrompt(question, answer, cands, hasImg, prevContext = '') {
+  const secLines = cands.map((x, idx) => {
+    const kps = idx < 24 && typeof secKps === 'function' ? secKps(x.s).slice(0, 6) : [];
+    const kpHint = kps.length ? ' | 知识点：' + kps.map(k => `${k.id}:${(k.title || '').slice(0, 18)}`).join(', ') : '';
     return x.line + kpHint;
   }).join('\n');
-  return `你是学习 App 的后台静默记录子 Agent。主助手已经回答完学生，现在请你根据问答内容（含用户复述、线下学习反馈或上传的笔记/作业），判断这是否属于有效学习交互，并将其归档到对应课程小节与知识点。
-规则：
-- 若只是问 App 怎么用、闲聊、或被拒绝的非学习请求，study 为 false。
+  return `你是学习 App 的后台静默记录子 Agent（兼客观学情分析）。主助手已回答完学生，请根据对话${hasImg ? '与附件图片' : ''}，客观归档学习记录并严谨评估真实掌握度。
+严格规则：
+- 若只是问 App 操作、闲聊、或被拒绝的非学习请求，study 为 false。
 - kind：concept 概念原理；problem 解题；wrong 错题分析；compare 概念辨析；memory 记忆方法；practice 要练习题。
-- sec 必须从下方小节列表中选一个 id，没有明确匹配就留空，不要硬选。
-- kps 为字符串数组，只填该小节下确实相关的知识点 id（最多 2 个），不确定就留空数组 []。
-- confusion 用不超过 30 字概括学生具体卡点或薄弱点，看不出留空。
-- assess：若从对话或上传内容能明显看出学生对该知识点的掌握情况，填 "low"（薄弱/做错/概念混淆）、"mid"（基本理解但有细节漏洞或刚学过）、"high"（复述准确/推导正确/掌握扎实）；若仅是普通检索无法判断掌握度，填 "none"。
-- statusNote：当 assess 不为 "none" 时，用不超过 28 字写一句客观学情小结（如“已在线下学完，能复述核心步骤但边界条件易混”），否则留空。
-- 若问题${hasImg ? '（或图片）' : ''}中包含完整题目，prob 填 {"stem","options","answer"}（原题未给答案则 answer 留空），否则 null。
-只输出 JSON：{"study":true,"kind":"concept","topic":"不超过20字","confusion":"","assess":"none","statusNote":"","sec":"","kps":[],"prob":null}
+- sec 从下方小节列表中选最匹配的一个 id，无明确匹配留空 ""。
+- kps 填确实相关的知识点 id 数组（最多 4 个，只用下方列出的知识点 id），不确定填 []。
+- confusion 用不超过 30 字概括学生暴露出的具体理解卡点或错误想法，无明显卡点留空 ""。
+- evidence 必须如实分类证据性质：
+  "solid_explanation"（学生用自己的话准确复述原理/推导正确/答对抽查问题）
+  "partial_answer"（学生答出主体思路但遗漏边界条件或细节有小瑕疵）
+  "work_image"（上传了手写笔记、试卷或作业作答供诊断）
+  "misconception"（学生推理出错、混淆概念、做错题或暴露明显盲区）
+  "simple_ask"（学生仅单向提问“什么是X/帮我讲讲/出一道题”而未展示自身理解）
+  "self_claim"（学生仅口头声称“我学会了/很熟/帮我标熟练”却无具体解释或作答证据）
+  "none"（无评估依据）
+- assess 严格依据 evidence 判定：
+  * evidence 为 "simple_ask"、"self_claim" 或 "none" 时，assess 必须填 "none"（绝不能仅凭口头自称或单纯提问就给 mid/high）！
+  * "low"：存在具体概念混淆、做错题目或推理错误；
+  * "mid"：主体理解正确但细节/边界不熟，或刚完成初步作答检验；
+  * "high"：原理复述严密、独立推导/作答准确，或上传作业/笔记高正确率。
+- confidence：0.0~1.0 的评估把握度。
+- statusNote：当 assess 不为 "none" 时，用不超过 28 字写客观证据摘要（如“准确推导死锁四条件，能辨析互斥与不可抢占”），否则留空 ""。
+- 若问题${hasImg ? '（或图片）' : ''}中包含完整题目，prob 填 {"stem","options","answer"}（无答案留空），否则 null。
+只输出 JSON：{"study":true,"kind":"concept","topic":"不超过20字","confusion":"","evidence":"simple_ask","confidence":0.8,"assess":"none","statusNote":"","sec":"","kps":[],"prob":null}
 
-小节与知识点列表：
+候选小节与知识点列表：
 ${secLines || '（暂无课程小节）'}
-
+${prevContext ? `\n前序对话上下文：\n${String(prevContext).slice(0, 420)}\n` : ''}
 学生提问：${String(question || '').slice(0, 1200) || '（见图片）'}
-主助手回答摘要：${String(answer || '').slice(0, 600)}`;
+主助手回答摘要：${String(answer || '').slice(0, 650)}`;
+}
+
+function matchKpsByTokens(poolKps, hayText, limit = 2) {
+  if (!Array.isArray(poolKps) || !poolKps.length) return [];
+  const hay = String(hayText || '').toLowerCase();
+  if (!hay.trim()) return [];
+  const scored = [];
+  for (const k of poolKps) {
+    if (!k || k.t !== 'kp' || !k.title) continue;
+    const full = k.title.trim().toLowerCase();
+    let sc = full.length >= 2 && hay.includes(full) ? 8 : 0;
+    const toks = typeof kpTitleTokens === 'function' ? kpTitleTokens(k.title) : [full];
+    for (const tok of toks) {
+      if (tok.length >= 2 && hay.includes(tok)) sc += tok.length >= 4 ? 3 : 1.5;
+    }
+    if (sc >= 3) scored.push([sc, k.id]);
+  }
+  scored.sort((a, b) => b[0] - a[0]);
+  return scored.slice(0, limit).map(x => x[1]);
 }
 
 const BgAgent = {
   MAX_QUEUE: 6,
   DEDUP_MS: 2 * 60 * 1000,
+  IDLE_DELAY_MS: 450,
   queue: [],
   running: false,
+  _timer: null,
   _recent: new Map(),
   _waiters: [],
 
   _key(task) {
     const cid = Array.isArray(task.courseIds) ? task.courseIds.join(',') : String(task.courseIds || '');
-    return `${task.type}:${cid}:${String(task.question || '').trim().slice(0, 120)}`;
+    return `${task.type}:${cid}:${task.askId || ''}:${String(task.question || '').trim().slice(0, 120)}`;
   },
 
   /** 重置状态（供测试使用） */
   reset() {
+    if (this._timer) { clearTimeout(this._timer); this._timer = null; }
     this.queue = [];
     this.running = false;
     this._recent.clear();
@@ -271,13 +375,15 @@ const BgAgent = {
 
   /** 等待当前队列中的所有后台任务结束 */
   flush() {
+    if (this._timer) { clearTimeout(this._timer); this._timer = null; this._drain(); }
+    else if (!this.running && this.queue.length) { this._drain(); }
     if (!this.running && !this.queue.length) return Promise.resolve();
     return new Promise(res => this._waiters.push(res));
   },
 
   /**
-   * 投递后台记录任务：不阻塞主回答，无感静默执行
-   * @param {{ type?: string, chatId?: string, question: string, answer?: string, courseIds?: string[], kpIds?: string[], att?: any[], t?: number, onDone?: (rec: any) => void }} task
+   * 投递后台记录任务：不阻塞主回答，待界面空闲后无感静默执行
+   * @param {{ type?: string, chatId?: string, askId?: string, secId?: string, question: string, answer?: string, prevContext?: string, courseIds?: string[], kpIds?: string[], skipAssessKps?: string[], att?: any[], t?: number, onDone?: (rec: any) => void }} task
    */
   enqueue(task) {
     if (!task) return false;
@@ -292,7 +398,9 @@ const BgAgent = {
     this._recent.set(key, now);
     if (this.queue.length >= this.MAX_QUEUE) this.queue.shift();
     this.queue.push({ type: 'record_qa', ...task });
-    if (!this.running) setTimeout(() => this._drain(), 0);
+    if (!this.running && !this._timer) {
+      this._timer = setTimeout(() => { this._timer = null; this._drain(); }, this.IDLE_DELAY_MS);
+    }
     return true;
   },
 
@@ -319,38 +427,48 @@ const BgAgent = {
     if (typeof askOn === 'function' && !askOn()) return null;
     if (typeof AI === 'undefined' || !AI.A) return null;
     const pay = typeof attPayload === 'function' && task.att?.length ? attPayload(task.att) : { images: [], text: '' };
-    const picked = AI.pick ? AI.pick(pay.images.length > 0) : { fn: AI.A };
+    const hasImg = pay.images.length > 0;
+    const picked = AI.pick ? AI.pick(hasImg) : { fn: AI.A };
     const fn = picked?.fn;
     if (!fn || typeof fn.json !== 'function') return null;
+
     const primaryCid = Array.isArray(task.courseIds) ? (task.courseIds[0] || '') : (task.courseIds || '');
     const fullText = String(task.question || '') + (pay.text ? '\n' + pay.text.slice(0, 1200) : '');
     const cands = typeof askCandidates === 'function'
-      ? askCandidates(fullText + '\n' + String(task.answer || '').slice(0, 300), primaryCid)
+      ? askCandidates(`${task.prevContext || ''}\n${fullText}\n${String(task.answer || '').slice(0, 300)}`, task.courseIds || primaryCid)
       : [];
+
     const j = await fn.json(
-      bgRecordPrompt(fullText, task.answer || '', cands, pay.images.length > 0),
-      { cache: false, ...(pay.images.length ? { images: pay.images } : {}) }
+      bgRecordPrompt(fullText, task.answer || '', cands, hasImg, task.prevContext || ''),
+      { cache: false, ...(hasImg ? { images: pay.images } : {}) }
     );
     if (!j || j.study === false) return null;
-    const sec = cands.some(x => x.s.id === j.sec) && typeof SECS !== 'undefined' ? SECS.get(j.sec) : null;
+
+    const candSec = cands.some(x => x.s.id === j.sec) && typeof SECS !== 'undefined' ? SECS.get(j.sec) : null;
+    const fallbackSec = !candSec && task.secId && typeof SECS !== 'undefined' ? SECS.get(task.secId) : null;
+    const sec = candSec || fallbackSec;
     const kind = typeof ASK_KIND !== 'undefined' && ASK_KIND[j.kind] ? j.kind : 'concept';
     const secKpList = sec && typeof secKps === 'function' ? secKps(sec) : [];
+
     const validKps = (Array.isArray(j.kps) ? j.kps : [])
       .map(String)
-      .filter(id => typeof ITEMS !== 'undefined' && ITEMS.has(id) && ITEMS.get(id).t === 'kp')
-      .slice(0, 2);
+      .filter((id, idx, arr) => arr.indexOf(id) === idx && typeof ITEMS !== 'undefined' && ITEMS.has(id) && ITEMS.get(id).t === 'kp')
+      .slice(0, 4);
     const hintKps = (Array.isArray(task.kpIds) ? task.kpIds : [])
       .map(String)
-      .filter(id => typeof ITEMS !== 'undefined' && ITEMS.has(id) && ITEMS.get(id).t === 'kp')
-      .slice(0, 2);
+      .filter((id, idx, arr) => arr.indexOf(id) === idx && typeof ITEMS !== 'undefined' && ITEMS.has(id) && ITEMS.get(id).t === 'kp')
+      .slice(0, 4);
+
     let kps = validKps.length ? validKps : hintKps;
     if (!kps.length && secKpList.length === 1) {
       kps = [secKpList[0].id];
-    } else if (!kps.length && secKpList.length > 1) {
-      const hay = `${task.question || ''} ${j.topic || ''} ${task.answer || ''}`.toLowerCase();
-      const matched = secKpList.find(k => k.title && k.title.length >= 2 && hay.includes(k.title.toLowerCase()));
-      if (matched) kps = [matched.id];
+    } else if (!kps.length) {
+      const searchPool = secKpList.length > 1
+        ? secKpList
+        : cands.slice(0, 8).flatMap(x => typeof secKps === 'function' ? secKps(x.s) : []);
+      kps = matchKpsByTokens(searchPool, `${task.question || ''} ${j.topic || ''} ${j.confusion || ''} ${task.answer || ''}`, 2);
     }
+
     const prob = j.prob && typeof strv === 'function' && strv(j.prob.stem)
       ? {
           stem: strv(j.prob.stem).slice(0, 1500),
@@ -358,29 +476,64 @@ const BgAgent = {
           answer: strv(j.prob.answer).slice(0, 200),
         }
       : null;
-    const rec = askAdd({
-      id: newId('q'),
-      t: task.t || Date.now(),
-      src: 'chat',
-      q: String(task.question || '').slice(0, 600),
-      img: pay.images.length ? 1 : 0,
-      c: sec?.course || primaryCid || '',
-      s: sec?.id || '',
-      kps,
-      kind,
-      topic: (typeof strv === 'function' ? strv(j.topic) : String(j.topic || '')).slice(0, 20),
-      conf: (typeof strv === 'function' ? strv(j.confusion) : String(j.confusion || '')).slice(0, 40),
-      ...(prob ? { prob } : {}),
-      by: 'ai',
-      cid: task.chatId || '',
+
+    const cleanTopic = (typeof strv === 'function' ? strv(j.topic) : String(j.topic || '')).slice(0, 20);
+    const cleanConf = (typeof strv === 'function' ? strv(j.confusion) : String(j.confusion || '')).slice(0, 40);
+
+    // 若本次来自卡片问 AI（askFromCard 已建档），则就地富化原记录，避免同一问题产生双倍提问记录
+    const existingRec = task.askId && typeof askById === 'function' ? askById(task.askId) : null;
+    let rec;
+    if (existingRec) {
+      if (cleanConf) existingRec.conf = cleanConf;
+      if (cleanTopic && (!existingRec.topic || existingRec.by === 'card')) existingRec.topic = cleanTopic;
+      if (kps.length) existingRec.kps = [...new Set([...(existingRec.kps || []), ...kps])].slice(0, 4);
+      if (prob && !existingRec.prob) existingRec.prob = prob;
+      const wNew = typeof ASK_WEIGHT !== 'undefined' ? (ASK_WEIGHT[kind] ?? 1) : 1;
+      const wOld = typeof ASK_WEIGHT !== 'undefined' ? (ASK_WEIGHT[existingRec.kind] ?? 1) : 1;
+      if (kind === 'wrong' || wNew > wOld) existingRec.kind = kind;
+      if (typeof askSave === 'function') askSave(existingRec);
+      rec = existingRec;
+    } else {
+      const inferredSec = sec || (kps.length && typeof ITEMS !== 'undefined' && typeof SECS !== 'undefined' ? SECS.get(ITEMS.get(kps[0])?.sec) : null);
+      rec = askAdd({
+        id: newId('q'),
+        t: task.t || Date.now(),
+        src: 'chat',
+        q: String(task.question || '').slice(0, 600),
+        img: hasImg ? 1 : 0,
+        c: inferredSec?.course || primaryCid || '',
+        s: inferredSec?.id || '',
+        kps,
+        kind,
+        topic: cleanTopic,
+        conf: cleanConf,
+        ...(prob ? { prob } : {}),
+        by: 'ai',
+        cid: task.chatId || '',
+      });
+    }
+
+    const skipSet = new Set(Array.isArray(task.skipAssessKps) ? task.skipAssessKps.map(String) : []);
+    const targetAssessKps = kps.filter(id => !skipSet.has(id));
+    const checked = validateBgAssessment(j, {
+      question: fullText,
+      hasImg,
+      prevContext: task.prevContext || '',
     });
-    const rawAssess = typeof j.assess === 'string' ? j.assess.trim().toLowerCase() : '';
-    if (kps.length && ['low', 'weak', 'mid', 'high'].includes(rawAssess) && typeof recordKpStatus === 'function') {
-      const level = rawAssess === 'weak' ? 'low' : rawAssess;
-      const rawNote = typeof strv === 'function' ? strv(j.statusNote || j.confusion || j.topic) : String(j.statusNote || j.confusion || j.topic || '').trim();
-      const tag = pay.images.length ? 'AI 识图诊断' : 'AI 对话评估';
-      for (const kpId of kps) {
-        recordKpStatus(kpId, { src: 'ai', level, tag, note: rawNote.slice(0, 56), t: rec.t });
+    if (targetAssessKps.length && checked.level && typeof recordKpStatus === 'function') {
+      const rawNote = typeof strv === 'function'
+        ? strv(j.statusNote || j.confusion || j.topic)
+        : String(j.statusNote || j.confusion || j.topic || '').trim();
+      const tag = hasImg ? 'AI 识图诊断' : 'AI 对话评估';
+      for (const kpId of targetAssessKps) {
+        recordKpStatus(kpId, {
+          src: 'ai',
+          level: checked.level,
+          conf: checked.conf,
+          tag,
+          note: rawNote.slice(0, 56),
+          t: rec.t,
+        });
       }
     }
     try { task.onDone?.(rec); } catch {}

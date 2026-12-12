@@ -418,29 +418,26 @@ function statusRingColor(pct, covered = pct) {
   return 'var(--warn)';
 }
 function kpToneLabel(tone) {
-  return tone === 'high' ? '熟练' : tone === 'mid' ? '基本掌握' : tone === 'low' ? '薄弱' : '未记录';
+  return tone === 'high' ? '熟练' : tone === 'mid' ? '基本掌握' : tone === 'low' ? '薄弱' : '0%';
 }
 function summarizeKpSheet(kpIt) {
   const prog = kpProgress(kpIt);
   const rec = kpRecords(kpIt), sec = SECS.get(kpIt.sec), c = COURSES.get(kpIt.course);
   const title = kpIt.title || plain(kpIt.q).slice(0, 30) || '知识点';
   const prof = kpReviewProfile(kpIt);
-  const meta = rec.meta || getKpMeta(kpIt.id);
+  const meta = rec.meta;
   const srcs = rec.sources || kpEvidenceSources(kpIt);
-  const qCount = rec.questions.length;
-  const matCount = rec.mats.length;
-  const cardNote = rec.cardNote || '';
-  const unrecorded = prog.pct === 0 && !srcs.manual && !srcs.ai && !srcs.upload && !srcs.app;
+  const unrecorded = prog.pct === 0 && !srcs.ai && !srcs.upload && !srcs.app;
 
-  let stateLabel = '基本掌握', stateTone = prog.tone;
+  let stateLabel = '掌握度', stateTone = prog.tone;
   if (unrecorded) {
-    stateLabel = '暂未记录';
+    stateLabel = '掌握度';
     stateTone = 'zero';
   } else if (prog.tone === 'low' || prof.level === 'urgent') {
-    stateLabel = '薄弱 · 待加强';
+    stateLabel = '薄弱';
     stateTone = 'low';
   } else if (prog.tone === 'high') {
-    stateLabel = '掌握扎实';
+    stateLabel = '熟练';
     stateTone = 'high';
   } else {
     stateLabel = '基本掌握';
@@ -450,40 +447,20 @@ function summarizeKpSheet(kpIt) {
   const kickerParts = [];
   if (c?.title) kickerParts.push(c.title);
   if (sec?.title) kickerParts.push(sec.title);
-  if (kpIt.imp >= 2) kickerParts.push('重点');
   const kicker = kickerParts.join(' · ');
-
-  const sourceParts = [];
-  if (unrecorded) {
-    sourceParts.push('支持手动标注、与 AI 交流评估或上传笔记/作业来记录学情');
-    if (matCount > 0) sourceParts.push(`已关联 ${matCount} 份课程资料`);
-  } else {
-    if (srcs.labels.length) sourceParts.push(`来源：${srcs.labels.join(' · ')}`);
-    if (prof.failStreak >= 2) sourceParts.push(`近期连错 ${prof.failStreak} 次`);
-    if (prof.topCause && typeof CAUSE !== 'undefined' && CAUSE[prof.topCause]) sourceParts.push(`错因：${CAUSE[prof.topCause].l}`);
-    if (matCount > 0) sourceParts.push(`课程资料 ${matCount} 份`);
-  }
-
-  const curLevel = unrecorded
-    ? 'zero'
-    : (meta?.level && ['zero', 'low', 'mid', 'high'].includes(meta.level) ? meta.level : prog.tone);
-  const curTag = meta?.tag || '';
   const noteText = meta?.note || '';
-  const markByText = meta?.level && meta.level !== 'zero'
-    ? (meta.by === 'ai' ? '当前由 AI 评估同步' : meta.by === 'upload' ? '当前由外部练习同步' : '已手动标注')
-    : '';
 
   const events = rec.events.map(ev => {
     const causeTxt = ev.kind !== 'ask' && ev.kind !== 'meta' && !ev.ok && ev.cause && CAUSE[ev.cause] ? ` · ${CAUSE[ev.cause].l}` : '';
     let resText = '', tone = 'done';
     if (ev.kind === 'meta') {
-      resText = ev.resLabel || '已记录';
+      resText = ev.resLabel || '已评估';
       tone = ev.level === 'low' || ev.ok === false ? 'no' : ev.level === 'high' ? 'ok' : ev.srcKind === 'ai' ? 'ask' : 'mid';
     } else if (ev.kind === 'ask') {
-      resText = ev.askKind || '答疑';
+      resText = ev.askKind || '提问';
       tone = 'ask';
     } else if (ev.kind === 'kp') {
-      resText = ev.g === 1 ? '自评薄弱' : '站内记录';
+      resText = ev.g === 1 ? '需巩固' : '已学习';
       tone = ev.g === 1 ? 'no' : 'done';
     } else {
       resText = (ev.ok ? '答对' : '答错') + causeTxt;
@@ -492,18 +469,13 @@ function summarizeKpSheet(kpIt) {
     return { ...ev, resText, tone };
   });
 
-  const showTimeline = events.length > 0 || !!cardNote || matCount > 0;
-
   return {
     title, kicker, pct: prog.pct, tone: prog.tone,
     unrecorded, unstudied: unrecorded,
     stateLabel, stateTone,
-    sourceText: sourceParts.join(' · '),
-    summaryText: sourceParts.join(' · '),
-    curLevel, curTag, noteText, markByText,
-    cardNote, matCount, qCount,
+    noteText,
     sources: srcs,
-    showTimeline, events,
+    events,
   };
 }
 function kpRecordSheet(kpIt) {
@@ -517,110 +489,34 @@ function kpRecordSheet(kpIt) {
     <span class="kpr-ev-time num">${esc(fmtRecTime(ev.t))}</span>
   </div>`;
 
-  const buildBodyHTML = () => {
-    const sum = summarizeKpSheet(kpIt);
-    const lvOpts = [
-      ['zero', '未记录'],
-      ['low', '薄弱'],
-      ['mid', '基本掌握'],
-      ['high', '熟练'],
-    ];
-    const initEvs = sum.events.slice(0, 6), extraEvs = sum.events.slice(6, 18);
-    const matRowHTML = sum.matCount > 0
-      ? `<button type="button" class="kpr-ev kpr-ev-btn" data-kpr-mats><span class="kpr-ev-dot mid" aria-hidden="true"></span><div class="grow"><div class="kpr-ev-t"><b>课程资料库</b><span class="kpr-ev-res mid num">${sum.matCount} 份资料</span></div><div class="kpr-ev-q">查看或导入与本课关联的讲义、PDF 与图片资料</div></div>${ico('chev', 'chev')}</button>`
-      : '';
-    const cardNoteHTML = sum.cardNote
-      ? `<button type="button" class="kpr-ev kpr-ev-btn" data-kpr-cardnote><span class="kpr-ev-dot done" aria-hidden="true"></span><div class="grow"><div class="kpr-ev-t"><b>卡片笔记</b><span class="kpr-ev-res done">点击编辑</span></div><div class="kpr-ev-q">${esc(sum.cardNote.replace(/\s+/g, ' ').slice(0, 56))}</div></div>${ico('chev', 'chev')}</button>`
-      : '';
-    const totalCount = sum.events.length + (sum.matCount > 0 ? 1 : 0) + (sum.cardNote ? 1 : 0);
-    const eventsBlock = sum.showTimeline
-      ? `<div class="gh kpr-gh"><b>学情记录</b><span class="num">${totalCount} 项</span></div>
-        <div class="kpr-list">${matRowHTML}${cardNoteHTML}${initEvs.map(renderEv).join('')}${extraEvs.length ? `<div class="kpr-ev-extra" hidden>${extraEvs.map(renderEv).join('')}</div><button type="button" class="kpr-more" data-kpr-more>展开其余 <span class="num">${extraEvs.length}</span> 条记录</button>` : ''}</div>`
-      : '';
+  const sum = summarizeKpSheet(kpIt);
+  const initEvs = sum.events.slice(0, 8), extraEvs = sum.events.slice(8, 24);
+  const eventsBlock = `<div class="gh kpr-gh"><b>采集记录</b>${sum.events.length ? `<span class="num">${sum.events.length}</span>` : ''}</div>
+    ${sum.events.length
+      ? `<div class="kpr-list">${initEvs.map(renderEv).join('')}${extraEvs.length ? `<div class="kpr-ev-extra" hidden>${extraEvs.map(renderEv).join('')}</div><button type="button" class="kpr-more" data-kpr-more>展开其余 <span class="num">${extraEvs.length}</span> 条记录</button>` : ''}</div>`
+      : `<div class="card empty-s kpr-empty">暂无采集记录</div>`}`;
 
-    const subLine = sum.noteText
-      ? sum.noteText
-      : sum.sourceText || '日常提问、上传笔记或与 AI 对话时会自动更新掌握情况';
-
-    const auxLinks = [
-      `<button type="button" class="kpr-aux-link" data-kpr-ext>传作业</button>`,
-      `<button type="button" class="kpr-aux-link" data-kpr-study>看卡片</button>`,
-      `<button type="button" class="kpr-aux-link" data-kpr-cardnote>${sum.cardNote ? '改笔记' : '记笔记'}</button>`,
-      sum.qCount > 0 ? `<button type="button" class="kpr-aux-link" data-kpr-prac>配套题 (${sum.qCount})</button>` : '',
-    ].filter(Boolean).join('<span class="kpr-aux-sep" aria-hidden="true">·</span>');
-
-    return {
-      sum,
-      html: `<div class="card kpr-card">
-      <div class="kpr-top">
-        ${sum.kicker ? `<div class="kpr-sec">${esc(sum.kicker)}</div>` : ''}
-        <div class="kpr-status-row">
-          <div class="kpr-state t-${sum.stateTone}">${esc(sum.stateLabel)}</div>
-          ${sum.unrecorded
-            ? `<span class="kpr-un">未记录</span>`
-            : `<div class="kpr-score"><span class="kpr-score-l">综合掌握</span><b class="kpr-pct num t-${sum.stateTone}">${sum.pct}%</b></div>`}
-        </div>
-        ${!sum.unrecorded ? `<div class="pbar kpr-pbar t-${sum.stateTone}" role="progressbar" aria-valuenow="${sum.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="综合掌握 ${sum.pct}%"><i style="width:${sum.pct}%"></i></div>` : ''}
-        <div class="kpr-desc">${esc(subLine)}</div>
-      </div>
-      <div class="seg kpr-lv-seg" role="group" aria-label="调整掌握状态">
-        ${lvOpts.map(([lv, lab]) => `<button type="button" data-kpr-lv="${lv}" aria-pressed="${sum.curLevel === lv}">${lab}</button>`).join('')}
-      </div>
-      <button type="button" class="btn pri kpr-btn block" data-kpr-ai>${ico('spark')}AI 交流 / 上传笔记评估</button>
+  const html = `<div class="card kpr-card">
+    ${sum.kicker ? `<div class="kpr-sec">${esc(sum.kicker)}</div>` : ''}
+    <div class="kpr-status-row">
+      <span class="kpr-state t-${sum.stateTone}">${esc(sum.stateLabel)}</span>
+      <b class="kpr-pct num t-${sum.stateTone}">${sum.pct}%</b>
     </div>
-    ${eventsBlock}
-    <div class="kpr-aux">${auxLinks}</div>`,
-    };
-  };
+    <div class="pbar kpr-pbar t-${sum.stateTone}" role="progressbar" aria-valuenow="${sum.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="掌握度 ${sum.pct}%"><i style="width:${sum.pct}%"></i></div>
+    ${sum.noteText ? `<div class="kpr-desc">${esc(sum.noteText)}</div>` : ''}
+  </div>
+  ${eventsBlock}`;
 
-  const first = buildBodyHTML();
-  const s = sheet(first.sum.title, `<div class="kpr-wrap" data-cid="${esc(kpIt.course)}">${first.html}</div>`);
+  const s = sheet(sum.title, `<div class="kpr-wrap" data-cid="${esc(kpIt.course)}">${html}</div>`);
   const wrap = $('.kpr-wrap', s.body);
-  const renderBody = (animate = false) => {
-    if (!wrap) return;
-    const { sum, html } = buildBodyHTML();
-    wrap.innerHTML = html;
-    if (animate && Motion.ok() && sum.showTimeline) {
-      Motion.rise($$('.kpr-ev', wrap).slice(0, 5), { y: 4, d: 170, delay: 30, step: 16, max: 90 });
-    }
-  };
-
-  if (Motion.ok() && first.sum.showTimeline && wrap) {
+  if (Motion.ok() && sum.events.length && wrap) {
     Motion.rise($$('.kpr-ev', wrap).slice(0, 5), { y: 4, d: 170, delay: 30, step: 16, max: 90 });
   }
 
   s.body.onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.kprLv) {
-      const lv = b.dataset.kprLv;
-      Motion.haptic?.();
-      recordKpStatus(kpIt, {
-        src: 'manual',
-        level: lv,
-        ...(lv === 'zero' ? { tag: '' } : {}),
-      });
-      renderBody(false);
-      refresh();
-    } else if (b.hasAttribute('data-kpr-ai')) {
-      kpAiAssessSheet(kpIt, { onUpdated: () => renderBody(false) });
-    } else if (b.hasAttribute('data-kpr-ext')) {
-      kpExternalSheet(kpIt, { parentSheet: s, onUpdated: () => renderBody(false) });
-    } else if (b.hasAttribute('data-kpr-mats')) {
-      s.close();
-      go('cmats', { id: kpIt.course });
-    } else if (b.hasAttribute('data-kpr-cardnote')) {
-      const ns = noteSheet(kpIt);
-      if (ns) {
-        const prev = ns.onclose;
-        ns.onclose = () => { prev?.(); renderBody(false); refresh(); };
-      }
-    } else if (b.hasAttribute('data-kpr-study')) {
-      s.close();
-      Detail.open({ it: kpIt }, 'd');
-    } else if (b.hasAttribute('data-kpr-prac')) {
-      s.close();
-      practiceKp(kpIt);
-    } else if (b.hasAttribute('data-kpr-more')) {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.hasAttribute('data-kpr-more')) {
       const box = $('.kpr-ev-extra', wrap);
       if (box) box.hidden = false;
       b.remove();
@@ -630,76 +526,50 @@ function kpRecordSheet(kpIt) {
 }
 function kpTileHTML(x) {
   const title = x.it.title || plain(x.it.q).slice(0, 28) || '知识点';
-  const recorded = x.pct > 0;
   const stLab = kpToneLabel(x.tone);
-  const srcCue = x.primarySrc === 'ai' ? 'AI' : x.primarySrc === 'upload' ? '上传' : x.primarySrc === 'manual' ? '已标' : '';
   const rightCue = x.tone === 'low'
-    ? `<span class="mt-cue">待加强</span>`
-    : srcCue
-      ? `<span class="mt-src">${srcCue}</span>`
-      : x.tone === 'high'
-        ? ico('check', 'mt-ico')
-        : '';
-  const topHTML = !recorded
-    ? `<span class="mt-un">未记录</span>`
-    : `<b class="mt-pct num">${x.pct}%</b>${rightCue}`;
-  return `<button class="mtile t-${x.tone}" data-kp-tile="${esc(x.it.id)}" aria-label="${esc(title)}，${stLab}${recorded ? ` ${x.pct}%` : ''}${srcCue ? `，来源 ${srcCue}` : ''}">
-    <span class="mt-top">${topHTML}</span>
+    ? `<span class="mt-cue">薄弱</span>`
+    : x.tone === 'high'
+      ? ico('check', 'mt-ico')
+      : '';
+  return `<button class="mtile t-${x.tone}" data-kp-tile="${esc(x.it.id)}" aria-label="${esc(title)}，${x.tone === 'zero' ? '0%' : `${stLab} ${x.pct}%`}">
+    <span class="mt-top"><b class="mt-pct num">${x.pct}%</b>${rightCue}</span>
     <span class="mt-t">${esc(title)}</span>
   </button>`;
 }
 function statusMatrixHTML(covList, cur) {
   const c = cur.c, tot = cur.total;
   const sum = summarizeCourseStatus(cur);
-  const { counts, sourceCounts, ctaLabel, ctaMode, nextKp } = sum;
+  const { counts } = sum;
   const courseTabs = covList.length > 1
     ? `<div class="chips" role="tablist" aria-label="切换课程">${covList.map(x => `<button class="chip" role="tab" aria-selected="${x.c.id === c.id}" aria-pressed="${x.c.id === c.id}" data-sc="${esc(x.c.id)}"><i class="cdot" style="--c:${safeColor(x.c.color)}"></i>${esc(x.c.title)}</button>`).join('')}</div>`
     : '';
-  const subParts = [];
-  if (tot === 0) subParts.push('暂未添加知识点');
-  else if (cur.covered === 0) subParts.push(`共 <span class="num">${tot}</span> 个知识点 · 对话、上传或学习后自动同步`);
+  const metaParts = [];
+  if (tot === 0) metaParts.push('暂无知识点');
   else {
-    subParts.push(`已记录 <span class="num">${cur.covered}/${tot}</span>`);
-    if (counts.low > 0) subParts.push(`<span class="cov-weak-n"><span class="num">${counts.low}</span> 个待加强</span>`);
-    else if (counts.high > 0) subParts.push(`熟练 <span class="num">${counts.high}</span>`);
-    const activeSrcs = [
-      sourceCounts.ai > 0 ? `AI <span class="num">${sourceCounts.ai}</span>` : '',
-      sourceCounts.upload > 0 ? `上传 <span class="num">${sourceCounts.upload}</span>` : '',
-      sourceCounts.manual > 0 ? `标注 <span class="num">${sourceCounts.manual}</span>` : '',
-    ].filter(Boolean);
-    if (activeSrcs.length) subParts.push(activeSrcs.join(' / '));
+    if (counts.high > 0) metaParts.push(`熟练 <span class="num">${counts.high}</span>`);
+    if (counts.mid > 0) metaParts.push(`基本掌握 <span class="num">${counts.mid}</span>`);
+    if (counts.low > 0) metaParts.push(`<span class="cov-weak-n">薄弱 <span class="num">${counts.low}</span></span>`);
+    metaParts.push(`共 <span class="num">${tot}</span> 个知识点`);
   }
-  const ctaBtn = nextKp
-    ? `<button class="btn ${ctaMode === 'review' ? 'soft' : 'pri'} sm" data-cov-cta="${esc(ctaMode)}" data-cta-kp="${esc(nextKp.it.id)}">${esc(ctaLabel)}</button>`
-    : '';
-  const srcBar = tot > 0
-    ? `<div class="cov-links" role="group" aria-label="多元学情入口">
-        <button type="button" class="cov-link" data-cov-ai="${esc(c.id)}">AI 对话同步</button>
-        <span class="kpr-aux-sep" aria-hidden="true">·</span>
-        <button type="button" class="cov-link" data-cov-upload="${esc(c.id)}">上传作业/试卷</button>
-        <span class="kpr-aux-sep" aria-hidden="true">·</span>
-        <button type="button" class="cov-link" data-cov-sync="${esc(c.id)}">批量标进度</button>
-      </div>`
-    : '';
   const chaptersHTML = tot === 0
     ? `<div class="card empty-s">${ico('bulb')}这门课还没有知识点，可在课程小节中添加或导入资料生成</div>`
     : cur.chapters.map(ch => {
         const kps = ch.secs.flatMap(s => s.kps);
         if (!kps.length) return '';
-        return `<div class="gh"><b>${esc(ch.ch.title)}</b><span class="num">${ch.covered}/${ch.total}</span></div>
+        return `<div class="gh"><b>${esc(ch.ch.title)}</b><span class="num">${ch.pct}%</span></div>
           <div class="mtile-grid">${kps.map(kpTileHTML).join('')}</div>`;
       }).join('');
   return `${courseTabs}
   <div class="card cov-hero">
     <div class="cov-hero-top">
-      <div class="grow cov-hero-info">
-        <div class="cov-cname">${esc(c.title)}</div>
-        <div class="cov-metric"><b class="cov-pct num" data-count>${cur.pct}%</b><span class="cov-sub">${subParts.join(' · ')}</span></div>
-      </div>
-      ${ctaBtn}
+      <div class="cov-cname">${esc(c.title)}</div>
+      <span class="cov-sub">${metaParts.join(' · ')}</span>
+    </div>
+    <div class="cov-score-row">
+      <b class="cov-pct num" data-count>${cur.pct}%</b>
     </div>
     ${tot > 0 ? `<div class="pbar cov-pbar" role="progressbar" aria-valuenow="${cur.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(c.title)}整体掌握度 ${cur.pct}%"><i style="width:${cur.pct}%;background:${safeColor(c.color)}"></i></div>` : ''}
-    ${srcBar}
   </div>
   ${chaptersHTML}`;
 }
@@ -790,27 +660,6 @@ function viewReview({ tab = 'status', course } = {}) {
     $$('[data-kp-tile]', v).forEach(b => b.onclick = () => {
       const it = ITEMS.get(b.dataset.kpTile);
       if (it) kpRecordSheet(it);
-    });
-    $('[data-cov-ai]', v)?.addEventListener('click', () => {
-      if (cur && typeof courseAiStatusChat === 'function') courseAiStatusChat(cur.c);
-    });
-    $('[data-cov-upload]', v)?.addEventListener('click', () => {
-      if (cur && typeof captureSheet === 'function') captureSheet({ course: cur.c.id, fromStatus: true });
-    });
-    $('[data-cov-sync]', v)?.addEventListener('click', () => {
-      if (cur && typeof syncSheet === 'function') syncSheet(cur.c);
-    });
-    $('[data-cov-cta]', v)?.addEventListener('click', e => {
-      const btn = e.currentTarget, mode = btn.dataset.covCta, kp = ITEMS.get(btn.dataset.ctaKp);
-      if (!cur) return;
-      if (mode === 'weak') {
-        if (kp) kpRecordSheet(kp);
-        else openReview('review', { course: cur.c.id });
-      } else if (mode === 'review') {
-        openReview('free-review', { course: cur.c.id, freeMode: 'smart', lab: '自由复习' });
-      } else if (kp) {
-        kpRecordSheet(kp);
-      }
     });
     $('[data-go-insight]', v)?.addEventListener('click', e => {
       const cid = e.currentTarget.dataset.goInsight;

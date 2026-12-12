@@ -54,6 +54,7 @@ interface KpStatusLog {
 interface KpMeta {
   level?: 'zero' | 'low' | 'mid' | 'high' | string;
   pct?: number;
+  conf?: number;
   by?: 'manual' | 'ai' | 'upload' | string;
   tag?: string;
   note?: string;

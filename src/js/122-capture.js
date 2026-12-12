@@ -265,7 +265,7 @@ async function capCommit() {
   if (typeof recordKpStatus === 'function') {
     for (const [kid, { total, right }] of kpStats) {
       const ratio = total ? right / total : 0;
-      const level = ratio >= 0.85 ? 'high' : ratio >= 0.5 ? 'mid' : 'low';
+      const level = ratio >= 0.85 && total >= 3 ? 'high' : ratio >= 0.5 ? 'mid' : 'low';
       recordKpStatus(kid, { src: 'upload', level, tag: '上传作业/试卷', note: `识别录入 ${total} 题，答对 ${right} 题`, total, right, ok: right === total, t: now });
     }
   }

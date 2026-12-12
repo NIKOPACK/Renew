@@ -20,20 +20,37 @@ function askAdd(rec) { const p = 'ask/' + dayKey(rec.t).slice(0, 7), d = Store.g
 function askSave(rec) { const p = 'ask/' + dayKey(rec.t).slice(0, 7), d = Store.get(p); if (d) Store.put(p, d); Ask.ver++; }
 const askLive = () => askAll().filter(r => !r.off);
 
-/* 卡片上问 AI：卡片、小节、知识点都是确定的，不需要模型判断 */
+/* 卡片上问 AI：卡片、小节、知识点（含推断关联知识点）都是确定的，不需要模型判断 */
 function askFromCard(it, text, label, att, wrong) {
   if (!askOn() || !it) return null;
   const kind = wrong && (!label || label === '我错在哪') ? 'wrong' : ASK_CHIP[label] || 'concept';
+  const resolvedKps = it.t === 'kp'
+    ? [it.id]
+    : (typeof questionKps === 'function' ? questionKps(it).all.map(k => k.id) : kpsOf(it));
   const prev = askAll().findLast(r => r.card === it.id && r.src === 'card' && Date.now() - r.t < 10 * 60e3); // 同一张卡 10 分钟内连续追问算一次，取最能说明问题的类型
-  if (prev) { if ((ASK_WEIGHT[kind] ?? 1) > (ASK_WEIGHT[prev.kind] ?? 1)) prev.kind = kind; prev.q = (prev.q + '\n' + String(text || '')).slice(0, 600); askSave(prev); return prev; }
-  return askAdd({ id: newId('q'), t: Date.now(), src: 'card', q: String(text || '').slice(0, 600), img: att?.some(a => a.k === 'img') ? 1 : 0, card: it.id, c: it.course, s: it.sec, kps: it.t === 'kp' ? [it.id] : kpsOf(it), kind, topic: plain(it.title || it.q).slice(0, 20), by: 'card' });
+  if (prev) {
+    if ((ASK_WEIGHT[kind] ?? 1) > (ASK_WEIGHT[prev.kind] ?? 1)) prev.kind = kind;
+    if ((!prev.kps || !prev.kps.length) && resolvedKps.length) prev.kps = resolvedKps;
+    prev.q = (prev.q + '\n' + String(text || '')).slice(0, 600);
+    askSave(prev);
+    return prev;
+  }
+  return askAdd({ id: newId('q'), t: Date.now(), src: 'card', q: String(text || '').slice(0, 600), img: att?.some(a => a.k === 'img') ? 1 : 0, card: it.id, c: it.course, s: it.sec, kps: resolvedKps, kind, topic: plain(it.title || it.q).slice(0, 20), by: 'card' });
 }
 
-/* AI 对话：后台让分析模型判断是否在问学习内容、归到哪一节（只能从已有小节里选）、哪里不懂 */
+/* AI 对话：后台让分析模型判断是否在问学习内容、归到哪一节（只能从已有小节里选）、哪里不懂；索引包含小节内知识点标题提升召回精度 */
 const bigrams = s => { const t = String(s || '').replace(/\s+/g, ''), out = new Set(); for (let i = 0; i + 2 <= t.length; i++) out.add(t.slice(i, i + 2)); return out; };
 function askCandidates(text, ctx) {
   const ctxSet = new Set(Array.isArray(ctx) ? ctx : ctx ? [ctx] : []);
-  const all = shownCourses().flatMap(c => courseSecs(c).map(s => ({ s, c, line: `${s.id} | ${c.title} | ${CHAPS.get(s.chap).title} · ${s.title}${s.points?.length ? '（' + s.points.slice(0, 4).join('、') + '）' : ''}` })));
+  const all = shownCourses().flatMap(c => courseSecs(c).map(s => {
+    const kpTitles = typeof secKps === 'function' ? secKps(s).slice(0, 6).map(k => k.title).filter(Boolean) : [];
+    const hints = [...(s.points || []).slice(0, 3), ...kpTitles].slice(0, 6);
+    return {
+      s,
+      c,
+      line: `${s.id} | ${c.title} | ${CHAPS.get(s.chap).title} · ${s.title}${hints.length ? '（' + hints.join('、') + '）' : ''}`,
+    };
+  }));
   if (all.length <= 160) return all;
   const q = bigrams(text), score = x => { let n = ctxSet.has(x.c.id) ? 3 : 0; for (const b of bigrams(x.line)) if (q.has(b)) n++; return n; };
   return all.map(x => [score(x), x]).sort((a, b) => b[0] - a[0]).slice(0, 120).map(x => x[1]);

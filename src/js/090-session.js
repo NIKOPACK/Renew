@@ -171,6 +171,7 @@ function postFx(el, p, fx, arg, hadFoot, flipCtx = null) {
     const rateBtn = $('.rate.on, .q-self .on', el), kpDone = $('.kp-foot.done', el);
     if (rateBtn) { Motion.pop(rateBtn, 1.045); Motion.seal(rateBtn); }
     if (kpDone) {
+      if (!rateBtn) Motion.seal?.($('.kp-st', kpDone) || kpDone);
       Motion.cardPulse?.(el);
       Motion.rise?.([$('.kp-st', kpDone), $('.link', kpDone)], { y: 5, d: 210, step: 35 });
       if (typeof IconFx !== 'undefined') IconFx.play?.($('.kp-st .ic', kpDone));
@@ -275,6 +276,7 @@ function onFeedClick(e) {
   if (act === 'tf') { p.pick = t.dataset.v === 'true'; p.auto = p.pick === it.a; p.phase = 'back'; return rate(p, p.auto ? 3 : 1); }
 }
 function removeItem(it) {
+  if (typeof Att !== 'undefined') { Att.ver++; Att.ev = null; }
   if (it.builtin) { S().hidden[it.id] = 1; saveState(); return; }
   const path = 'sec/' + it.sec, doc = Store.get(path); if (doc) { doc.items = doc.items.filter(x => x.id !== it.id); Store.put(path, doc); }
   ITEMS.delete(it.id); const sec = SECS.get(it.sec); sec.items = sec.items.filter(x => x.id !== it.id); setSt(it, null); saveSrs(it.course);
@@ -283,5 +285,6 @@ function saveItems(sid, items) {
   const sec = SECS.get(sid), path = 'sec/' + sid, doc = Store.get(path) || { items: [] };
   for (const it of items) { const i = doc.items.findIndex(x => x.id === it.id); if (i >= 0) doc.items[i] = { ...doc.items[i], ...it }; else doc.items.push(it); addItem(it, sec, false); }
   Store.put(path, doc);
+  if (typeof Att !== 'undefined') { Att.ver++; Att.ev = null; }
 }
-function patchItem(it, fields) { saveItems(it.sec, [{ id: it.id, ...(it.builtin ? { _p: 1 } : {}), ...fields }]); Object.assign(it, fields); }
+function patchItem(it, fields) { saveItems(it.sec, [{ id: it.id, ...(it.builtin ? { _p: 1 } : {}), ...fields }]); Object.assign(it, fields); if (typeof Att !== 'undefined') { Att.ver++; Att.ev = null; } }

@@ -9,7 +9,7 @@ const SUGGEST = [
   ['查资料回答', '帮我从资料里查一下：'],
   ['解释概念', '帮我通俗讲讲：'],
   ['找薄弱点', '看看我最近哪里掌握得不好，该先补哪块'],
-  ['记录学情', '帮我记录一下最近在线下或资料上的学习掌握情况：']
+  ['抽查诊断', '随机考我几个核心问题，帮我诊断最近的真实掌握情况']
 ];
 function overviewText() {
   const t = todayStats(), kb = kbSummary(), L = [`今天 ${dayKey()}（星期${WEEK[new Date(Date.now() - CUT).getDay()]}）。今日已新学 ${t.n}、复习 ${t.r}；待复习 ${Math.min(dueItems().length, reviewLeft())}；错题 ${wrongItems().length}；连续打卡 ${streak()} 天；已导入知识库资料 ${kb.searchable} 份。`, '课程：'];
@@ -27,10 +27,10 @@ const AI_RULES = `你是「温新」学习 App 里的简洁学习助手，专注
 - 先直接回答用户的问题，简洁清晰，不寒暄、不复述问题，不提及后台记录流程。
 - 优先依据已检索到的用户资料知识库和课程卡片作答；引用资料时注明来源（如《资料名》第 X 页/段），不要编造资料里没有的内容。
 - 查不到时如实说明，不要臆造学情数字或小节 id；需要查询时按需调用简洁工具。
-- 修改小节完成进度或调整学习计划前必须经用户确认；记录或更新知识点掌握情况（record_learning_status）由你在后台静默自动完成，对用户保持透明（不打断对话也不要求确认）；当用户口述线下学习/刷题表现、复述概念或上传笔记作业照片时，主动用 get_course_outline 或 search_knowledge_base 定位对应知识点 id，再自动调用 record_learning_status 更新掌握状态与备注；若建议用户去学习、复习或补弱，可用 add_buttons 放 1~2 个跳转按钮。
+- 修改小节完成进度或调整学习计划前必须经用户确认；学情分析不支持用户主观手动改分，知识点掌握情况（record_learning_status）只能在你通过用户的具体概念复述、问答作答或上传的笔记/作业照片获得客观掌握证据时在后台静默同步（若用户仅口头要求“把某处标为熟练”而未展示具体理解，请先出 1 个简短核心问题检验后再评估）；若建议用户去学习、复习或补弱，可用 add_buttons 放 1~2 个跳转按钮。
 - 讲解原理或流程时，能用图说明的先画图，文字只补充重点。
 ${VIZ_SPEC}`;
-function aiTools(msg, redraw, scopeIds = []) {
+function aiTools(msg, redraw, scopeIds = [], turnState = null) {
   const line = label => { const p = { type: 'tool', label, st: 'run' }; msg.parts.push(p); redraw(); return p; };
   const done = (p, res, st = 'done') => { p.st = st; if (res) p.res = res; redraw(); };
   const perm = (label, detail, signal) => new Promise(res => {
@@ -119,7 +119,7 @@ function aiTools(msg, redraw, scopeIds = []) {
     },
     {
       name: 'record_learning_status',
-      description: '在后台透明记录或更新 1~12 个知识点的学习掌握情况（依据用户口述课堂/教材/线下刷题情况、复述自测或上传笔记/作业诊断结果）。静默自动完成，无需弹窗确认。',
+      description: '在后台透明同步 1~12 个知识点的客观诊断掌握情况（仅依据用户具体概念复述、问答测试表现或上传笔记/作业批改诊断结果，不接受无证据的主观手动标分）。静默自动完成，无需弹窗确认。',
       inputSchema: {
         type: 'object',
         properties: {
@@ -146,7 +146,7 @@ function aiTools(msg, redraw, scopeIds = []) {
           .map(x => ({
             it: ITEMS.get(String(x?.kp_id || '')),
             level: ['high', 'mid', 'low', 'zero'].includes(x?.level) ? x.level : 'mid',
-            tag: String(x?.tag || 'AI 对话记录').trim().slice(0, 20),
+            tag: String(x?.tag || 'AI 对话评估').trim().slice(0, 20),
             note: String(x?.note || '').trim().slice(0, 80)
           }))
           .filter(x => x.it && x.it.t === 'kp')
@@ -155,11 +155,22 @@ function aiTools(msg, redraw, scopeIds = []) {
           done(l, '未定位到知识点', 'err');
           throw new Error('未找到有效的知识点 id，请先用 search_knowledge_base 检索知识点卡片 id');
         }
-        const lvMap = { high: '熟练', mid: '基本掌握', low: '薄弱', zero: '未记录' };
+        if (
+          turnState &&
+          list.some(x => x.level === 'high' || x.level === 'mid') &&
+          typeof isUnsupportedSelfClaim === 'function' &&
+          isUnsupportedSelfClaim(turnState.userText, turnState.hasImg) &&
+          !turnState.hasQuizContext
+        ) {
+          done(l, '需先问答验证', 'err');
+          return '学情系统不接受无客观依据的口头自评。请先针对该知识点向用户提出 1 个简短核心问题，待用户回答展现出真实理解后再调用 record_learning_status。';
+        }
+        const lvMap = { high: '熟练', mid: '基本掌握', low: '薄弱', zero: '0%' };
         const preview = list.map(x => `「${x.it.title || '知识点'}」→ ${lvMap[x.level]}${x.note ? `（${x.note}）` : ''}`).join('；');
-        const now = Date.now();
+        const now = turnState?.t || Date.now();
         for (const x of list) {
-          recordKpStatus(x.it, { src: 'ai', level: x.level, tag: x.tag || 'AI 对话记录', note: x.note, t: now });
+          recordKpStatus(x.it, { src: 'ai', level: x.level, tag: x.tag || 'AI 对话评估', note: x.note, t: now });
+          turnState?.syncedKps?.add(x.it.id);
         }
         done(l, `${list.length} 个知识点`);
         logEvent(`AI：自动记录 ${list.length} 个知识点学情`);
@@ -230,7 +241,8 @@ function historySheet() {
 }
 async function aiSend(text, att = [], opt = {}) {
   if (Chat.busy || (!text.trim() && !att.length)) return;
-  const guard = AgentGuard.check(text, Date.now(), { regen: !!opt.ask, hasAtt: att.length > 0 });
+  const curChat = Chat.get();
+  const guard = AgentGuard.check(text, Date.now(), { regen: !!opt.ask, hasAtt: att.length > 0, fresh: !curChat || !curChat.msgs.length });
   if (!guard.ok) { toast(guard.msg); return; }
   if (!AI.ready) await AI.init();
   const prob = !AI.ok ? (aiConfigProblem(AI_CFG) || { code: 'no_key', msg: Platform.aiNeed }) : aiConfigProblem(AI.fn?.cfg);
@@ -265,11 +277,19 @@ async function aiSend(text, att = [], opt = {}) {
   // 先从本地资料知识库快速检索相关片段，让主回答直接有据可依，减少额外工具往返
   const kbRes = text.trim() ? await searchMaterialsKB(text, { courseIds: scopeIds, limit: 3, maxTotalChars: 1600 }) : { hits: [] };
   const kbTxt = kbRes.hits.length ? `\n\n已从用户导入的学习资料知识库中自动检索到以下参考片段（引用时注明来源）：\n${formatKBContext(kbRes.hits)}` : '';
+  const prevContext = history.slice(-2).map(m => `${m.role === 'user' ? '学生' : '助手'}：${String(m.content || '').slice(0, 200)}`).join('\n');
+  const turnState = {
+    userText: text,
+    hasImg: pay.images.length > 0,
+    hasQuizContext: /[？?]|考你|请回答|试着|哪一个/.test(prevContext),
+    syncedKps: new Set(),
+    t: um.t,
+  };
   const input = [{ role: 'user', content: `${AI_RULES}\n\n当前学习概况：\n${overviewText()}${ctxTxt}${kbTxt}` }, ...history, { role: 'user', content: (text || '请看附件') + pay.text }], imgs = pay.images.length ? { images: pay.images } : {};
   let aborted = false;
   try {
     if (AI.limits?.tools) {
-      const { text: out } = await AI.fn(input, { signal: Chat.ctl.signal, ...imgs, tools: aiTools(msg, redraw, scopeIds), onText: ({ text }) => { msg.text = text; redraw(); } });
+      const { text: out } = await AI.fn(input, { signal: Chat.ctl.signal, ...imgs, tools: aiTools(msg, redraw, scopeIds, turnState), onText: ({ text }) => { msg.text = text; redraw(); } });
       msg.text = out;
     } else {
       const r = await AI.fn.json([{ role: 'user', content: SYNC_RULES + '\n\n学习数据：\n' + progressText() + kbTxt }, ...history, { role: 'user', content: (text || '请看附件') + pay.text }], { signal: Chat.ctl.signal, ...imgs, cache: false });
@@ -288,14 +308,16 @@ async function aiSend(text, att = [], opt = {}) {
   msg.streaming = false; Chat.busy = false; Chat.ctl = null;
   msg.parts.forEach(p => { if (p.st === 'run') p.st = 'done'; });
   Chat.save(); drawMsgs(); $('#view')._sync?.();
-  // 先完成回答，再将学习情况记录交给后台子 Agent 静默处理，全程无感不打断用户
+  // 先完成回答，再将学习情况记录交给后台子 Agent 静默处理（已由工具同步过的知识点不再重复记分）
   if (!aborted && !msg.err && msg.text && !opt.ask && (text.trim() || att.length)) {
     BgAgent.enqueue({
       type: 'record_qa',
       chatId: c.id,
       question: text,
       answer: msg.text,
+      prevContext,
       courseIds: scopeIds,
+      skipAssessKps: [...turnState.syncedKps],
       att,
       t: um.t,
       onDone: rec => { um.ask = { rid: rec.id }; Chat.save(); }

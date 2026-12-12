@@ -78,19 +78,19 @@ function questionKps(qIt) {
   return { explicit: [], inferred, all: inferred, isInferred: inferred.length > 0 };
 }
 function kpQuestions(kpIt) {
-  if (!kpIt || kpIt.t !== 'kp') return { explicit: [], inferred: [], all: [], isInferred: false };
+  if (!kpIt || kpIt.t !== 'kp' || !visible(kpIt)) return { explicit: [], inferred: [], all: [], isInferred: false };
   const explicit = [];
   for (const it of ITEMS.values()) {
     if (it.course === kpIt.course && isQ(it) && visible(it) && kpsOf(it).includes(kpIt.id)) explicit.push(it);
   }
   explicit.sort((a, b) => (a.sec === kpIt.sec ? 0 : 1) - (b.sec === kpIt.sec ? 0 : 1));
-  if (explicit.length) return { explicit, inferred: [], all: explicit, isInferred: false };
-  const sec = SECS.get(kpIt.sec); if (!sec) return { explicit: [], inferred: [], all: [], isInferred: false };
-  const kps = secKps(sec), qs = secQs(sec);
-  if (!qs.length) return { explicit: [], inferred: [], all: [], isInferred: false };
-  if (kps.length === 1 && kps[0].id === kpIt.id) return { explicit: [], inferred: qs, all: qs, isInferred: true };
-  const inferred = qs.filter(q => !kpsOf(q).length && inferKpIdsForQ(q, sec).includes(kpIt.id));
-  return { explicit: [], inferred, all: inferred, isInferred: inferred.length > 0 };
+  const sec = SECS.get(kpIt.sec);
+  const seen = new Set(explicit.map(q => q.id));
+  const inferred = sec
+    ? secQs(sec).filter(q => !seen.has(q.id) && !kpsOf(q).length && inferKpIdsForQ(q, sec).includes(kpIt.id))
+    : [];
+  const all = [...explicit, ...inferred];
+  return { explicit, inferred, all, isInferred: explicit.length === 0 && inferred.length > 0 };
 }
 function orderPracticeQs(list) {
   const rank = q => {
@@ -226,10 +226,11 @@ function pickReviewQuestionForKp(kpIt, usedIds = new Set(), rand = Math.random) 
 }
 /* 将待复习知识点列表转为复习队列：每个知识点尽量配一道新题检验，无题则回退到知识点卡本身 */
 function buildKpReviewQueue(dueKps, { rand = Math.random } = {}) {
+  const recallOn = typeof P === 'function' && P()?.recall === true;
   const items = [], reviewKpMap = new Map(), usedQIds = new Set();
   for (const kp of dueKps || []) {
     if (!kp) continue;
-    if (kp.t === 'kp') {
+    if (kp.t === 'kp' && !recallOn && getSt(kp)?.lr !== 1) {
       const pick = pickReviewQuestionForKp(kp, usedQIds, rand);
       if (pick) {
         usedQIds.add(pick.q.id);
@@ -305,23 +306,93 @@ function relatedQuestions(qIt, limit = 8) {
   return { items: fallback, kps, hasVariants: false, scope: 'section' };
 }
 function newEv() { return { a: 1, b: 1, n: 0, raw: 0, ok: 0, last: 0, recent: [] }; }
-function addEv(e, ok, w, t, k = 1) { if (ok) e.a += w; else e.b += w; e.n += w; e.raw += k; if (ok) e.ok += k; e.last = Math.max(e.last, t); }
-/* 一次性算出所有小节与知识点的证据；作答记录有变化时缓存失效 */
-function evidence() {
-  const list = attAll(), now = Date.now();
-  if (Att.ev && Att.ev.len === list.length && Att.ev.ver === Att.ver && Att.ev.items === ITEMS.size && now - Att.ev.at < 6e4) return Att.ev;
-  const sec = new Map(), kp = new Map(), get = (m, k) => m.get(k) || (m.set(k, newEv()), m.get(k));
-  for (const r of list) {
-    if (r.ok === undefined || !r.first) continue;
-    const it = r.id ? ITEMS.get(r.id) : null;
-    if (r.id && (!it || !visible(it))) continue;
-    const sid = it ? it.sec : r.s; if (!SECS.has(sid)) continue;
-    const decay = Math.pow(.5, Math.max(0, now - r.t) / DAY / MASTERY.half), base = (r.self ? .5 : 1) * decay, k = r.k || 1;
-    addEv(get(sec, sid), r.ok, base * k, r.t, k);
-    const ks = it ? kpsOf(it) : [];
-    for (const id of ks) addEv(get(kp, id), r.ok, base / ks.length, r.t, 1);
+function addEv(e, ok, w, t, k = 0) {
+  if (w <= 0) return;
+  if (ok) e.a += w; else e.b += w;
+  e.n += w;
+  if (k > 0) { e.raw += k; if (ok) e.ok += k; }
+  e.last = Math.max(e.last, t);
+}
+/* 单次题目作答的心理测量学证据权重：校正猜测概率（判断题 vs 多选/填空）、提示依赖、极速盲猜、变式迁移与错因认知深度 */
+function attemptEvidenceWeight(it, r, medMs = 0) {
+  let w = 1;
+  if (r.self) {
+    w = 0.55;
+    if (r.ok && it?.t === 'think' && r.hint > 0) {
+      const ratio = Math.min(1, r.hint / Math.max(1, it.st?.length || 2));
+      w *= Math.max(0.35, 1 - 0.5 * ratio);
+    }
+  } else if (it?.t === 'tf') {
+    w = r.ok ? 0.72 : 1.05;
+  } else if (it?.t === 'multi' || it?.t === 'cloze') {
+    w = r.ok ? 1.12 : 1.0;
   }
-  Att.ev = { len: list.length, ver: Att.ver, items: ITEMS.size, at: now, sec, kp };
+  if (it?.src === 'variant' || r.m === 'variant' || r.m === 'paper' || it?.src === 'import') {
+    w *= 1.12;
+  }
+  if (r.ok) {
+    if (!r.self && r.ms > 0 && r.ms < 1200 && (it?.q?.length || 0) > 16) w *= 0.6;
+    else if (medMs > 0 && r.ms > medMs * 2.5) w *= 0.86;
+  } else {
+    if (r.cause === 'slip') w *= 0.72;
+    else if (r.cause === 'concept' || r.cause === 'method') w *= 1.18;
+  }
+  return w;
+}
+/* 一次性算出所有小节与知识点的证据（含推断关联题与同日重做边际递减权重）；作答记录或题目变更时缓存失效 */
+function evidenceCacheSig() {
+  const s = S();
+  const hid = s?.hidden ? Object.keys(s.hidden).sort().join(',') : '';
+  const hidC = s?.hiddenCourses ? Object.keys(s.hiddenCourses).sort().join(',') : '';
+  return `${ITEMS.size}|${hid}|${hidC}`;
+}
+function evidence() {
+  const list = attAll(), now = Date.now(), sig = evidenceCacheSig();
+  if (Att.ev && Att.ev.len === list.length && Att.ev.ver === Att.ver && Att.ev.sig === sig && now - Att.ev.at < 6e4) return Att.ev;
+  const sec = new Map(), kp = new Map(), get = (m, k) => m.get(k) || (m.set(k, newEv()), m.get(k));
+  const qKpCache = new Map();
+  const medMap = buildTypeMedianMap();
+  const sameDayRetry = new Map(), seenFirst = new Set();
+  const resolveQTargets = qIt => {
+    let hit = qKpCache.get(qIt.id);
+    if (hit) return hit;
+    const exp = kpsOf(qIt);
+    if (exp.length) hit = { ids: exp, mul: 1 };
+    else {
+      const secObj = SECS.get(qIt.sec);
+      const inf = secObj ? inferKpIdsForQ(qIt, secObj).filter(id => { const k = ITEMS.get(id); return k && k.t === 'kp' && visible(k); }) : [];
+      hit = { ids: inf, mul: 0.85 };
+    }
+    qKpCache.set(qIt.id, hit);
+    return hit;
+  };
+  for (const r of list) {
+    if (r.ok === undefined) continue;
+    const it = r.id ? ITEMS.get(r.id) : null;
+    if (r.id && (!it || !visible(it) || S().hiddenCourses?.[it.course])) continue;
+    const sid = it ? it.sec : r.s; if (!SECS.has(sid)) continue;
+    let dayMul = 1, rawCount = r.k || 1;
+    const dk = r.id ? `${r.id}:${dayKey(r.t)}` : '';
+    const isEffFirst = r.id ? (!!r.first && !seenFirst.has(dk)) : !!r.first;
+    if (r.id && isEffFirst) seenFirst.add(dk);
+    if (!isEffFirst) {
+      if (!r.id) continue;
+      const retryIdx = (sameDayRetry.get(dk) || 0) + 1;
+      sameDayRetry.set(dk, retryIdx);
+      dayMul = retryIdx === 1 ? 0.35 : retryIdx === 2 ? 0.15 : 0;
+      if (dayMul <= 0) continue;
+      rawCount = 0;
+    }
+    const decay = Math.pow(.5, Math.max(0, now - r.t) / DAY / MASTERY.half);
+    const qual = attemptEvidenceWeight(it, r, it ? (medMap.get(it.t) || 0) : 0);
+    const base = qual * dayMul * decay, k = r.k || 1;
+    addEv(get(sec, sid), r.ok, base * k, r.t, rawCount);
+    if (it && isQ(it)) {
+      const { ids, mul } = resolveQTargets(it);
+      for (const id of ids) addEv(get(kp, id), r.ok, (base * mul) / ids.length, r.t, rawCount ? 1 : 0);
+    }
+  }
+  Att.ev = { len: list.length, ver: Att.ver, items: ITEMS.size, sig, at: now, sec, kp };
   return Att.ev;
 }
 /* 记忆强度：当前回忆概率的平均值（只算学过的卡） */
@@ -330,15 +401,14 @@ function memOf(items) {
   return rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null;
 }
 function judge(e, mem) {
-  if (!e || e.n < MASTERY.minN) return { st: 'none', p: e ? e.a / (e.a + e.b) : null, lo: null, hi: null, n: e?.n || 0, raw: e?.raw || 0, ok: e?.ok || 0, mem };
+  if (!e || e.n < MASTERY.minN) return { st: 'none', p: e ? e.a / (e.a + e.b) : null, lo: null, hi: null, n: e?.n || 0, raw: e?.raw || 0, ok: e?.ok || 0, mem, last: e?.last || 0 };
   const p = e.a / (e.a + e.b), lo = betaQ(MASTERY.z, e.a, e.b), hi = betaQ(1 - MASTERY.z, e.a, e.b);
   const st = hi < MASTERY.weakHi ? 'weak' : lo >= MASTERY.goodLo && (mem == null || mem >= MASTERY.goodMem) ? 'good' : 'mid';
   return { st, p, lo, hi, n: e.n, raw: e.raw, ok: e.ok, mem, last: e.last };
 }
 function secMastery(sec) { return judge(evidence().sec.get(sec.id), memOf(secItems(sec))); }
 function kpMastery(it) {
-  const linked = [];
-  for (const q of ITEMS.values()) if (q.course === it.course && isQ(q) && visible(q) && kpsOf(q).includes(it.id)) linked.push(q);
+  const linked = kpQuestions(it).all;
   return judge(evidence().kp.get(it.id), memOf([it, ...linked]));
 }
 /* 一门课的学情：每个小节、有证据的知识点、薄弱列表、错因分布 */
@@ -387,9 +457,9 @@ function calibration(cid) {
   }
   return { n: xs.length, ll: xs.length ? ll / xs.length : null, base: xs.length ? base / xs.length : null, bins: bins.map(b => ({ ...b, pred: b.n ? b.pred / b.n : null, act: b.n ? b.act / b.n : null })) };
 }
-/* ============ 多元来源学情记录（手动标注 · AI 交互评估 · 用户上传/外部练习 · 站内记录） ============ */
+/* ============ 客观学情证据记录（站内学习与练习 · 作业/试卷识别 · AI 问答诊断；不支持手动标注） ============ */
 const KP_LEVEL_PCT = { zero: 0, low: 36, mid: 72, high: 92 };
-const KP_LEVEL_LABEL = { zero: '未记录', low: '薄弱', mid: '基本掌握', high: '熟练' };
+const KP_LEVEL_LABEL = { zero: '0%', low: '薄弱', mid: '基本掌握', high: '熟练' };
 
 function getKpMeta(kpItOrId) {
   const id = typeof kpItOrId === 'string' ? kpItOrId : kpItOrId?.id;
@@ -399,14 +469,15 @@ function getKpMeta(kpItOrId) {
 }
 
 /**
- * 记录/更新某个知识点的多元来源学情（手动标注、AI 交互评估、上传作业或线下练习）
+ * 记录/更新某个知识点的客观学情证据（仅接受 AI 诊断评估、作业/试卷识别或站内客观交互，拒绝手动标注）
  * @param {any} kpItOrId
- * @param {{ src?: 'manual'|'ai'|'upload'|string, level?: 'zero'|'low'|'mid'|'high'|'clear'|string, pct?: number, tag?: string, note?: string, ok?: boolean, total?: number, right?: number, t?: number, log?: boolean }} [opts]
+ * @param {{ src?: 'ai'|'upload'|'app'|string, level?: 'zero'|'low'|'mid'|'high'|'clear'|string, pct?: number, conf?: number, tag?: string, note?: string, ok?: boolean, total?: number, right?: number, t?: number, log?: boolean }} [opts]
  */
 function recordKpStatus(kpItOrId, opts = {}) {
   const id = typeof kpItOrId === 'string' ? kpItOrId : kpItOrId?.id;
   if (!id) return null;
-  const { src = 'manual', level, pct, tag, note, ok, total, right, t = Date.now(), log = true } = opts;
+  const { src, level, pct, tag, note, ok, total, right, t = Date.now(), log = true } = opts;
+  if (!src || src === 'manual' || (src !== 'ai' && src !== 'upload' && src !== 'app')) return null;
   const store = (S().kpMeta ||= {});
   const cur = (store[id] ||= {});
   const prevLevel = cur.level, prevTag = cur.tag || '', prevNote = cur.note || '';
@@ -445,26 +516,23 @@ function recordKpStatus(kpItOrId, opts = {}) {
     cur.at = Math.max(cur.at || 0, t);
   }
 
+  if (typeof opts.conf === 'number' && Number.isFinite(opts.conf)) {
+    cur.conf = Math.max(0, Math.min(1, +opts.conf.toFixed(2)));
+  }
   const changed = cur.level !== prevLevel || (cur.tag || '') !== prevTag || (cur.note || '') !== prevNote || total > 0 || typeof ok === 'boolean';
   if (log !== false && changed && level !== 'clear') {
-    const prevLogs = Array.isArray(cur.logs) ? cur.logs : [];
-    const mergeManual = src === 'manual' && prevLogs[0]?.src === 'manual' && Math.abs(t - (prevLogs[0].t || 0)) < 10 * 60e3;
+    const prevLogs = (Array.isArray(cur.logs) ? cur.logs : []).filter(l => l && l.src !== 'manual');
+    const coalesceDup = prevLogs[0] && prevLogs[0].src === src && prevLogs[0].level === cur.level && Math.abs(t - (prevLogs[0].t || 0)) < 30e3 && !(total > 0);
     const entry = {
       t,
       src,
       ...(cur.level ? { level: cur.level, pct: cur.pct } : {}),
       ...(cur.tag ? { tag: cur.tag } : {}),
-      ...((note !== undefined || mergeManual) && cur.note ? { note: cur.note } : {}),
+      ...((note !== undefined || coalesceDup) && cur.note ? { note: cur.note } : {}),
       ...(typeof ok === 'boolean' ? { ok } : {}),
       ...(total > 0 ? { total: Math.round(total), right: Math.round(right ?? (ok ? total : 0)) } : {}),
     };
-    if (mergeManual && cur.level === 'zero' && !cur.note && !cur.tag) {
-      cur.logs = prevLogs.slice(1);
-    } else if (mergeManual) {
-      cur.logs = [entry, ...prevLogs.slice(1)];
-    } else {
-      cur.logs = [entry, ...prevLogs].slice(0, 25);
-    }
+    cur.logs = coalesceDup ? [entry, ...prevLogs.slice(1)] : [entry, ...prevLogs].slice(0, 25);
   }
 
   Att.ver++;
@@ -494,16 +562,14 @@ function kpEvidenceSources(kpIt) {
   const empty = { manual: false, ai: false, upload: false, app: false, primary: '', labels: [], paperTotal: 0, paperOk: 0, appQTotal: 0, appStudyTotal: 0, askCount: 0, matCount: 0 };
   if (!kpIt || kpIt.t !== 'kp') return empty;
   const meta = getKpMeta(kpIt.id);
-  const logs = Array.isArray(meta?.logs) ? meta.logs : [];
+  const isObjMeta = meta?.by === 'ai' || meta?.by === 'upload';
+  const logs = (Array.isArray(meta?.logs) ? meta.logs : []).filter(l => l && (l.src === 'ai' || l.src === 'upload'));
   const st = getSt(kpIt);
-  const sec = SECS.get(kpIt.sec);
-  const extMarked = !!(st?.ext || (sec && S().sec[sec.id] === 'external'));
-  const hasCardNote = !!(S().notes?.[kpIt.id] && String(S().notes[kpIt.id]).trim());
+  const activeSt = st && (!st.ext || (st.reps || 0) > 0) ? st : null;
 
   let appStudyTotal = 0, appQTotal = 0, paperTotal = 0, paperOk = 0;
-  let lastAppAt = st && !st.ext ? (st.last || 0) : 0;
+  let lastAppAt = activeSt ? (activeSt.last || 0) : 0;
   let lastUploadAt = 0;
-  let lastManualAt = extMarked ? (st?.last || 1) : (hasCardNote ? 1 : 0);
   let lastAiAt = 0;
 
   for (const r of attOf(kpIt.id)) {
@@ -536,42 +602,35 @@ function kpEvidenceSources(kpIt) {
   const asks = kpAskRecords(kpIt);
   for (const a of asks) lastAiAt = Math.max(lastAiAt, a.t || 0);
   for (const l of logs) {
-    if (l.src === 'manual' && l.level !== 'zero') lastManualAt = Math.max(lastManualAt, l.t || 0);
-    else if (l.src === 'ai') lastAiAt = Math.max(lastAiAt, l.t || 0);
-    else if (l.src === 'upload') lastUploadAt = Math.max(lastUploadAt, l.t || 0);
+    if (l.src === 'ai' && l.level !== 'zero') lastAiAt = Math.max(lastAiAt, l.t || 0);
+    else if (l.src === 'upload' && l.level !== 'zero') lastUploadAt = Math.max(lastUploadAt, l.t || 0);
   }
-  if (meta?.at && meta.level && meta.level !== 'zero') {
+  if (isObjMeta && meta?.at && meta.level && meta.level !== 'zero') {
     if (meta.by === 'ai') lastAiAt = Math.max(lastAiAt, meta.at);
     else if (meta.by === 'upload') lastUploadAt = Math.max(lastUploadAt, meta.at);
-    else lastManualAt = Math.max(lastManualAt, meta.at);
-  } else if (meta?.note || meta?.tag) {
-    lastManualAt = Math.max(lastManualAt, meta.at || 1);
   }
 
   const mats = kpRelatedMaterials(kpIt);
-  const manual = lastManualAt > 0;
   const ai = lastAiAt > 0;
   const upload = lastUploadAt > 0;
-  const app = appStudyTotal > 0 || appQTotal > 0 || (!!st && !st.ext);
+  const app = appStudyTotal > 0 || appQTotal > 0 || !!activeSt;
 
-  // 若用户手动显式重置为 zero 且晚于其他记录，则当前无活跃来源
-  if (meta?.level === 'zero' && (meta.at || 0) >= Math.max(lastAppAt, lastUploadAt, lastAiAt)) {
+  if (isObjMeta && meta?.level === 'zero' && (meta.at || 0) >= Math.max(lastAppAt, lastUploadAt, lastAiAt)) {
     return { ...empty, matCount: mats.length };
   }
 
   const pairs = [
-    { key: 'manual', active: manual, at: lastManualAt, label: meta?.tag ? `手动标注（${meta.tag}）` : extMarked && !meta?.level ? '批量标记已学' : '手动标注' },
-    { key: 'ai', active: ai, at: lastAiAt, label: logs.some(l => l.src === 'ai') || meta?.by === 'ai' ? 'AI 评估' : `AI 答疑 ${asks.length} 次` },
-    { key: 'upload', active: upload, at: lastUploadAt, label: paperTotal > 0 ? `上传作业 ${paperOk}/${paperTotal} 对` : '外部练习记录' },
-    { key: 'app', active: app, at: lastAppAt, label: appQTotal > 0 ? `站内练习 ${appQTotal} 次` : '站内浏览' },
+    { key: 'ai', active: ai, at: lastAiAt, label: logs.some(l => l.src === 'ai') || (isObjMeta && meta?.by === 'ai') ? 'AI 诊断' : `AI 答疑 ${asks.length} 次` },
+    { key: 'upload', active: upload, at: lastUploadAt, label: paperTotal > 0 ? `作业识别 ${paperOk}/${paperTotal} 对` : '作业识别' },
+    { key: 'app', active: app, at: lastAppAt, label: appQTotal > 0 ? `站内练习 ${appQTotal} 次` : '卡片学习' },
   ].filter(x => x.active).sort((a, b) => b.at - a.at);
 
-  const primary = meta?.level && meta.level !== 'zero' && meta.by && (meta.at || 0) >= (pairs[0]?.at || 0)
+  const primary = isObjMeta && meta?.level && meta.level !== 'zero' && (meta.at || 0) >= (pairs[0]?.at || 0)
     ? meta.by
     : (pairs[0]?.key || '');
 
   return {
-    manual, ai, upload, app,
+    manual: false, ai, upload, app,
     primary,
     labels: pairs.map(x => x.label),
     paperTotal, paperOk, appQTotal, appStudyTotal,
@@ -580,36 +639,51 @@ function kpEvidenceSources(kpIt) {
   };
 }
 
-/* 小节页知识点圆点：综合多元记录与题目证据着色 */
+/* 小节页知识点圆点：与 kpProgress 统一融合结果保持语义一致 */
 function kpDot(it) {
-  const meta = getKpMeta(it.id);
-  if (meta?.level && meta.level !== 'zero') {
-    return meta.level === 'high' ? 'm-good' : meta.level === 'low' ? 'm-weak' : 'm-mid';
+  const prog = kpProgress(it);
+  if (prog.pct <= 0 || prog.tone === 'zero') return '';
+  const hasObjMeta = !!(prog.meta?.level && prog.meta.level !== 'zero');
+  if (evidence().kp.has(it.id) || hasObjMeta) {
+    return prog.tone === 'high' ? 'm-good' : prog.tone === 'low' ? 'm-weak' : 'm-mid';
   }
-  if (evidence().kp.has(it.id)) { const m = kpMastery(it); return 'm-' + m.st; }
-  if (!getSt(it)) return kpAskRecords(it).length ? 'm-weak' : '';
-  const r = memOf([it]); return r != null && r < .7 ? 'm-fade' : 'h';
+  if (prog.st?.lr === 1) return 'm-weak';
+  const r = memOf([it]);
+  return r != null && r < .7 ? 'm-fade' : 'h';
 }
-/* 知识点学习情况百分比（0~100%）：综合手动标注、AI 交互评估、上传作业/外部练习与站内记录 */
+/* 知识点学习情况百分比（0~100%）：基于作答后验、FSRS 记忆保留率与时间衰减 AI 虚拟样本的统一贝叶斯融合 */
 function kpProgress(it) {
-  const st = getSt(it), m = kpMastery(it), hasEv = evidence().kp.has(it.id);
-  const meta = getKpMeta(it?.id);
+  const now = Date.now();
+  const srcs = kpEvidenceSources(it);
+  const rawSt = getSt(it);
+  const st = rawSt && (!rawSt.ext || (rawSt.reps || 0) > 0) ? rawSt : null;
+  const m = kpMastery(it), hasEv = evidence().kp.has(it.id);
+  const rawMeta = getKpMeta(it?.id);
+  const meta = (rawMeta?.by === 'ai' || rawMeta?.by === 'upload') ? rawMeta : null;
   let autoScore = 0, lastAutoAt = Math.max(st?.last || 0, m?.last || 0);
   if (st || hasEv) {
-    let memScore = 0;
+    let memScore = 0, curRetr = 0.85;
     if (st) {
-      if (st.lr === 1) memScore = .15;
+      if (st.lr === 1) { memScore = .15; curRetr = .45; }
       else {
-        const r = memOf([it]) ?? .85;
+        curRetr = memOf([it]) ?? .85;
         const mat = Math.min(1, Math.log1p(Math.max(0, st.ivl || 0)) / Math.log1p(21));
-        memScore = (.38 + .62 * mat) * Math.max(.4, r);
+        memScore = (.38 + .62 * mat) * Math.max(.4, curRetr);
       }
     }
     if (hasEv && m.p != null) {
-      const conf = Math.min(1, m.n / MASTERY.minN);
-      const evScore = m.p * (.55 + .45 * conf);
-      autoScore = st ? .65 * evScore + .35 * memScore : evScore;
-      if (st?.lr === 1) autoScore = Math.min(autoScore, .35);
+      if (st) {
+        const evRaw = evidence().kp.get(it.id);
+        const wOk = Math.max(0, (evRaw?.a ?? 1) - 1), wBad = Math.max(0, (evRaw?.b ?? 1) - 1);
+        const priorN = 1.6;
+        let evScore = (priorN * memScore + wOk) / (priorN + wOk + wBad);
+        if (curRetr < 0.78 && now - (m.last || 0) > DAY) evScore *= (0.76 + 0.24 * curRetr);
+        autoScore = .68 * evScore + .32 * memScore;
+      } else {
+        const conf = Math.min(1, m.n / MASTERY.minN);
+        autoScore = m.p * (.55 + .45 * conf);
+      }
+      if (st?.lr === 1 && (st.last || 0) >= (m.last || 0)) autoScore = Math.min(autoScore, .38);
     } else {
       autoScore = memScore;
     }
@@ -620,29 +694,35 @@ function kpProgress(it) {
 
   let score = autoScore;
   const metaAt = meta?.at || 0;
+  // 拍照录题已通过 attPaper 写入精确题目证据（srcs.paperTotal > 0），避免在 kpMeta 上重复计分
+  const isDupUploadMeta = meta?.by === 'upload' && srcs.paperTotal > 0 && hasEv;
   if (meta?.level === 'zero' && metaAt >= Math.max(lastAutoAt, lastAskAt)) {
     score = 0;
-  } else if (meta?.level && meta.level !== 'zero') {
+  } else if (!isDupUploadMeta && meta?.level && meta.level !== 'zero') {
+    const ageDays = Math.max(0, (now - (metaAt || now)) / DAY);
+    const metaDecay = Math.pow(0.5, ageDays / 45);
     const rawPct = typeof meta.pct === 'number' ? meta.pct : (KP_LEVEL_PCT[meta.level] ?? 72);
-    const metaScore = Math.max(0, Math.min(1, rawPct / 100));
-    if (!st && !hasEv) {
-      score = metaScore;
-    } else if (metaAt >= lastAutoAt) {
-      score = 0.75 * metaScore + 0.25 * autoScore;
-      if (meta.level === 'low') score = Math.min(score, 0.46);
-      else if (meta.level === 'high') score = Math.max(score, 0.82);
-      else if (meta.level === 'mid') score = Math.max(0.52, Math.min(0.79, score));
+    const metaBase = Math.max(0, Math.min(1, rawPct / 100));
+    const decayedMetaScore = metaBase * (0.55 + 0.45 * metaDecay);
+    const qN = hasEv ? (m.n || 0) : 0;
+    const stN = st ? Math.min(2.0, 0.65 + 0.45 * Math.log1p(st.reps || 1)) : 0;
+    const autoN = qN + (hasEv ? 0.35 * stN : stN);
+    if (autoN <= 0) {
+      score = decayedMetaScore;
     } else {
-      score = 0.35 * metaScore + 0.65 * autoScore;
+      const metaConf = typeof meta.conf === 'number' ? Math.max(0.4, Math.min(1, meta.conf)) : 0.85;
+      const recencyMul = metaAt >= lastAutoAt ? 1.25 : 0.6;
+      const metaN = 2.4 * metaConf * Math.pow(0.5, ageDays / MASTERY.half) * recencyMul;
+      const wMeta = metaN / (metaN + autoN);
+      score = wMeta * decayedMetaScore + (1 - wMeta) * autoScore;
+      if (meta.level === 'low' && metaAt >= lastAutoAt) {
+        score = Math.min(score, autoN >= 5 ? 0.62 : 0.46);
+      }
     }
-  } else if (!st && !hasEv) {
-    if (asks.length > 0) score = 0.38;
-    else if (S().notes?.[it?.id] && String(S().notes[it.id]).trim()) score = 0.56;
   }
 
   const pct = Math.round(Math.max(0, Math.min(1, score)) * 100);
   const tone = pct === 0 ? 'zero' : pct < 50 ? 'low' : pct < 80 ? 'mid' : 'high';
-  const srcs = kpEvidenceSources(it);
   return { pct, tone, st, m, meta, primarySrc: srcs.primary, sources: srcs };
 }
 function pctTier(p) {
@@ -690,11 +770,10 @@ function courseKpCoverage(c) {
 function summarizeCourseStatus(cov) {
   const counts = { high: 0, mid: 0, low: 0, zero: 0 };
   const sourceCounts = { manual: 0, ai: 0, upload: 0, app: 0 };
-  if (!cov || !cov.kps) return { counts, sourceCounts, focus: [], hasRecs: false, nextKp: null, ctaLabel: '记录学情', ctaMode: 'record' };
+  if (!cov || !cov.kps) return { counts, sourceCounts, focus: [], hasRecs: false, nextKp: null, ctaLabel: '开始学习', ctaMode: 'learn' };
   for (const x of cov.kps) {
     counts[x.tone] = (counts[x.tone] || 0) + 1;
     const s = x.sources || kpEvidenceSources(x.it);
-    if (s.manual) sourceCounts.manual++;
     if (s.ai) sourceCounts.ai++;
     if (s.upload) sourceCounts.upload++;
     if (s.app) sourceCounts.app++;
@@ -728,21 +807,21 @@ function summarizeCourseStatus(cov) {
     });
   }
   const firstUnlearned = cov.kps.find(x => x.tone === 'zero') || null;
-  let nextKp = null, ctaLabel = '记录学情', ctaMode = 'record';
+  let nextKp = null, ctaLabel = '开始学习', ctaMode = 'learn';
   if (!cov.total) {
     nextKp = null;
   } else if (cov.covered === 0) {
     nextKp = firstUnlearned || cov.kps[0] || null;
-    ctaLabel = '记录学情';
-    ctaMode = 'record';
+    ctaLabel = '开始学习';
+    ctaMode = 'learn';
   } else if (focus.length) {
     nextKp = focus[0];
     ctaLabel = '巩固薄弱';
     ctaMode = 'weak';
   } else if (firstUnlearned) {
     nextKp = firstUnlearned;
-    ctaLabel = '继续记录';
-    ctaMode = 'record';
+    ctaLabel = '继续学习';
+    ctaMode = 'learn';
   } else {
     nextKp = [...cov.kps].sort((a, b) => a.pct - b.pct)[0] || null;
     ctaLabel = '自由复习';
@@ -752,7 +831,8 @@ function summarizeCourseStatus(cov) {
 }
 function kpRecords(kpIt) {
   if (!kpIt) return { studyCount: 0, reviewCount: 0, qTotal: 0, qOk: 0, qAcc: null, paperTotal: 0, paperOk: 0, askCount: 0, meta: null, sources: kpEvidenceSources(null), mats: [], cardNote: '', events: [], questions: [] };
-  const meta = getKpMeta(kpIt.id);
+  const rawMeta = getKpMeta(kpIt.id);
+  const meta = (rawMeta?.by === 'ai' || rawMeta?.by === 'upload') ? rawMeta : null;
   const sources = kpEvidenceSources(kpIt);
   const mats = kpRelatedMaterials(kpIt);
   const cardNote = String(S().notes?.[kpIt.id] || '').trim();
@@ -760,8 +840,9 @@ function kpRecords(kpIt) {
   let studyCount = 0, reviewCount = 0;
   const events = [];
 
-  for (const l of (Array.isArray(meta?.logs) ? meta.logs : [])) {
-    const srcKind = l.src || 'manual';
+  for (const l of (Array.isArray(rawMeta?.logs) ? rawMeta.logs : [])) {
+    if (!l || (l.src !== 'ai' && l.src !== 'upload')) continue;
+    const srcKind = l.src;
     const lvLabel = l.level ? (KP_LEVEL_LABEL[l.level] || '') : '';
     const detailParts = [];
     if (l.tag) detailParts.push(l.tag);
@@ -771,7 +852,7 @@ function kpRecords(kpIt) {
       t: l.t,
       kind: 'meta',
       srcKind,
-      label: srcKind === 'ai' ? 'AI 评估' : srcKind === 'upload' ? '外部练习' : '手动标注',
+      label: srcKind === 'ai' ? 'AI 诊断' : '作业识别',
       level: l.level || '',
       pct: l.pct,
       tag: l.tag || '',
@@ -825,9 +906,12 @@ function kpRecords(kpIt) {
     return { q, stats: st };
   });
 
+  const aiMetaTimes = events.filter(e => e.kind === 'meta' && e.srcKind === 'ai').map(e => e.t || 0);
   const asks = kpAskRecords(kpIt);
   const askCount = asks.length;
   for (const r of asks) {
+    // 同一轮对话既记了提问又触发了 AI 诊断评估时，采集记录只展示更完整的 AI 诊断条目，避免同秒双条重复
+    if (aiMetaTimes.some(mt => Math.abs(mt - (r.t || 0)) <= 5000)) continue;
     const kindLab = (typeof ASK_KIND !== 'undefined' && ASK_KIND[r.kind]?.[0]) || '概念';
     events.push({
       t: r.t,
@@ -848,6 +932,36 @@ function kpRecords(kpIt) {
 }
 
 /* ============ 可视化用的数据（都由本机数据算出） ============ */
+/* 单张卡/题的记忆稳定度轨迹：优先从每次作答记录的回忆概率 r 反推当时真实稳定度，无 r 时按排程回放 */
+function memoryTrace(it) {
+  if (!it) return { segs: [], atts: [], st: null };
+  const rawAtts = attOf(it.id).filter(r => r.g != null || r.ok !== undefined);
+  const firstAtts = rawAtts.filter(r => r.first !== false);
+  const atts = (firstAtts.length ? firstAtts : rawAtts).slice().sort((a, b) => a.t - b.t);
+  const segs = [];
+  let simSt = null;
+  for (let i = 0; i < atts.length; i++) {
+    const a = atts[i], g = a.g || (a.ok === false ? 1 : 3);
+    simSt = schedule(simSt, g, a.t);
+    if (i + 1 < atts.length) {
+      const nx = atts[i + 1], dt = Math.max(0, (nx.t - a.t) / DAY);
+      let s = simSt.s;
+      if (dt > 0 && typeof nx.r === 'number' && nx.r > 0 && nx.r < 1) {
+        const denom = Math.pow(nx.r, 1 / DEC) - 1;
+        const invS = denom > 0 ? (FF * dt) / denom : NaN;
+        if (Number.isFinite(invS) && invS > 0) s = invS;
+      }
+      segs.push({ t0: a.t, t1: nx.t, s, g, ok: a.ok !== undefined ? !!a.ok : g >= 2, future: false });
+    }
+  }
+  const cur = getSt(it) || simSt;
+  if (cur?.s > 0) {
+    const t0 = cur.last || atts.at(-1)?.t || Date.now();
+    const t1 = Math.max(t0 + DAY, cur.due || (t0 + Math.max(1, cur.ivl || 1) * DAY));
+    segs.push({ t0, t1, s: cur.s, g: cur.lr || 3, ok: (cur.lr || 3) >= 2, future: true });
+  }
+  return { segs, atts, st: cur };
+}
 /* 某个时刻的小节证据：只用那之前的作答，衰减也以那个时刻为准，用来画「4 周前 vs 现在」 */
 function evidenceAt(at) {
   const sec = new Map(), get = k => sec.get(k) || (sec.set(k, newEv()), sec.get(k));
@@ -899,16 +1013,12 @@ function buildKpQuestionMap() {
     const sec = SECS.get(sid);
     for (const kp of kps) {
       const exp = (explicitByKp.get(kp.id) || []).filter(q => q.course === kp.course);
-      if (exp.length) {
-        exp.sort((a, b) => (a.sec === kp.sec ? 0 : 1) - (b.sec === kp.sec ? 0 : 1));
-        out.set(kp.id, exp);
-      } else if (!qs.length || !sec) {
-        out.set(kp.id, []);
-      } else if (kps.length === 1) {
-        out.set(kp.id, qs);
-      } else {
-        out.set(kp.id, qs.filter(q => !kpsOf(q).length && inferKpIdsForQ(q, sec).includes(kp.id)));
-      }
+      exp.sort((a, b) => (a.sec === kp.sec ? 0 : 1) - (b.sec === kp.sec ? 0 : 1));
+      const seen = new Set(exp.map(q => q.id));
+      const inf = sec
+        ? qs.filter(q => !seen.has(q.id) && !kpsOf(q).length && inferKpIdsForQ(q, sec).includes(kp.id))
+        : [];
+      out.set(kp.id, [...exp, ...inf]);
     }
   }
   return out;
@@ -961,17 +1071,25 @@ function kpReviewProfile(kpIt, now = Date.now(), _ctx = null) {
     if (!atts.length) continue;
     qDoneCount++;
     const med = (medMap ? medMap.get(q.t) : typeMedianMs(q.t)) || (SELF_TYPES.has(q.t) ? 45000 : 20000);
+    const perDayCnt = new Map();
     let lastQOk = true;
     for (const r of atts) {
       const ok = r.ok !== undefined ? !!r.ok : (r.g != null ? r.g >= 3 : true);
       lastQOk = ok;
-      qTotal++;
-      if (ok) qOk++; else qBad++;
+      const dk = dayKey(r.t);
+      const idxInDay = r.first ? 0 : ((perDayCnt.get(dk) || 0) + 1);
+      if (!r.first) perDayCnt.set(dk, idxInDay);
+      const dayMul = idxInDay === 0 ? 1 : idxInDay === 1 ? 0.35 : idxInDay === 2 ? 0.15 : 0;
+      if (idxInDay === 0) {
+        qTotal++;
+        if (ok) qOk++; else qBad++;
+      }
       lastAt = Math.max(lastAt, r.t);
       const ageDays = Math.max(0, (now - r.t) / DAY);
-      const w = Math.pow(0.5, ageDays / MASTERY.half) * (r.self ? 0.65 : 1);
+      const qual = attemptEvidenceWeight(q, r, med);
+      const w = Math.pow(0.5, ageDays / MASTERY.half) * qual * dayMul;
       if (ok) wOk += w; else wBad += w;
-      if (dayKey(r.t) === todayK) { if (ok) todayOk++; else todayFail++; }
+      if (dk === todayK) { if (ok) todayOk++; else todayFail++; }
       if (!ok) {
         if (q.src === 'variant') variantFail++;
         const sw = sameWrongCount(r);
@@ -990,7 +1108,7 @@ function kpReviewProfile(kpIt, now = Date.now(), _ctx = null) {
       if (q.t === 'think' && r.hint > 0) {
         hintWeight = Math.max(hintWeight, Math.min(1, r.hint / Math.max(1, q.st?.length || 2)));
       }
-      allQEvents.push({ t: r.t, ok });
+      allQEvents.push({ t: r.t, ok, qId: q.id });
     }
     if (!lastQOk && !inWrongBook) wrongCount++;
   }
@@ -1005,38 +1123,73 @@ function kpReviewProfile(kpIt, now = Date.now(), _ctx = null) {
     else if (st.lr >= 3 && !st.ext) todayOk = Math.max(todayOk, 1);
   }
 
-  let askCount = 0, askWeight = 0;
+  let askCount = 0, askWeight = 0, lastAskAt = 0;
   if (typeof askStats === 'function') {
     const as = _ctx?.askByCourse ? (_ctx.askByCourse.get(kpIt.course) || (_ctx.askByCourse.set(kpIt.course, askStats(kpIt.course)), _ctx.askByCourse.get(kpIt.course))) : askStats(kpIt.course);
     const ka = as.kp.get(kpIt.id);
-    if (ka) { askCount += ka.n; askWeight += ka.w; lastAt = Math.max(lastAt, ka.last || 0); }
+    if (ka) { askCount += ka.n; askWeight += ka.w; lastAskAt = Math.max(lastAskAt, ka.last || 0); lastAt = Math.max(lastAt, ka.last || 0); }
     const sa = as.sec.get(kpIt.sec);
     if (sa && !ka) {
       const kLen = Math.max(1, secKps(sec).length);
       askWeight += sa.w * (1 / kLen) * 0.7;
-      if (kLen === 1) askCount += sa.n;
+      if (kLen === 1) { askCount += sa.n; lastAskAt = Math.max(lastAskAt, sa.last || 0); }
     }
   }
 
-  const meta = getKpMeta(kpIt.id);
-  const metaLevel = meta?.level || '';
-  const hasMetaActive = !!(metaLevel && metaLevel !== 'zero');
-  if (meta?.at) lastAt = Math.max(lastAt, meta.at);
-  if (metaLevel === 'zero' && (meta?.at || 0) >= lastAt) return empty;
-  if (meta?.at && dayKey(meta.at) === todayK) {
-    if (metaLevel === 'low') todayFail = Math.max(todayFail, 1);
-    else if (metaLevel === 'high') todayOk = Math.max(todayOk, 1);
-  }
-  const hasCardNote = !!(S().notes?.[kpIt.id] && String(S().notes[kpIt.id]).trim());
-
-  const touched = hasMetaActive || hasCardNote || !!st || secSt === 'external' || secSt === 'done' || qTotal > 0 || kpAtts.length > 0 || askCount > 0;
-  if (!touched) return empty;
+  const rawMeta = getKpMeta(kpIt.id);
+  const meta = (rawMeta?.by === 'ai' || rawMeta?.by === 'upload') ? rawMeta : null;
+  const rawMetaLevel = meta?.level || '';
+  const metaAt = meta?.at || 0;
+  if (metaAt) lastAt = Math.max(lastAt, metaAt);
+  if (rawMetaLevel === 'zero' && metaAt >= lastAt) return empty;
 
   allQEvents.sort((a, b) => a.t - b.t);
   let failStreak = 0;
   for (let i = allQEvents.length - 1; i >= 0; i--) {
     if (!allQEvents[i].ok) failStreak++; else break;
   }
+
+  // 时间因果校验：若历史 AI/外部诊断之后学生已经通过多道练习全对完成纠偏（或反之：曾评熟练但后续做错题），动态修正有效诊断状态
+  let postMetaOk = 0, postMetaFail = 0;
+  if (metaAt > 0) {
+    const okQSet = new Set();
+    for (const ev of allQEvents) {
+      if (ev.t > metaAt) {
+        if (ev.ok) okQSet.add(ev.qId);
+        else postMetaFail++;
+      }
+    }
+    postMetaOk = okQSet.size;
+  }
+  let metaLevel = rawMetaLevel;
+  if (rawMetaLevel === 'low' && postMetaOk >= 2 && postMetaFail === 0 && failStreak === 0 && wrongCount === 0) {
+    metaLevel = 'mid'; // 后续客观练习已证实攻克，解除永久高优锁定
+  } else if ((rawMetaLevel === 'high' || rawMetaLevel === 'mid') && (postMetaFail > 0 || failStreak > 0)) {
+    metaLevel = ''; // 后续做题失误推翻了先前的掌握判断
+  }
+  const hasMetaActive = !!(metaLevel && metaLevel !== 'zero');
+  if (metaAt && dayKey(metaAt) === todayK) {
+    if (metaLevel === 'low') todayFail = Math.max(todayFail, 1);
+    else if (metaLevel === 'high' && postMetaFail === 0) todayOk = Math.max(todayOk, 1);
+  }
+  const activeSt = st && (!st.ext || (st.reps || 0) > 0) ? st : null;
+
+  const touched = !!(rawMetaLevel && rawMetaLevel !== 'zero') || !!activeSt || secSt === 'done' || qTotal > 0 || kpAtts.length > 0 || askCount > 0;
+  if (!touched) return empty;
+
+  // 区分「问过已弄懂」与「问了还不会」：提问后通过 >=2 道练习验证且无新失误时，大幅衰减提问困惑权重
+  let postAskOk = 0, postAskFail = 0;
+  if (lastAskAt > 0) {
+    const okAfterAsk = new Set();
+    for (const ev of allQEvents) {
+      if (ev.t > lastAskAt) {
+        if (ev.ok) okAfterAsk.add(ev.qId);
+        else postAskFail++;
+      }
+    }
+    postAskOk = okAfterAsk.size;
+  }
+  const askResolved = lastAskAt > 0 && ((postAskOk >= 2 && postAskFail === 0 && failStreak === 0) || (metaLevel === 'high' && metaAt > lastAskAt && postAskFail === 0));
 
   const qAcc = qTotal ? Math.round(qOk / qTotal * 100) : null;
   const errRate = qTotal ? qBad / qTotal : null;
@@ -1067,37 +1220,42 @@ function kpReviewProfile(kpIt, now = Date.now(), _ctx = null) {
   // 3) 错因认知权重（0~12）
   const causeScore = topCause ? Math.min(12, Math.round((CAUSE_URGENCY[topCause] || 0.5) * 12)) : 0;
 
-  // 4) 自评/标注/AI 评估掌握度、答题耗时与提示依赖（0~18）
-  const lastKpG = kpAtts.length ? kpAtts[kpAtts.length - 1].g : st?.lr;
-  const kpHard = metaLevel === 'low' || st?.lr === 1 || lastKpG === 1;
-  const kpHesitant = !kpHard && (st?.lr === 2 || lastKpG === 2);
+  // 4) AI 客观诊断、答题耗时与提示依赖（0~18）
+  const lastKpG = kpAtts.length ? kpAtts[kpAtts.length - 1].g : activeSt?.lr;
+  const kpHard = metaLevel === 'low' || ((activeSt?.lr === 1 || lastKpG === 1) && !(postMetaOk >= 2 && failStreak === 0 && wrongCount === 0));
+  const kpHesitant = !kpHard && (activeSt?.lr === 2 || lastKpG === 2);
   const slowRatio = qOk > 0 ? slowCount / qOk : 0;
   const behaviorScore = Math.min(18, (metaLevel === 'low' ? 16 : kpHard ? 12 : kpHesitant ? 6 : 0) + Math.min(4, slowRatio * 6) + Math.round(hintWeight * 5));
 
-  // 5) AI 答疑困惑信号（0~10）
-  const askScore = Math.min(10, askWeight * 4.5);
+  // 5) AI 答疑困惑信号（0~10）：若提问后已被证实攻克则衰减为 0.25 倍
+  const askScore = Math.min(10, askWeight * 4.5 * (askResolved ? 0.25 : 1));
 
-  // 6) 练习检验缺口（0~22）：若用户已通过手动标注、AI 评估或上传记录确认掌握（mid/high），不强制要求站内做题检验
+  // 6) 练习检验缺口（0~22）：若已通过 AI 诊断或作业识别客观验证掌握（mid/high 且未被后续错题推翻），不重复催促做题
   const confirmedOutside = metaLevel === 'high' || metaLevel === 'mid';
   const unverified = !confirmedOutside && linked.length > 0 && qDoneCount === 0;
   const partialVerified = !confirmedOutside && linked.length >= 2 && qDoneCount === 1 && qTotal === 1;
-  const extUnreviewed = !confirmedOutside && !!(st?.ext && !st?.reps && qDoneCount === 0);
-  const noQSingle = !confirmedOutside && linked.length === 0 && (st?.reps || 0) <= 1 && !hasMetaActive;
-  const verifyScore = unverified ? 22 : extUnreviewed ? 18 : partialVerified ? 9 : noQSingle ? 16 : 0;
+  const noQSingle = !confirmedOutside && linked.length === 0 && (activeSt?.reps || 0) <= 1 && !hasMetaActive;
+  const verifyScore = unverified ? 22 : partialVerified ? 9 : noQSingle ? 16 : 0;
 
-  // 7) 重点加权与平滑陈旧度微调（不生成硬性到期时间）
+  // 7) 重点加权、平滑陈旧度与长周期遗忘回捞（兼顾抗短期到期打扰与长周期防遗忘）
   const daysSince = lastAt ? Math.max(0, (now - lastAt) / DAY) : 3;
   const provenSolid = (metaLevel === 'high' && wrongCount === 0) || (qDoneCount >= 2 && (qAcc ?? 0) >= 90 && wrongCount === 0 && !kpHard);
-  const staleScore = provenSolid
+  let staleScore = provenSolid
     ? Math.min(4, Math.log1p(daysSince) * 1.1)
     : Math.min(12, Math.log1p(daysSince) * 4.2);
+  if (activeSt?.s && daysSince > 30) {
+    const rNow = retr(daysSince, activeSt.s);
+    if (rNow < 0.60) staleScore += Math.min(18, Math.round((0.60 - rNow) * 36));
+  }
   const impBonus = kpIt.imp >= 2 ? 5 : 0;
 
   let raw = accScore + errorScore + causeScore + behaviorScore + askScore + verifyScore + staleScore + impBonus;
   if (metaLevel === 'low') {
-    raw = Math.max(raw, 64);
+    const metaAgeDays = metaAt ? Math.max(0, (now - metaAt) / DAY) : 0;
+    const lowFloor = metaAgeDays > 45 ? 48 : 64;
+    raw = Math.max(raw, lowFloor);
   }
-  if (todayFail > 0 || (kpHard && st?.last && dayKey(st.last) === todayK)) {
+  if (todayFail > 0 || (kpHard && activeSt?.last && dayKey(activeSt.last) === todayK)) {
     raw = Math.max(raw, 68);
   } else if (todayOk > 0 && !kpHard && wrongCount === 0) {
     raw *= 0.32;
@@ -1111,17 +1269,16 @@ function kpReviewProfile(kpIt, now = Date.now(), _ctx = null) {
 
   const reasons = [];
   if (metaLevel === 'low') {
-    reasons.push(meta?.by === 'ai' ? 'AI 评估薄弱' : meta?.by === 'upload' ? '外部练习薄弱' : '标注薄弱');
+    reasons.push(meta?.by === 'ai' ? 'AI 诊断薄弱' : '作业识别薄弱');
   }
   if (failStreak >= 2) reasons.push(`连错 ${failStreak} 次`);
   else if (qTotal > 0 && (qAcc ?? 100) < 75) reasons.push(`正确率 ${qAcc}%`);
   if (topCause && typeof CAUSE !== 'undefined' && CAUSE[topCause]) reasons.push(`错因：${CAUSE[topCause].l}`);
   if (repeatWrongMax >= 2) reasons.push('重复选同一错项');
   else if (wrongCount > 0) reasons.push(`关联错题 ${wrongCount} 道`);
-  if (kpHard && metaLevel !== 'low') reasons.push('自评未掌握');
-  if (askCount > 0) reasons.push(`AI 提问 ${askCount} 次`);
+  if (kpHard && metaLevel !== 'low') reasons.push('回忆困难');
+  if (askCount > 0 && !askResolved) reasons.push(`AI 提问 ${askCount} 次`);
   if (unverified) reasons.push('待做题检验');
-  else if (extUnreviewed) reasons.push('批量标记已学');
   if (hintWeight >= 0.5) reasons.push('解题依赖提示');
   else if (slowRatio >= 0.5 && qOk >= 1) reasons.push('作答耗时偏长');
   if (kpIt.imp >= 2 && reasons.length < 3) reasons.push('重点内容');
@@ -1132,7 +1289,7 @@ function kpReviewProfile(kpIt, now = Date.now(), _ctx = null) {
   return {
     score, level, recommended, touched: true, reasons: reasons.slice(0, 3),
     qTotal, qOk, qBad, qAcc, errRate, postP, pfaP,
-    wrongCount, failStreak, topCause, askCount, unverified, lastAt,
+    wrongCount, failStreak, topCause, askCount, askResolved, unverified, lastAt,
     signals: {
       acc: Math.round(accScore), error: Math.round(errorScore), cause: Math.round(causeScore),
       behavior: Math.round(behaviorScore), ask: Math.round(askScore), verify: Math.round(verifyScore),
@@ -1237,8 +1394,9 @@ function itemsForDateRange({ from, to, course = '', now = Date.now() }) {
   for (const [kid, meta] of Object.entries(S().kpMeta || {})) {
     const it = ITEMS.get(kid);
     if (!it || it.t !== 'kp' || !visible(it) || S().hiddenCourses[it.course] || (course && it.course !== course)) continue;
-    const hitLog = (meta?.logs || []).some(l => { const dk = dayKey(l.t); return dk >= f && dk <= t; });
-    const hitAt = meta?.at && dayKey(meta.at) >= f && dayKey(meta.at) <= t;
+    const isObj = meta?.by === 'ai' || meta?.by === 'upload';
+    const hitLog = (meta?.logs || []).some(l => l && l.src !== 'manual' && dayKey(l.t) >= f && dayKey(l.t) <= t);
+    const hitAt = isObj && meta?.at && dayKey(meta.at) >= f && dayKey(meta.at) <= t;
     if ((hitLog || hitAt) && meta?.level !== 'zero') {
       kpSet.add(kid);
       secSet.add(it.sec);
@@ -1296,6 +1454,7 @@ function studyDateRows({ maxDays = 90, course = '', now = Date.now() } = {}) {
     const it = ITEMS.get(kid);
     if (!it || !visible(it) || S().hiddenCourses[it.course] || (course && it.course !== course)) continue;
     for (const l of (meta?.logs || [])) {
+      if (!l || l.src === 'manual') continue;
       const dk = dayKey(l.t);
       if (dk >= minDay && dk <= today) daysSet.add(dk);
     }
