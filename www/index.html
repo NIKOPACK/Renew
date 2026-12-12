@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' capacitor://localhost; script-src 'self' capacitor://localhost; style-src 'self' capacitor://localhost 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' capacitor://localhost data: https://fonts.gstatic.com; img-src 'self' capacitor://localhost data: blob: https: http:; media-src 'self' capacitor://localhost data: blob: https: http:; connect-src 'self' capacitor://localhost data: blob: https: http:; worker-src 'self' capacitor://localhost blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)">
+<title>温新 Renew</title>
+<meta name="description" content="像刷帖子一样学习的开源记忆卡片 App（FSRS 间隔复习 + 互动可视化 + 自带 Key 的 AI 制卡与答疑）">
+<meta property="og:title" content="温新 Renew">
+<meta property="og:description" content="像刷帖子一样学习的开源记忆卡片 App（FSRS 间隔复习 + 互动可视化 + 自带 Key 的 AI 制卡与答疑）">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="favicon-64.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" as="font" type="font/woff2" href="vendor/katex/fonts/KaTeX_Main-Regular.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="vendor/katex/fonts/KaTeX_Math-Italic.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="vendor/katex/fonts/KaTeX_Main-Bold.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="vendor/katex/fonts/KaTeX_Size1-Regular.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="vendor/katex/fonts/KaTeX_Size2-Regular.woff2" crossorigin>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="view"><div class="loading" role="status" aria-live="polite"><div class="ld-mark" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><circle class="ld-track" cx="24" cy="24" r="18" stroke-width="2.4"/><circle class="ld-arc" cx="24" cy="24" r="18" stroke-width="2.4" stroke-linecap="round"/><circle class="ld-core" cx="24" cy="24" r="3.2"/></svg></div><div class="ld-txt"><span>正在载入课程</span><span class="ld-dots" aria-hidden="true"><i></i><i></i><i></i></span></div></div></main>
+
+<nav class="tabbar" aria-label="主导航"><div class="in">
+  <button data-tab="today" aria-current="page"></button>
+  <button data-tab="library"></button>
+  <button data-tab="ai" class="tab-ai"></button>
+  <button data-tab="notebook"></button>
+  <button data-tab="review"></button>
+</div></nav>
+<script defer src="vendor/katex.min.js"></script>
+<script defer src="app.js"></script>
+</body>
+</html>

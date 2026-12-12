@@ -1,0 +1,6 @@
+{
+  "name": "温新 Renew",
+  "description": "像刷帖子一样学习的开源记忆卡片 App（FSRS 间隔复习 + 互动可视化 + 自带 Key 的 AI 制卡与答疑）",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
