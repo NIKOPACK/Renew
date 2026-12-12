@@ -127,7 +127,7 @@ function organizeSheet(m, preset = {}) {
     ${st.mode === 'new' ? `<div class="row"><label class="field grow"><span>课程名（可空，AI 会起名）</span><input class="inp" id="og-t" value="${esc(st.title || '')}"></label><label class="field grow"><span>分类</span><input class="inp" id="og-c" value="${esc(st.cat || '')}" list="og-cats"><datalist id="og-cats">${[...new Set(shownCourses().map(c => c.cat))].map(c => `<option value="${esc(c)}">`).join('')}</datalist></label></div>`
       : `<label class="field"><span>补充到</span><select class="inp" id="og-course">${shownCourses().map(c => `<option value="${c.id}" ${c.id === st.course ? 'selected' : ''}>${esc(c.title)}</option>`).join('')}</select></label>`}
     <div class="row"><label class="field grow"><span>目录在第几页起</span><input class="inp" id="og-a" inputmode="numeric" value="${st.tocA}"></label><label class="field grow"><span>到第几页</span><input class="inp" id="og-b" inputmode="numeric" value="${st.tocB}"></label></div>
-    
+
     <div class="field"><span>每节内容量</span><div class="seg" id="og-d">${Object.entries(DENSITY).map(([k, d]) => `<button data-v="${k}" aria-pressed="${st.density === k}">${d.label}<span class="n">${d.kp}+${d.q}</span></button>`).join('')}</div></div>
     <button class="btn pri block" id="og-go">${ico('wand')}分析目录并对应页码</button><div id="og-out"></div>`;
     $$('#og-mode button', body).forEach(b => b.onclick = () => { keep(); st.mode = b.dataset.v; step1(); });
@@ -263,7 +263,7 @@ function pasteSheet(course) {
   $('#ps-ok', body).onclick = async () => {
     const t = $('#ps-t', body).value; if (!t.trim()) return toast('内容是空的');
     if (/^::\s*(kp|note|choice|multi|tf|qa|cloze|think)\b/m.test(t) || /^@course/m.test(t)) { s.close(); return importCardText(t, $('#ps-n', body).value.trim()); }
-    const m = await ingestText($('#ps-n', body).value.trim(), t); if (course) { m.course = course; saveMat(m); } s.close(); go('material', { id: m.id }); toast('已保存，可以交给 AI 整理');
+    const m = await ingestText($('#ps-n', body).value.trim(), t); if (course) { m.course = course; saveMat(m); } s.close(); go('material', { id: m.id }); toast('已保存，已加入 AI 知识库');
   };
 }
 function busySheet(title) { const body = h(`<div style="display:flex;flex-direction:column;gap:12px;padding:10px 0 20px"><div class="prog" id="bz"><span class="spin"></span><span>准备中…</span></div></div>`); const s = sheet(title, body); return { s, msg: t => { const el = $('#bz span:last-child', body); if (el) el.textContent = t; } }; }
@@ -381,8 +381,8 @@ async function importFiles(files, opt = {}) {
     }
   }
   if (opt.course) for (const m of made) { m.course = opt.course; saveMat(m); }
-  if (made.length === 1) { go('material', { id: made[0].id }); toast('已导入，下一步交给 AI 整理'); }
-  else if (made.length) { refresh(); toast(`已导入 ${made.length} 份资料`); }
+  if (made.length === 1) { go('material', { id: made[0].id }); toast('已导入，已加入 AI 知识库'); }
+  else if (made.length) { refresh(); toast(`已导入 ${made.length} 份资料到 AI 知识库`); }
 }
 
 /* ---- 资料详情 ---- */

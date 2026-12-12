@@ -44,6 +44,7 @@ const IconFx = (() => {
     brain: [[T('scale(1)'), T('scale(1.16) rotate(-4deg)'), T('scale(.96) rotate(3deg)'), T('scale(1)')], 520],
     repeat: [[T('rotate(0)'), T('rotate(360deg)')], 580, { easing: Motion.E }],
     aim: [[T('scale(1)'), T('scale(.82)'), T('scale(1.14)'), T('scale(1)')], 460, { easing: SPRING }],
+    compass: [[T('rotate(0)'), T('rotate(-26deg) scale(1.08)'), T('rotate(14deg)'), T('rotate(-5deg)'), T('rotate(0)')], 560, { easing: SPRING }],
     insight: [[T('none'), T('translateY(-3px) scaleY(1.1)'), T('none')], 440, { origin: '50% 90%' }],
     todo: [pop(1.18), 400], kbd: [nudge(0, 4), 340],
     gauge: [tilt(18), 480], hourglass: [[T('rotate(0)'), T('rotate(180deg)')], 520, { easing: Motion.E }]

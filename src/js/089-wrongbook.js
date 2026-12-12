@@ -92,7 +92,7 @@ function wrongMenu(it, tab) {
     rel.items.length && { icon: 'play', label: `同知识点拓展（${rel.items.length} 题）`, run: () => expandFromQuestion(it) },
     tab !== 'won' && AI.A && { icon: 'repeat', label: 'AI 变式练习', run: () => variantSheet([it.id]) },
     { icon: 'link', label: '关联知识点', run: () => linkKpSheet(it) },
-    st && { icon: 'chart', label: '记忆曲线', run: () => memorySheet(it) },
+    st && { icon: 'chart', label: '掌握分析', run: () => itemDiagSheet(it) },
     { icon: 'list', label: '打开所在小节', run: () => go('section', { id: it.sec }) },
     tab === 'won' ? { icon: 'alert', label: '放回待巩固', run: () => { st.cl = 0; st.won = 0; saveSrs(it.course); toast('已放回待巩固'); refresh(); } }
       : { icon: 'check', label: '移出错题本', run: () => { st.cl = 1; saveSrs(it.course); toast('已移出错题本，再次答错时会重新加入'); refresh(); } }

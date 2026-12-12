@@ -75,4 +75,3 @@ function bookmarkSheet(c) {
     else go('notes', { course: c.id, jump: id });
   });
 }
-

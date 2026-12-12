@@ -51,9 +51,13 @@ const Store = {
       else if (['invalid_argument', 'revoked', 'not_granted'].includes(c)) { this.db = null; this.mode = 'local'; toast('没有写入权限，进度只保存在这台设备上。'); }
     } finally { this.busy[p] = false; if (this.again[p]) { this.again[p] = false; this.flush(p); } }
   },
-  flushAll() { const jobs = []; for (const p of Object.keys(this.timers)) { clearTimeout(this.timers[p]); jobs.push(this.flush(p)); } this.timers = {}; if (Platform.flush) jobs.push(Platform.flush()); return Promise.all(jobs); }
+  flushAll() {
+    if (typeof flushNoteEditor === 'function') flushNoteEditor();
+    const jobs = []; for (const p of Object.keys(this.timers)) { clearTimeout(this.timers[p]); jobs.push(this.flush(p)); } this.timers = {}; if (Platform.flush) jobs.push(Platform.flush()); return Promise.all(jobs);
+  }
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') Store.flushAll(); });
+if (typeof addEventListener === 'function') addEventListener('pagehide', () => Store.flushAll());
 /* 作答 / 提问记录按条合并：同一条（卡片 + 时间，或提问 id）保留字段更多的那份 */
 function mergeLog(a, b) {
   const key = r => r.id && /^q/.test(r.id) && r.src ? r.id : (r.id || r.s) + '|' + r.t + '|' + (r.k || ''), m = new Map();

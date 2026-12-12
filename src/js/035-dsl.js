@@ -88,12 +88,13 @@ function parseDSL(text, sid, tag = 'g', opts = {}) {
     try {
       if (it.t === 'kp') { if (!it.q) throw '缺少要点'; const d = second.join('\n').trim(); if (d) it.d = d; if (!it.title) it.title = plain(it.q).slice(0, 16); }
       else if (it.t === 'choice' || it.t === 'multi') {
-        const idx = [...(ans || '').toUpperCase()].filter(x => x >= 'A' && x <= 'F').map(x => x.charCodeAt(0) - 65);
+        const am = /^\s*([A-F](?:[\s,，、+/]*[A-F])*)(?=$|[\s(（:：。;；])/.exec((ans || '').toUpperCase());
+        const idx = am ? [...new Set([...am[1]].filter(x => x >= 'A' && x <= 'F').map(x => x.charCodeAt(0) - 65))] : [];
         if (opts.length < 2 || !idx.length || idx.some(i => i >= opts.length)) throw '选择题缺少选项或答案';
         it.o = opts; if (it.t === 'multi' || idx.length > 1) { it.t = 'multi'; it.a = idx; } else it.a = idx[0];
       } else if (it.t === 'tf') { if (!/^(对|错|正确|错误|true|false)$/i.test(ans || '')) throw '判断题答案应为 对/错'; it.a = /^(对|正确|true)$/i.test(ans); }
       else if (it.t === 'qa') { it.a = second.join('\n').trim(); if (!it.a) throw '问答缺答案'; }
-      else if (it.t === 'cloze') { if (!it.q.includes('{{')) throw '填空缺少 {{ }}'; }
+      else if (it.t === 'cloze') { if (!/\{\{[\s\S]+?\}\}/.test(it.q)) throw '填空缺少 {{ }}'; }
       else if (it.t === 'think') { it.st = steps; if (ans) it.a = ans.trim(); }
       if (!it.q) throw '缺少题干';
       if (expl.length) it.x = expl.join('\n').trim();

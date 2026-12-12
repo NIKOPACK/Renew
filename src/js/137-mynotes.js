@@ -7,9 +7,10 @@ const Notes = {
   of: (cid, sid) => Notes.all().filter(n => n.course === cid && (!sid || n.sec === sid)).sort((a, b) => b.updated - a.updated),
   /** @type {(id: string) => Note | undefined} */
   get: id => Store.get('note/' + id),
-  /** @param {{ course: string, sec?: string | null, title?: string, body?: string }} o @returns {Note} */
-  create({ course, sec = null, title = '', body = '' }) {
-    const t = Date.now(), n = { id: 'n' + t.toString(36) + Math.random().toString(36).slice(2, 5), course, sec, title, body, imgs: {}, created: t, updated: t };
+  /** @param {{ course?: string | null, sec?: string | null, title?: string, body?: string }} [o] @returns {Note} */
+  create({ course = null, sec = null, title = '', body = '' } = {}) {
+    const cid = course || null;
+    const t = Date.now(), n = { id: 'n' + t.toString(36) + Math.random().toString(36).slice(2, 5), course: cid, sec: cid && sec ? sec : null, title, body, imgs: {}, created: t, updated: t };
     Store.put('note/' + n.id, n); return n;
   },
   /** @param {Note} n */
@@ -57,7 +58,7 @@ function recentSecs(c, k = 3) {
   return out.slice(0, k);
 }
 function noteCtx(n) {
-  const c = COURSES.get(n.course); if (!c) return '';
+  const c = n.course ? COURSES.get(n.course) : null; if (!c) return '';
   const secs = n.sec && SECS.has(n.sec) ? [SECS.get(n.sec)] : recentSecs(c), L = [`课程：${c.title}`];
   for (const sec of secs) {
     L.push(`\n## 小节：${sec.title}`);
@@ -107,7 +108,7 @@ const noteTabs = (c, s, cur) => { const n = Notes.of(c.id, s?.id).length + cardN
 function bindNoteTabs(v) { $$('[data-ntab]', v).forEach(b => b.onclick = () => { const top = Nav.stack[Nav.stack.length - 1], cur = top.params.tab || 'read'; if (cur === b.dataset.ntab) return; const dir = b.dataset.ntab === 'mine' ? 1 : -1; top.params = { ...top.params, tab: b.dataset.ntab, jump: undefined }; top.y = 0; render(false); const tb = $('.ntab'); if (tb) { const els = []; for (let n = tb.nextElementSibling; n; n = n.nextElementSibling) els.push(n); Motion.swap(els, dir); } }); }
 /* 没写标题时第一行当标题，摘要从第二行开始，不重复显示同一句话（同备忘录） */
 function noteCard(n, showCourse) {
-  const sec = n.sec && SECS.get(n.sec), k = noteFirstImg(n), c = showCourse && COURSES.get(n.course), L = noteLines(n), tt = n.title.trim();
+  const sec = n.sec && SECS.get(n.sec), k = noteFirstImg(n), c = showCourse && n.course && COURSES.get(n.course), L = noteLines(n), tt = n.title.trim();
   const title = tt || L[0]?.slice(0, 40) || '无标题笔记', sn = (tt ? L : L.slice(1)).join(' ').slice(0, 90);
   return `<button class="ncard" data-note="${n.id}"><span class="grow"><b>${esc(title)}</b>${sn ? `<p>${esc(sn)}</p>` : ''}<span class="m">${c ? esc(c.title) + ' · ' : ''}${sec ? esc(sec.title) + ' · ' : ''}${fmtWhen(n.updated)}</span></span>${k ? `<span class="nth"><img data-nimg="${esc(k)}" alt=""></span>` : ''}</button>`;
 }
@@ -137,54 +138,50 @@ function myNotesMD(c, s) {
   const cards = cardNotes(c, s);
   return `# ${s ? s.title : c.title} · 我的笔记\n\n${Notes.of(c.id, s?.id).map(noteMD).join('\n')}${cards.length ? `\n## 卡片笔记\n\n${cards.map(it => `### ${plain(it.title || it.q).slice(0, 40)}\n\n${S().notes[it.id]}\n`).join('\n')}` : ''}`;
 }
-/** @param {{ course: string, sec?: string | null, ai?: boolean }} o */
-function newNote({ course, sec, ai }) { const n = Notes.create({ course, sec: sec || null }); go('note', { id: n.id, fresh: 1, ai: ai ? 1 : 0 }); }
+/** @param {{ course?: string | null, sec?: string | null, ai?: boolean }} [o] */
+function newNote({ course = null, sec = null, ai = false } = {}) {
+  const n = Notes.create({ course: course || null, sec: course ? (sec || null) : null });
+  go('note', { id: n.id, fresh: 1, ai: ai ? 1 : 0 });
+}
 
 /* 帮我写：像普通对话一样说要求、加图片 / 视频 / 文件 / 链接，AI 结合学习记录写笔记，可以接着让它改 */
 function noteDraftSheet(n, done) {
-  const c = COURSES.get(n.course), secs = n.sec && SECS.has(n.sec) ? [SECS.get(n.sec)] : c ? recentSecs(c) : [];
+  const c = n.course ? COURSES.get(n.course) : null, secs = n.sec && SECS.has(n.sec) ? [SECS.get(n.sec)] : c ? recentSecs(c) : [];
+  const ctxText = noteCtx(n);
   const sys = () => `你在帮一位学生写自己的学习笔记${c ? `（课程「${c.title}」）` : ''}。按学生在对话里的要求来写或修改；没有具体要求时，以学生本人的口吻（第一人称，真诚、朴素，像写给自己看的）写一篇 300~600 字的学习笔记：最有收获的地方、想通的点、和已有知识的联系、还没弄懂的地方。
-只根据下面的课程内容、学习记录和学生给的附件（图片、视频画面、文件、网页）来写，不要编造学生没提到的个人经历或感受；需要学生补充的地方用【……】留空。用到附件时，把其中和学习相关的要点整理进笔记；用到网页时在末尾列出来源链接。学生要求修改时，输出修改后的完整笔记。${NOTE_RULES}
-${n.body.trim() ? `\n笔记里已经写了（接着写，不要重复）：\n${n.body.slice(-1500)}\n` : ''}
-${noteCtx(n)}`;
+只根据下面的${ctxText ? '课程内容、学习记录和' : ''}学生给的附件（图片、视频画面、文件、网页）来写，不要编造学生没提到的个人经历或感受；需要学生补充的地方用【……】留空。用到附件时，把其中和学习相关的要点整理进笔记；用到网页时在末尾列出来源链接。学生要求修改时，输出修改后的完整笔记。${NOTE_RULES}
+${n.body.trim() ? `\n笔记里已经写了（接着写，不要重复）：\n${n.body.slice(-1500)}\n` : ''}${ctxText ? '\n' + ctxText : ''}`;
   return aiChatSheet({ title: 'AI 帮我写', ids: ['nd-t', 'nd-go'], placeholder: '想写什么？可以加图片、视频、文件或链接', sys, chipsOnce: true,
-    chips: [['直接帮我写', '根据我的学习记录，挑最值得记的点帮我写一篇学习笔记。']],
+    chips: [['直接帮我写', ctxText ? '根据我的学习记录，挑最值得记的点帮我写一篇学习笔记。' : '帮我起草一篇清晰简洁的学习笔记。']],
     actions: [{ icon: 'notebook', label: n.body.trim() ? '接在笔记后面' : '放进笔记', close: true, run: (t, x) => {
-      if (!n.title.trim()) { const m = t.match(/^#{1,3}\s+(.+)$/m); n.title = m ? m[1].trim().slice(0, 40) : `${secs[0]?.title || c?.title || ''} 笔记`.trim(); t = m && t.indexOf(m[0]) < 4 ? t.replace(m[0], '').trim() : t; }
+      if (!n.title.trim()) { const m = t.match(/^#{1,3}\s+(.+)$/m); const fallback = secs[0]?.title || c?.title; n.title = m ? m[1].trim().slice(0, 40) : (fallback ? `${fallback} 笔记` : '学习笔记'); t = m && t.indexOf(m[0]) < 4 ? t.replace(m[0], '').trim() : t; }
       done(t, x.turns.flatMap(u => u.blobs || []));
     } }] });
 }
 
-/* ============ 「笔记」标签页：所有课程的笔记 ============ */
+/* ============ 「笔记」标签页：所有独立笔记与课程笔记 ============ */
 let nbCourse = '';
 function reflectToday() {
-  const sid = Object.keys(S().hist?.[dayKey()] || {}).find(id => SECS.has(id)), c = sid ? SECS.get(sid).course : activeCourses()[0]?.id || shownCourses()[0]?.id;
-  if (!c) return toast('先添加一门课程'); newNote({ course: c, sec: sid, ai: true });
-}
-function pickCourse(title, run) {
-  const cs = shownCourses(); if (!cs.length) return toast('先添加一门课程');
-  if (cs.length === 1) return run(cs[0]);
-  const recent = Object.keys(S().hist?.[dayKey()] || {}).map(id => SECS.get(id)?.course);
-  cs.sort((a, b) => (Number(recent.includes(b.id)) - Number(recent.includes(a.id))) || (Number(activeCourses().includes(b)) - Number(activeCourses().includes(a))));
-  menuSheet(title, cs.map(c => ({ icon: 'book', label: c.title, sub: c.cat, run: () => run(c) })));
+  newNote();
 }
 function viewNotebook() {
   const v = $('#view');
   Notes.all().filter(x => Notes.empty(x) && Date.now() - x.created > 3000).forEach(x => Notes.del(x));
-  const all = Notes.all().filter(n => COURSES.has(n.course)).sort((a, b) => b.updated - a.updated), cs = shownCourses();
+  const all = Notes.all().filter(n => !n.course || COURSES.has(n.course)).sort((a, b) => b.updated - a.updated), cs = shownCourses();
+  const freeN = all.filter(n => !n.course);
   const withN = cs.filter(c => all.some(n => n.course === c.id) || cardNotes(c).length);
-  if (nbCourse && !withN.some(c => c.id === nbCourse)) nbCourse = '';
-  const list = all.filter(n => !nbCourse || n.course === nbCourse), cards = (nbCourse ? [COURSES.get(nbCourse)] : withN).flatMap(c => cardNotes(c));
+  if (nbCourse === '__free__' ? !freeN.length : (nbCourse && !withN.some(c => c.id === nbCourse))) nbCourse = '';
+  const list = all.filter(n => !nbCourse ? true : nbCourse === '__free__' ? !n.course : n.course === nbCourse);
+  const cards = nbCourse === '__free__' ? [] : (nbCourse ? [COURSES.get(nbCourse)] : withN).flatMap(c => cardNotes(c));
+  const tabs = [['', '全部'], ...(freeN.length ? [['__free__', '独立笔记']] : []), ...withN.map(c => [c.id, c.title])];
   v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><h1>笔记</h1></div><button class="round acc" id="nb-new" aria-label="写笔记">${ico('edit')}</button></header>
   <div class="stack">
-  <div class="nb3 one"><button id="nb-ai"><span class="ib" style="--c:var(--accent)">${tileIco('spark')}</span><b>AI 帮我写今天的学习笔记</b><span class="nb-go">${ico('chev', 'chev')}</span></button></div>
-  ${withN.length > 1 ? `<div class="chips">${[['', '全部'], ...withN.map(c => [c.id, c.title])].map(([id, l]) => `<button class="chip" data-nbc="${id}" aria-pressed="${nbCourse === id}">${esc(l)}</button>`).join('')}</div>` : ''}
+  ${tabs.length > 2 ? `<div class="chips">${tabs.map(([id, l]) => `<button class="chip" data-nbc="${id}" aria-pressed="${nbCourse === id}">${esc(l)}</button>`).join('')}</div>` : ''}
   ${list.length ? `<div class="nlist">${list.map(n => noteCard(n, !nbCourse)).join('')}</div>` : ''}
   ${cards.length ? `<div class="gh"><b>卡片笔记</b><span>${cards.length}</span></div><div class="group">${cards.map(it => `<button class="rowi" data-cnote="${it.id}"><span class="grow"><div class="t">${esc(plain(it.title || it.q).slice(0, 40))}</div><div class="m">${esc(COURSES.get(it.course).title)} · ${esc(plain(S().notes[it.id]).slice(0, 50))}</div></span>${ico('chev', 'chev')}</button>`).join('')}</div>` : ''}
   ${!list.length && !cards.length ? `<div class="empty">${tileIco('notebook')}<b>还没有笔记</b></div>` : ''}
   </div></div>`;
-  $('#nb-new').onclick = () => nbCourse ? newNote({ course: nbCourse }) : pickCourse('选择科目', c => newNote({ course: c.id }));
-  $('#nb-ai').onclick = reflectToday;
+  $('#nb-new').onclick = () => newNote();
   $$('[data-nbc]', v).forEach(b => b.onclick = () => { nbCourse = b.dataset.nbc; refresh(); Motion.rise($$('#view .nlist .ncard, #view .empty').slice(0, 12), { y: 8, d: 260, step: 24 }); });
   $$('[data-note]', v).forEach(b => b.onclick = () => go('note', { id: b.dataset.note }));
   $$('[data-cnote]', v).forEach(b => b.onclick = () => { const x = noteSheet(ITEMS.get(b.dataset.cnote)); if (x) x.onclose = () => setTimeout(refresh, 300); });

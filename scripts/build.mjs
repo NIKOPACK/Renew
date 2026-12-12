@@ -80,7 +80,11 @@ async function buildApp() {
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)">
-<title>温新</title>
+<title>温新 Renew</title>
+<meta name="description" content="像刷帖子一样学习的开源记忆卡片 App（FSRS 间隔复习 + 互动可视化 + 自带 Key 的 AI 制卡与答疑）">
+<meta property="og:title" content="温新 Renew">
+<meta property="og:description" content="像刷帖子一样学习的开源记忆卡片 App（FSRS 间隔复习 + 互动可视化 + 自带 Key 的 AI 制卡与答疑）">
+<meta property="og:type" content="website">
 <link rel="icon" type="image/png" href="favicon-64.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 ${['KaTeX_Main-Regular', 'KaTeX_Math-Italic', 'KaTeX_Main-Bold', 'KaTeX_Size1-Regular', 'KaTeX_Size2-Regular'].map(f => `<link rel="preload" as="font" type="font/woff2" href="vendor/katex/fonts/${f}.woff2" crossorigin>`).join('\n')}

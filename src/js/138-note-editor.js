@@ -81,14 +81,21 @@ if (window.visualViewport) {
   visualViewport.addEventListener('resize', kb); visualViewport.addEventListener('scroll', kb);
 }
 
-let noteSaveTimer = 0;
+let noteSaveTimer = 0, notePendingSave = null;
+function flushNoteEditor() {
+  if (!notePendingSave) return;
+  const fn = notePendingSave; notePendingSave = null;
+  clearTimeout(noteSaveTimer); noteSaveTimer = 0;
+  fn();
+}
 function viewNote({ id }) {
   const n = Notes.get(id), v = $('#view'); if (!n) return back();
-  n.imgs ||= {}; const c = COURSES.get(n.course), top = Nav.stack[Nav.stack.length - 1], sec = n.sec && SECS.get(n.sec);
+  n.imgs ||= {}; const c = n.course ? COURSES.get(n.course) : null, top = Nav.stack[Nav.stack.length - 1], sec = c && n.sec && SECS.get(n.sec);
   let B = nbParse(n.body);
   if (nbKeepImgs(B, n)) { n.body = nbSer(B); Store.put('note/' + n.id, n); }
+  const linkLabel = c ? `${esc(c.title)}${sec ? ' / ' + esc(sec.title) : ' / 关联小节'}` : '关联课程';
   v.innerHTML = appbar('', `<button class="ibtn" id="ne-more" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap"><div class="ned">
-  <button class="nlink" id="ne-sec">${c ? courseMark(c) : ''}<span>${esc(c?.title || '')}${sec ? ' / ' + esc(sec.title) : ' / 关联小节'}</span>${ico('down')}</button>
+  <button class="nlink${c ? '' : ' unlinked'}" id="ne-sec">${c ? courseMark(c) : ico('link', 'nlink-i')}<span>${linkLabel}</span>${ico('down')}</button>
   <textarea class="ntitle" id="ne-title" rows="1" placeholder="无标题" maxlength="80"></textarea>
   <div class="small nmeta" id="ne-saved">${fmtWhen(n.updated)}</div>
   <div class="nbe md" id="ne-body"></div>
@@ -105,8 +112,8 @@ function viewNote({ id }) {
   const box = $('#ne-body', v), ti = $('#ne-title', v), bar = $('.nbar', v);
   let cur = null; // 正在编辑的块
   const nodes = () => [...box.children], ix = el => nodes().indexOf(el);
-  const save = () => { clearTimeout(noteSaveTimer); Notes.save(n); const sv = $('#ne-saved'); if (sv) { sv.classList.remove('saving'); sv.textContent = '已保存 · ' + fmtWhen(n.updated); } };
-  const later = () => { const sv = $('#ne-saved'); if (sv && !sv.classList.contains('saving')) { sv.classList.add('saving'); sv.textContent = '保存中…'; } clearTimeout(noteSaveTimer); noteSaveTimer = setTimeout(save, 600); };
+  const save = () => { clearTimeout(noteSaveTimer); noteSaveTimer = 0; notePendingSave = null; Notes.save(n); const sv = $('#ne-saved'); if (sv) { sv.classList.remove('saving'); sv.textContent = '已保存 · ' + fmtWhen(n.updated); } };
+  const later = () => { const sv = $('#ne-saved'); if (sv && !sv.classList.contains('saving')) { sv.classList.add('saving'); sv.textContent = '保存中…'; } clearTimeout(noteSaveTimer); notePendingSave = save; noteSaveTimer = setTimeout(save, 600); };
   const sync = () => { n.body = nbSer(B); later(); };
   const fit = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
   const disp = i => { const el = h(nbHTML(B[i], i, B, { ph: B.length === 1 ? NB_EMPTY : '' })); if (B[i].t === 'img') hydrateImgs(el, n); return el; };
@@ -221,10 +228,11 @@ function viewNote({ id }) {
   const T = {
     draft: () => noteDraftSheet(n, async (t, imgs) => { for (const b of imgs) { const k = await addNoteImage(n, { blob: b }); t += `\n\n![配图](img:${k})`; } ti.value = n.title; fitT(); setBody((n.body.trim() ? n.body.trimEnd() + '\n\n' : '') + t.trim()); }),
     polish: ({ sel: p }) => { const src = p ? p.text : n.body; if (!src.trim()) return toast('先写点内容再润色');
-      aiWriteSheet({ title: p ? '润色选中内容' : '润色', prompt: () => `你在帮一位学生润色自己写的学习笔记（课程「${c?.title || ''}」）。修正错别字和不通顺的句子，让表达更清楚、有条理；保持第一人称、原有观点和语气，不要增加新观点，不要删掉内容。${NOTE_RULES}\n\n笔记原文：\n${src}`,
+      aiWriteSheet({ title: p ? '润色选中内容' : '润色', prompt: () => `你在帮一位学生润色自己写的学习笔记${c ? `（课程「${c.title}」）` : ''}。修正错别字和不通顺的句子，让表达更清楚、有条理；保持第一人称、原有观点和语气，不要增加新观点，不要删掉内容。${NOTE_RULES}\n\n笔记原文：\n${src}`,
         actions: [{ label: '替换原文', pri: true, run: t => p ? replaceSel(p, t) : setBody(t) }] }); },
     expand: ({ sel: p }) => { const src = p ? p.text : n.body; if (!src.trim()) return toast('先写几句想法，AI 再帮你扩写');
-      aiWriteSheet({ title: p ? '扩写选中内容' : '扩写', prompt: () => `你在帮一位学生扩写自己的学习笔记。保持原意、第一人称和原有结构，补充解释、具体例子以及与课程知识点的联系（参考下面的课程资料，不要编造学生没提过的个人经历），篇幅约为原来的 1.5~2 倍。${NOTE_RULES}\n\n课程资料：\n${noteCtx(n)}\n\n要扩写的内容：\n${src}`,
+      const ctxText = noteCtx(n);
+      aiWriteSheet({ title: p ? '扩写选中内容' : '扩写', prompt: () => `你在帮一位学生扩写自己的学习笔记。保持原意、第一人称和原有结构，补充解释、具体例子${ctxText ? '以及与课程知识点的联系（参考下面的课程资料，不要编造学生没提过的个人经历）' : '（不要编造学生没提过的个人经历）'}，篇幅约为原来的 1.5~2 倍。${NOTE_RULES}${ctxText ? `\n\n课程资料：\n${ctxText}` : ''}\n\n要扩写的内容：\n${src}`,
         actions: [{ label: '插入到后面', run: t => insertAfter(p ? p.i : B.length - 1, t) }, { label: '替换原文', pri: true, run: t => p ? replaceSel(p, t) : setBody(t) }] }); },
     points: () => { if (!n.body.trim()) return toast('笔记还是空的');
       aiWriteSheet({ title: '提炼要点', prompt: () => `把下面这篇学习笔记提炼成 3~6 条要点，每条一句话，用 Markdown 列表输出，第一行写「**要点**」。只输出这些内容。\n\n${n.body.replace(new RegExp(IMG_MARK.source, 'gm'), '')}`,
@@ -255,14 +263,30 @@ function viewNote({ id }) {
   bar.addEventListener('click', e => { const b = e.target.closest('[data-nb]'); if (!b) return; const x = ctx || snap(); ctx = null; TB[b.dataset.nb](x); });
 
   /* ---- 页面其它操作 ---- */
-  const leave = () => { clearTimeout(noteSaveTimer); if (Notes.empty(n)) Notes.del(n); else save(); back(); };
+  const leave = () => { clearTimeout(noteSaveTimer); noteSaveTimer = 0; notePendingSave = null; if (Notes.empty(n)) Notes.del(n); else save(); back(); };
   $('[data-back]', v).onclick = leave;
-  $('#ne-sec').onclick = () => { if (!c) return; menuSheet('关联小节', [{ icon: 'x', label: '不关联小节', run: () => { n.sec = null; save(); refresh(); } },
-    ...courseSecs(c).map(x => ({ icon: x.id === n.sec ? 'check' : 'doc', label: x.title, sub: CHAPS.get(x.chap)?.title, run: () => { n.sec = x.id; save(); refresh(); } }))]); };
+  const pickLinkCourse = () => {
+    const cs = shownCourses(); if (!cs.length) return toast('还没有可关联的课程');
+    const items = [
+      ...(c ? [{ icon: 'x', label: '不关联（独立笔记）', sub: '取消与课程的关联', run: () => { n.course = null; n.sec = null; save(); refresh(); } }] : []),
+      ...cs.map(x => ({ icon: x.id === n.course ? 'check' : 'book', label: x.title, sub: x.cat, run: () => { if (n.course !== x.id) { n.course = x.id; n.sec = null; save(); refresh(); } } }))
+    ];
+    menuSheet('关联课程', items);
+  };
+  $('#ne-sec').onclick = () => {
+    if (!c) return pickLinkCourse();
+    const cs = shownCourses();
+    menuSheet('关联课程与小节', [
+      { icon: 'x', label: '不关联（独立笔记）', sub: '取消与课程的关联', run: () => { n.course = null; n.sec = null; save(); refresh(); } },
+      ...(cs.length > 1 ? [{ icon: 'book', label: '更换关联课程', sub: `当前：${c.title}`, run: pickLinkCourse }] : []),
+      ...(n.sec ? [{ icon: 'x', label: '不关联小节', sub: `仅关联「${c.title}」`, run: () => { n.sec = null; save(); refresh(); } }] : []),
+      ...courseSecs(c).map(x => ({ icon: x.id === n.sec ? 'check' : 'doc', label: x.title, sub: CHAPS.get(x.chap)?.title, run: () => { n.sec = x.id; save(); refresh(); } }))
+    ]);
+  };
   $('#ne-more').onclick = () => menuSheet('笔记', [
     { icon: 'download', label: '导出为 Markdown', run: () => Files.save((n.title.trim() || '笔记') + '.md', noteMD(n), 'text/markdown') },
     { icon: 'list', label: '复制全文', run: () => copyText(noteMD(n)) },
-    { icon: 'trash', label: '删除笔记', cls: 'danger', run: async () => { if (!await confirmBox('删除笔记', '删除后不能恢复。', '删除', true)) return; clearTimeout(noteSaveTimer); Notes.del(n); back(); toast('已删除'); } }
+    { icon: 'trash', label: '删除笔记', cls: 'danger', run: async () => { if (!await confirmBox('删除笔记', '删除后不能恢复。', '删除', true)) return; clearTimeout(noteSaveTimer); noteSaveTimer = 0; notePendingSave = null; Notes.del(n); back(); toast('已删除'); } }
   ]);
   draw();
   if (top.params.fresh && !top.params.ai) setTimeout(() => n.title ? activate(0) : ti.focus(), 350);

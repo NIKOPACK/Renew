@@ -16,7 +16,7 @@ async function boot() {
   Store.docs['app/prefs'] = { ...DEFAULT_PREFS, ...(isPlainObj(Store.docs['app/prefs']) ? Store.docs['app/prefs'] : {}) };
   applyPrefs();
   try { await loadContent(contentP); }
-  catch (e) { $('#view').innerHTML = `<div class="loading">课程数据加载失败（${esc(e.message || e)}），请检查网络后刷新。</div>`; return; }
+  catch (e) { $('#view').innerHTML = `<div class="loading is-err">课程数据加载失败（${esc(e.message || e)}），请检查网络后刷新。</div>`; return; }
   for (const c of COURSES.values()) coursePlan(c.id);
   loadMats();
   for (const j of jobs()) if (j.status === 'running') { j.status = 'paused'; j.steps.forEach(x => { if (x.st === 'run') x.st = 'wait'; }); saveJob(j); }

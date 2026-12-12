@@ -79,7 +79,19 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null, kpId = '' }
   };
   /* 表单 → 卡片字段；不合格返回错误提示 */
   const build = () => {
-    const t = f.t, q = f.q.trim(), out = { t, title: f.title || undefined, q, d: '', x: t === 'kp' ? '' : f.x.trim(), o: undefined, a: undefined, st: undefined, pr: t === 'kp' ? undefined : 1, imp: f.imp || undefined };
+    const t = f.t, q = f.q.trim(), bi = !!it?.builtin;
+    const out = {
+      t,
+      title: f.title || (bi ? '' : undefined),
+      q,
+      d: '',
+      x: t === 'kp' ? '' : f.x.trim(),
+      o: undefined,
+      a: undefined,
+      st: undefined,
+      pr: t === 'kp' ? (bi ? 0 : undefined) : (it ? (it.pr ? 1 : 0) : 1),
+      imp: f.imp || (bi ? 0 : undefined)
+    };
     if (!q) return t === 'kp' ? '写一下要点' : '写一下题干';
     if (t === 'kp') { out.d = f.d.trim(); if (!out.title) out.title = plain(q).slice(0, 16); }
     else if (t === 'choice' || t === 'multi') {
@@ -88,9 +100,9 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null, kpId = '' }
       if (!right.length) return '点字母标出正确答案';
       out.o = keep.map(x => x[0]); if (t === 'multi' || right.length > 1) { out.t = 'multi'; out.a = right; } else out.a = right[0];
     } else if (t === 'tf') out.a = f.tf;
-    else if (t === 'cloze') { if (!q.includes('{{')) return '用 {{答案}} 标出要填的地方'; }
+    else if (t === 'cloze') { if (!/\{\{[\s\S]+?\}\}/.test(q)) return '用 {{答案}} 标出要填的地方'; }
     else if (t === 'qa') { out.a = f.qa.trim(); if (!out.a) return '写一下参考答案'; }
-    else if (t === 'think') { out.st = f.steps.split('\n').map(x => x.trim()).filter(Boolean); out.a = f.concl.trim() || undefined; }
+    else if (t === 'think') { out.st = f.steps.split('\n').map(x => x.trim()).filter(Boolean); out.a = f.concl.trim() || (bi ? '' : undefined); }
     if (t !== 'kp' && (f.kps.size || it?.kps?.length)) { out.kps = [...f.kps]; out.kpsBy = 'me'; }
     return out;
   };
@@ -114,15 +126,23 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null, kpId = '' }
       removeItem(it); saveState(); s.close(); const card = p && $(`[data-pk="${p.pk}"]`); if (card) Motion.collapse(card, () => card.remove(), 260); else if (!p) refresh(); toast(it.builtin ? '已隐藏' : '已删除');
     } else if (b.hasAttribute('data-save')) {
       read(); const fields = build(); if (typeof fields === 'string') return toast(fields);
-      if (!it) { const nid = `${f.sid}-m${Date.now().toString(36)}`; saveItems(f.sid, [{ id: nid, ...fields }]); logEvent(`新建${TYPE_LABEL[fields.t]}：${plain(fields.title || fields.q).slice(0, 20)}`); }
+      if (!it) { const nid = `${f.sid}-m${Date.now().toString(36)}`; saveItems(f.sid, [{ id: nid, src: 'manual', ...fields }]); logEvent(`新建${TYPE_LABEL[fields.t]}：${plain(fields.title || fields.q).slice(0, 20)}`); }
       else if (it.builtin) patchItem(it, fields);
       else if (f.sid !== it.sec) { // 移到同一门课的其他小节：保留复习进度、笔记、收藏
-        const st = clone(getSt(it)), id = it.id; removeItem(it); saveItems(f.sid, [{ id, ...fields }]);
+        const st = clone(getSt(it)), id = it.id; removeItem(it); saveItems(f.sid, [{ id, ...(it.src ? { src: it.src } : {}), ...fields }]);
         if (st) { setSt(ITEMS.get(id), st); saveSrs(c.id); }
       } else saveItems(it.sec, [{ id: it.id, ...fields }]);
       Att.ver++; saveState(); s.close(); toast('已保存');
-      if (p && it && f.sid === p.it.sec && ITEMS.get(it.id) === p.it) { Object.assign(p, { phase: p.it.t === 'kp' || p.g != null ? 'back' : 'front', picks: new Set(), rev: new Set(), step: 0 }); rerender(p); }
-      else if (!p) refresh();
+      if (p && it) {
+        const fresh = ITEMS.get(it.id);
+        if (fresh) {
+          p.it = fresh;
+          const qi = Feed.queue.indexOf(it);
+          if (qi >= 0) Feed.queue[qi] = fresh;
+          Object.assign(p, { phase: p.it.t === 'kp' || p.g != null ? 'back' : 'front', picks: new Set(), rev: new Set(), step: 0 });
+          rerender(p);
+        }
+      } else if (!p) refresh();
     }
   };
   draw();

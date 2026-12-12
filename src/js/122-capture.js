@@ -1,20 +1,24 @@
 /* ============ 录题：拍照 / PDF / 文字 → 逐题识别 → 确认 → 入库 ============ */
 /* 精准做法：识别两次独立比对，不一致的字段标出来；原图裁剪放在旁边对照；没有答案的题盲解 3 次；你确认后才入库。 */
-const Cap = { qs: [], course: '', scope: 'all', imgs: [], urls: [], stage: '', total: '', defSec: '', err: '', batch: 0, ctl: null, args: null, saved: false };
+const Cap = { qs: [], course: '', scope: 'all', imgs: [], urls: [], stage: '', total: '', defSec: '', err: '', batch: 0, ctl: null, args: null, saved: false, targetSec: '', targetKpId: '', fromStatus: false, onSaved: null };
 /* 「我的题目」课程在入库时才创建；识别时用一个空的占位课程 */
 const capC = cid => cid === '_new' ? [...COURSES.values()].find(x => !x.builtin && x.title === '我的题目') || { id: '_new', title: '我的题目', chapters: [] } : COURSES.get(cid);
 const CAP_TYPES = { choice: '单选', multi: '多选', tf: '判断', qa: '其他' };
 function capSecs(cid) { const c = COURSES.get(cid); return c ? courseSecs(c) : []; }
-/** @param {{ course?: string, files?: File[] }} [o] */
-function captureSheet({ course, files } = {}) {
-  const cs = shownCourses(), st = { src: files?.length ? 'img' : 'img', scope: 'all', course: COURSES.has(course) ? course : activeCourses()[0]?.id || cs[0]?.id || '_new', files: files || [], text: '' };
+/** @param {{ course?: string, sec?: string, kpId?: string, fromStatus?: boolean, onSaved?: Function, files?: File[] }} [o] */
+function captureSheet({ course, sec, kpId, fromStatus = false, onSaved = null, files } = {}) {
+  const targetKp = kpId && ITEMS.has(kpId) && ITEMS.get(kpId).t === 'kp' ? ITEMS.get(kpId) : null;
+  const initCourse = targetKp ? targetKp.course : course;
+  const cs = shownCourses(), st = { src: files?.length ? 'img' : 'img', scope: 'all', course: COURSES.has(initCourse) ? initCourse : activeCourses()[0]?.id || cs[0]?.id || '_new', files: files || [], text: '' };
+  const kpHint = targetKp ? `<div class="small" style="margin:0;color:var(--ink-2)">关联知识点：${esc(targetKp.title || '知识点')}（识别入库后自动同步该点学情）</div>` : '';
   const body = h(`<div style="display:flex;flex-direction:column;gap:14px">
+    ${kpHint}
     <div class="seg" id="cp-src"><button data-s="img" aria-pressed="true">${ico('camera')}照片</button><button data-s="pdf" aria-pressed="false">${ico('file')}PDF</button><button data-s="text" aria-pressed="false">${ico('list')}文字</button></div>
     <div id="cp-in"></div>
     <div class="seg" id="cp-scope"><button data-v="all" aria-pressed="true">整页录入</button><button data-v="wrong" aria-pressed="false">只录错题</button></div>
     <label class="field"><span>课程</span><select class="inp" id="cp-c">${cs.map(c => `<option value="${c.id}" ${c.id === st.course ? 'selected' : ''}>${esc(c.title)}</option>`).join('')}<option value="_new" ${st.course === '_new' ? 'selected' : ''}>＋ 我的题目</option></select></label>
     <button class="btn pri block" id="cp-go">${ico('scan')}识别</button></div>`);
-  const s = sheet('录题', body);
+  const s = sheet(fromStatus ? '上传作业 / 试卷' : '录题', body);
   let thumbs = []; s.onclose = () => thumbs.forEach(u => URL.revokeObjectURL(u));
   const draw = () => {
     const el = $('#cp-in', body);
@@ -44,7 +48,7 @@ function captureSheet({ course, files } = {}) {
     if (st.src !== 'text' && !AI.pick(true).lim?.images) return toast('当前模型不能看图片，请改用文字或换模型');
     if (st.src !== 'text' && !imgs.length) return toast(st.src === 'pdf' ? '先选择 PDF' : '先选择照片');
     if (st.src === 'text' && !st.text.trim()) return toast('先粘贴题目');
-    s.close(); startCapture({ course: st.course, scope: st.scope, imgs, text: st.src === 'text' ? st.text : '' });
+    s.close(); startCapture({ course: st.course, scope: st.scope, imgs, text: st.src === 'text' ? st.text : '', targetSec: targetKp?.sec || sec || '', targetKpId: targetKp?.id || '', fromStatus, onSaved });
   };
   draw();
 }
@@ -110,18 +114,19 @@ async function capRecognize(c, imgs, text, scope = 'all', signal) {
   }
   return out;
 }
-async function startCapture({ course, scope, imgs, text }) {
+async function startCapture({ course, scope, imgs, text, targetSec = '', targetKpId = '', fromStatus = false, onSaved = null }) {
   Cap.urls.forEach(u => URL.revokeObjectURL(u)); Cap.ctl?.abort();
   const batch = ++Cap.batch, ctl = new AbortController(), live = () => Cap.batch === batch; // 离开页面或重新开始后，旧批次的结果一律丢弃
-  Object.assign(Cap, { qs: [], course, scope, imgs, urls: [], stage: 'recog', total: '', defSec: '', err: '', ctl, args: { course, scope, imgs, text }, saved: false });
+  Object.assign(Cap, { qs: [], course, scope, imgs, urls: [], stage: 'recog', total: '', defSec: '', err: '', ctl, args: { course, scope, imgs, text, targetSec, targetKpId, fromStatus, onSaved }, saved: false, targetSec, targetKpId, fromStatus, onSaved });
   if (capOnPage()) refresh(); else go('capture');
   const c = capC(course); Cap.course = c.id;
   try {
     const qs = await capRecognize(c, imgs, text, scope, ctl.signal); if (!live()) return;
     for (const q of qs) { if (q.blob) { q.url = URL.createObjectURL(q.blob); Cap.urls.push(q.url); } Cap.qs.push(q); }
     const cnt = {}; Cap.qs.forEach(q => q.sec && (cnt[q.sec] = (cnt[q.sec] || 0) + 1));
-    Cap.defSec = Object.entries(cnt).sort((x, y) => y[1] - x[1])[0]?.[0] || (S().cur[c.id] && capSecs(c.id).some(s => s.id === S().cur[c.id]) ? S().cur[c.id] : (nextSection(c) || capSecs(c.id)[0])?.id || '');
-    Cap.qs.forEach(q => { if (!q.sec) q.sec = Cap.defSec; });
+    const prefSec = targetSec && capSecs(c.id).some(s => s.id === targetSec) ? targetSec : '';
+    Cap.defSec = prefSec || Object.entries(cnt).sort((x, y) => y[1] - x[1])[0]?.[0] || (S().cur[c.id] && capSecs(c.id).some(s => s.id === S().cur[c.id]) ? S().cur[c.id] : (nextSection(c) || capSecs(c.id)[0])?.id || '');
+    Cap.qs.forEach(q => { if (!q.sec || prefSec) q.sec = q.sec && !prefSec ? q.sec : Cap.defSec; });
     Cap.stage = Cap.qs.length ? 'solve' : 'done'; if (!Cap.qs.length) Cap.err = '没有识别出题目';
   } catch (e) { if (!live()) return; Cap.stage = 'done'; Cap.err = AI.err(e); }
   capRedraw();
@@ -205,7 +210,7 @@ async function capCommit() {
   const live = Cap.qs.filter(q => !q.del && q.stem.trim()); if (!live.length) return;
   if (Cap.course === '_new') { const c = capCourse('_new'); Cap.course = c.id; Cap.defSec = courseSecs(c)[0].id; }
   const btn = $('#cap-save'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>'; }
-  const bySec = new Map(), now = Date.now(), recs = [];
+  const bySec = new Map(), now = Date.now(), recs = [], usedIds = new Set(ITEMS.keys()), batchByBase = new Map();
   for (const q of live) {
     const sid = SECS.has(q.sec) ? q.sec : Cap.defSec; if (!SECS.has(sid)) continue;
     const opt = q.type === 'choice' || q.type === 'multi', key = q.key, known = !!key && (!opt || key.split(',').every(n => +n < q.options.length));
@@ -216,25 +221,69 @@ async function capCommit() {
     else it = { t: 'qa', q: q.stem + (opt && q.options.length ? '\n\n' + q.options.map((o, j) => `${String.fromCharCode(65 + j)}. ${o}`).join('\n') : ''), a: known ? q.answer : '答案待确认', ...(known ? {} : { unk: 1 }) };
     if (it.t === 'multi' && it.a.length === 1) { it.t = 'choice'; it.a = it.a[0]; }
     Object.assign(it, { pr: 1, src: 'import', ...(q.x ? { x: q.x } : {}) });
-    const base = `${sid}-${h36(sid + it.t + String(it.q).split('\n')[0])}`, dup = ITEMS.get(base);
-    if (dup && normAns(dup.q) === normAns(it.q)) { recs.push({ it: dup, q }); continue; }
-    it.id = ITEMS.has(base) ? base + 'r' + now.toString(36).slice(-4) : base;
+    const targetKp = Cap.targetKpId && ITEMS.has(Cap.targetKpId) && ITEMS.get(Cap.targetKpId).course === Cap.course ? ITEMS.get(Cap.targetKpId) : null;
+    if (targetKp) it.kps = [targetKp.id];
+    else if (typeof inferKpIdsForQ === 'function' && SECS.has(sid)) {
+      const inf = inferKpIdsForQ(it, SECS.get(sid));
+      if (inf.length) it.kps = inf;
+    }
+    const base = `${sid}-${h36(sid + it.t + String(it.q).split('\n')[0])}`;
+    const dup = ITEMS.get(base) || batchByBase.get(base)?.find(x => normAns(x.q) === normAns(it.q));
+    if (dup && normAns(dup.q) === normAns(it.q)) {
+      if (targetKp && !(dup.kps || []).includes(targetKp.id)) dup.kps = [...(dup.kps || []), targetKp.id];
+      recs.push({ it: dup, q }); continue;
+    }
+    let nid = base, seq = 2;
+    while (usedIds.has(nid)) nid = `${base}r${now.toString(36).slice(-4)}${seq > 2 ? seq : ''}`, seq++;
+    usedIds.add(nid);
+    it.id = nid;
+    (batchByBase.get(base) || batchByBase.set(base, []).get(base)).push(it);
     if (q.blob) { try { it.img = await Files.put(q.blob, 'image/jpeg'); } catch {} }
     (bySec.get(sid) || bySec.set(sid, []).get(sid)).push(it); recs.push({ it, q });
   }
   for (const [sid, items] of bySec) saveItems(sid, items);
-  const touched = new Set();
+  const touched = new Set(), kpStats = new Map();
   for (const { it: x, q } of recs) {
     const it = ITEMS.get(x.id); if (!it) continue; touched.add(it.course);
     if (q.ok == null) continue;
-    const mine = q.mine ? (it.t === 'choice' || it.t === 'multi' ? ansKey(it.t, q.mine)?.split(',').map(Number) : it.t === 'tf' ? ansKey('tf', q.mine) === 'true' : q.mine) : undefined;
+    let mine;
+    if (q.mine) {
+      if (it.t === 'choice' || it.t === 'multi') mine = ansKey(it.t, q.mine)?.split(',').map(Number);
+      else if (it.t === 'tf') { const k = ansKey('tf', q.mine); mine = k === 'true' ? true : k === 'false' ? false : undefined; }
+      else mine = q.mine;
+    }
     attPaper({ it, ok: q.ok, ans: mine, t: now });
     const st = getSt(it); if (!st) setSt(it, schedule(null, q.ok ? 3 : 1, now)); else if (!q.ok) setSt(it, schedule(st, 1, now));
+    if (typeof syncKpFromQuestion === 'function') syncKpFromQuestion(it, q.ok, now);
+    const linkedKps = typeof questionKps === 'function' ? questionKps(it).all : [];
+    for (const kp of linkedKps) {
+      const agg = kpStats.get(kp.id) || { total: 0, right: 0 };
+      agg.total++; if (q.ok) agg.right++;
+      kpStats.set(kp.id, agg);
+    }
+  }
+  if (typeof recordKpStatus === 'function') {
+    for (const [kid, { total, right }] of kpStats) {
+      const ratio = total ? right / total : 0;
+      const level = ratio >= 0.85 ? 'high' : ratio >= 0.5 ? 'mid' : 'low';
+      recordKpStatus(kid, { src: 'upload', level, tag: '上传作业/试卷', note: `识别录入 ${total} 题，答对 ${right} 题`, total, right, ok: right === total, t: now });
+    }
   }
   if (Cap.scope === 'wrong' && +Cap.total > live.length) attPaperCount({ sec: Cap.defSec, right: +Cap.total - live.length, wrong: 0, t: now });
   touched.forEach(saveSrs); Cap.saved = true; logEvent(`录题 ${recs.length} 道`); saveState();
-  toast(`已入库 ${recs.length} 道`); Cap.stage = 'done';
-  Nav.stack.pop(); const below = Nav.stack[Nav.stack.length - 1]; if (below?.view === 'wrongbook') { below.params = { course: Cap.course }; Nav.fx = 'pop'; render(true); } else go('wrongbook', { course: Cap.course });
+  toast(kpStats.size ? `已入库 ${recs.length} 道并同步学情` : `已入库 ${recs.length} 道`); Cap.stage = 'done';
+  const fromStatus = Cap.fromStatus || !!Cap.targetKpId, onSaved = Cap.onSaved, retKp = Cap.targetKpId && ITEMS.get(Cap.targetKpId);
+  Nav.stack.pop();
+  const below = Nav.stack[Nav.stack.length - 1];
+  if (fromStatus) {
+    Nav.fx = 'pop'; render(true);
+    if (onSaved) setTimeout(() => onSaved(retKp), 60);
+    else if (retKp && typeof kpRecordSheet === 'function') setTimeout(() => kpRecordSheet(retKp), 80);
+  } else if (below?.view === 'wrongbook') {
+    below.params = { course: Cap.course }; Nav.fx = 'pop'; render(true);
+  } else {
+    go('wrongbook', { course: Cap.course });
+  }
 }
 const capDirty = () => !Cap.saved && (Cap.stage === 'recog' || Cap.stage === 'solve' || Cap.qs.some(q => !q.del));
 const capCancel = () => { Cap.batch++; Cap.ctl?.abort(); Cap.stage = 'done'; };

@@ -4,7 +4,7 @@
    { learn 新内容, review 到期复习, wrong 每天穿插的错题数（0 = 不穿插）, star 每天穿插的收藏数, note 每天回顾一篇笔记,
      range: { 课程id: [章id…] } 只从这些章推荐（没有 = 全部章） }
    旧版本的首页卡片（文字、倒计时、AI 每日）已去掉：倒计时迁移成所属课程的目标日期，其余丢弃。 */
-const HOME_DEFAULT = { learn: true, review: true, wrong: 0, star: 0, note: false };
+const HOME_DEFAULT = { learn: true, review: true, practice: false, wrong: 0, star: 0, note: false };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /* 读配置：缺的字段补默认值，来自备份或云端的数据按类型校正 */
 /** @returns {HomeCfg} */
@@ -84,7 +84,7 @@ function bindHomeWidgets(root) {
 }
 
 /* ---- 学习计划里的「首页推送」：推哪几类内容 ---- */
-const HOME_PUSH = [['learn', 'layers', '新内容'], ['review', 'review', '到期复习'], ['wrong', 'alert', '错题'], ['star', 'star', '收藏'], ['note', 'notebook', '笔记回顾']];
+const HOME_PUSH = [['learn', 'layers', '新知识'], ['review', 'review', '复习推荐'], ['practice', 'pen', '首页穿插题目'], ['wrong', 'alert', '错题'], ['star', 'star', '收藏'], ['note', 'notebook', '笔记回顾']];
 function homePushHTML() {
   const H = homeCfg();
   return HOME_PUSH.map(([k, icon, label]) => `<div class="rowi"><span class="hico">${ico(icon)}</span><span class="grow t">${label}${k === 'wrong' && H.wrong ? `<small class="m"> · 每天 ${H.wrong} 道</small>` : k === 'star' && H.star ? `<small class="m"> · 每天 ${H.star} 张</small>` : ''}</span><button class="toggle" role="switch" aria-checked="${!!H[k]}" data-hk="${k}" aria-label="${label}"></button></div>`).join('');
@@ -111,15 +111,3 @@ function rangeSheet(c, after) {
   };
   draw(); const s = sheet(`${c.title} · 学习范围`, body); s.onclose = () => after?.();
 }
-
-/* ---- AI 助手调整首页推送：只改推哪几类内容 ---- */
-const HOME_SCOPE_RULES = '首页推送（只写要改的项）：learn 是否推荐新内容（布尔），review 是否推荐到期复习（布尔），wrong 每天穿插几道错题（0~10，0 为不穿插），star 每天穿插几张收藏（0~10），note 是否每天回顾一篇用户自己的笔记（布尔）。';
-function sanitizeHomeScope(sc) {
-  const out = {}; if (!isPlainObj(sc)) return out;
-  for (const k of ['learn', 'review', 'note']) if (typeof sc[k] === 'boolean') out[k] = sc[k];
-  for (const k of ['wrong', 'star']) if (sc[k] != null && Number.isFinite(+sc[k])) out[k] = Math.max(0, Math.min(10, Math.round(+sc[k])));
-  return out;
-}
-const SCOPE_TEXT = { learn: v => (v ? '推荐' : '不推荐') + '新内容', review: v => (v ? '推荐' : '不推荐') + '到期复习', wrong: v => v ? `每天穿插 ${v} 道错题` : '不穿插错题', star: v => v ? `每天穿插 ${v} 张收藏` : '不穿插收藏', note: v => (v ? '' : '不') + '回顾笔记' };
-const describeHomeScope = sc => Object.entries(sc).map(([k, v]) => SCOPE_TEXT[k](v));
-function applyHomeScope(sc) { Object.assign(homeCfg(), sc); saveState(); logEvent('调整首页推送'); }

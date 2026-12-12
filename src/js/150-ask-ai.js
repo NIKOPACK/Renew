@@ -55,7 +55,7 @@ function askAI(it, p) {
   const turns = AskMem.get(it.id);
   const wrong = p && p.auto === false;
   const picked = p && p.phase === 'back' && q ? (it.t === 'tf' && p.pick != null ? (p.pick ? '对' : '错') : p.picks?.size ? [...p.picks].map(i => String.fromCharCode(65 + i)).join('') : '') : '';
-  const ctx = `你是耐心的「${c.title}」老师，学生正在手机上学习小节「${sec.title}」的这张卡片（格式：::类型 标题；--- 后是详解；A./B. 是选项；"= " 后是答案；">>" 是步骤提示；"??" 后是解答）：\n\n${itemToDSL(it)}\n${picked ? `\n学生选了：${picked}（${wrong ? '答错了' : '答对了'}）\n` : ''}${S().notes?.[it.id] ? `\n学生自己的笔记：${S().notes[it.id]}\n` : ''}\n请针对学生的问题回答：中文，直接讲重点，一般 300 字以内，Markdown，公式用 $...$，适合手机阅读，不要重复卡片原文。能用图说明的（结构、过程、状态变化）先画图，文字只补充图里没有的。\n${VIZ_SPEC}`;
+  const ctx = `你是耐心的「${c.title}」学习助手，学生正在学习小节「${sec.title}」的这张卡片（格式：::类型 标题；--- 后是详解；A./B. 是选项；"= " 后是答案；">>" 是步骤提示；"??" 后是解答）：\n\n${itemToDSL(it)}\n${picked ? `\n学生选了：${picked}（${wrong ? '答错了' : '答对了'}）\n` : ''}${S().notes?.[it.id] ? `\n学生自己的笔记：${S().notes[it.id]}\n` : ''}\n请只围绕这张卡片和相关学习内容作答（拒绝无关闲聊或代写）：中文，直接讲重点，一般 300 字以内，Markdown，公式用 $...$，不要重复卡片原文。若提供了资料知识库片段，优先参考并注明来源。能用图说明的先画图，文字只补充图里没有的。\n${VIZ_SPEC}`;
   const chips = [
     wrong && ['我错在哪', '我答错了，帮我分析错在哪里，正确的思路是什么。'],
     ['讲透它', '把这张卡片的核心概念讲透，说清楚为什么。'],
@@ -64,7 +64,20 @@ function askAI(it, p) {
     ['记忆方法', '给我一个好记的口诀或记忆方法。'],
     ['出道类似题', '出一道类似的题考我，题目在前，答案和解析放在最后，以"答案："开头。']
   ].filter(Boolean);
-  const ui = aiChatSheet({ title: '问 AI', ids: ['ak-in', 'ak-go'], placeholder: '继续问…', turns, chips, sys: () => ctx, onSave: () => AskMem.save(), onAsk: (t, label, att) => askFromCard(it, t, label, att, wrong),
+  const ui = aiChatSheet({ title: '问 AI', ids: ['ak-in', 'ak-go'], placeholder: '继续问…', turns, chips, kbCourse: it.course, kbSeed: plain(it.title || it.q).slice(0, 60), sys: () => ctx, onSave: () => AskMem.save(), onAsk: (t, label, att, replyTurn) => {
+    askFromCard(it, t, label, att, wrong);
+    if (typeof BgAgent !== 'undefined') {
+      BgAgent.enqueue({
+        type: 'record_qa',
+        question: t,
+        answer: replyTurn?.content || '',
+        courseIds: [it.course],
+        kpIds: it.t === 'kp' ? [it.id] : kpsOf(it),
+        att,
+        t: Date.now(),
+      });
+    }
+  },
     head: `<div class="askctx"><span class="ptype ${q ? 'q' : ''}">${TYPE_LABEL[it.t]}</span><span class="grow">${esc(plain(it.title || it.q).slice(0, 40))}</span><button class="askpro" data-promote aria-label="在 AI 页继续">${ico('grow')}<span>全屏</span></button></div>`,
     actions: [
       { icon: 'edit', label: '存为笔记', run: (t, x) => { const n = S().notes ||= {}; n[it.id] = n[it.id] ? n[it.id] + '\n\n' + t.trim() : t.trim(); saveState(); if (p) rerender(p); x.btn.innerHTML = ico('check') + '已存笔记'; x.btn.disabled = true; } },
@@ -75,8 +88,8 @@ function askAI(it, p) {
 }
 /* 弹层里的 AI 对话（问 AI、帮我写共用）：消息 + 快捷问题 + 输入框（可带图片、视频、文件、链接）
    sys() 是放在最前面的背景说明；actions 显示在每条回复下面：{ icon, label, close?, run(text, { btn, turns }) } */
-/** @param {{ title: string, head?: string, sys: any, chips?: any[], chipsOnce?: boolean, placeholder?: string, ids?: string[], turns?: any[], actions?: any[], onSave?: Function, onAsk?: Function }} o */
-function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, placeholder, ids, turns = [], actions = [], onSave, onAsk }) {
+/** @param {{ title: string, head?: string, sys: any, chips?: any[], chipsOnce?: boolean, placeholder?: string, ids?: string[], turns?: any[], actions?: any[], onSave?: Function, onAsk?: Function, kbCourse?: string, kbSeed?: string }} o */
+function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, placeholder, ids, turns = [], actions = [], onSave, onAsk, kbCourse, kbSeed }) {
   const body = h(`<div class="aichat">${head}<div class="chat"></div><div class="chips qk">${chips.map(([l], i) => `<button class="chip" data-q="${i}">${esc(l)}</button>`).join('')}</div></div>`);
   const box = $('.chat', body), qk = $('.qk', body);
   let ctl = null;
@@ -109,18 +122,28 @@ function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, pla
   };
   const send = async (text, att = [], label) => {
     if (ctl || (!text.trim() && !att.length)) return;
+    const guard = typeof AgentGuard !== 'undefined' ? AgentGuard.check(text, Date.now(), { hasAtt: att.length > 0 }) : { ok: true };
+    if (!guard.ok) { toast(guard.msg); return; }
     if (!AI.ready) await AI.init();
     const prob = !AI.ok ? (aiConfigProblem(AI_CFG) || { code: 'no_key', msg: Platform.aiNeed }) : aiConfigProblem(AI.fn?.cfg);
     if (prob) { if (Platform.aiConfigurable) { AI.require(); return; } copyText(sys() + '\n\n' + text, AI.need + '。已复制问题，可以粘贴到任意 AI'); return; }
+    if (typeof AgentGuard !== 'undefined') AgentGuard.record();
     const pay = attPayload(att);
     turns.push({ role: 'user', content: text.trim() || '请看附件', label, att: attMeta(att), ctx: pay.text, blobs: att.filter(a => a.k === 'img').map(a => a.blob) }); draw();
     const bubble = h(`<div class="am"><div class="md"><div class="typing"><i></i><i></i><i></i></div></div></div>`); box.append(bubble); bubble.scrollIntoView({ block: 'end', behavior: Motion.scroll() });
     ctl = new AbortController(); cmp.sync(); let last = 0;
     try {
-      const { text: out } = await AI.fn([{ role: 'user', content: sys() }, ...turns.map(t => ({ role: t.role, content: t.role === 'user' ? t.content + (t.ctx || '') : t.content }))],
+      let kbTxt = '';
+      if (kbCourse && typeof searchMaterialsKB === 'function') {
+        const kb = await searchMaterialsKB(`${kbSeed || ''} ${text}`, { courseIds: [kbCourse], limit: 2, maxTotalChars: 1100 });
+        if (kb.hits.length) kbTxt = `\n\n资料知识库参考片段：\n${formatKBContext(kb.hits)}`;
+      }
+      const recentTurns = turns.slice(-(typeof AgentGuard !== 'undefined' ? AgentGuard.MAX_HISTORY_TURNS : 6));
+      const { text: out } = await AI.fn([{ role: 'user', content: sys() + kbTxt }, ...recentTurns.map(t => ({ role: t.role, content: t.role === 'user' ? t.content + (t.ctx || '') : t.content }))],
         { signal: ctl.signal, cache: false, ...(pay.images.length ? { images: pay.images } : {}), onText: ({ text }) => { const n = Date.now(); if (n - last > 200) { last = n; $('.md', bubble).innerHTML = md(cleanAI(text)); } } });
-      turns.push({ role: 'assistant', content: cleanAI(out) });
-      try { onAsk?.(text.trim(), label, att); } catch {} // 有了回复才算一次提问
+      const replyTurn = { role: 'assistant', content: cleanAI(out) };
+      turns.push(replyTurn);
+      try { onAsk?.(text.trim(), label, att, replyTurn); } catch {} // 先回答，再静默记录提问与评估学情
     } catch (e) {
       if (e?.code === 'cancelled') { if (e.text) turns.push({ role: 'assistant', content: cleanAI(e.text) }); else turns.pop(); }
       else turns.push({ role: 'assistant', content: e?.text ? cleanAI(e.text) : '', err: { code: e?.code || 'error', status: e?.status || null, msg: AI.err(e) } });
@@ -151,7 +174,7 @@ function itemMenu(p) {
     { icon: 'star', label: starred ? '取消收藏' : '收藏', run: () => { if (starred) delete S().stars[it.id]; else S().stars[it.id] = 1; saveState(); toast(starred ? '已取消收藏' : '已收藏'); } },
     st && st.lapses && !st.cl && { icon: 'check', label: '移出错题本', run: () => { st.cl = 1; saveSrs(it.course); toast('已移出错题本'); } },
     st && st.lapses && !st.cl && isQ(it) && AI.ok && { icon: 'repeat', label: '变式练习', run: () => variantSheet([it.id]) },
-    st && { icon: 'chart', label: '记忆曲线', run: () => memorySheet(it) },
+    st && { icon: 'chart', label: '掌握分析', run: () => itemDiagSheet(it) },
     { icon: 'pen', label: '编辑', run: () => itemEditSheet({ it, p }) },
     { icon: 'wand', label: '内容有误', run: () => fixItem(p) },
     { icon: 'list', label: '打开所在小节', run: () => go('section', { id: it.sec }) },
@@ -163,7 +186,6 @@ function advance(p) {
   const el = $(`[data-pk="${p.pk}"]`), nx = el?.nextElementSibling; if (!nx) return;
   setTimeout(() => {
     scrollTo({ top: nx.getBoundingClientRect().top + scrollY - sbarH(), behavior: Motion.ok() ? 'smooth' : 'auto' });
-    if (typeof Speech !== 'undefined' && Speech.auto && nx.dataset.pk) { const np = Feed.posts.get(nx.dataset.pk); if (np) Speech.readCard(np); }
   }, 220);
 }
 function currentPost() {
@@ -176,7 +198,10 @@ addEventListener('keydown', e => {
   if ((vw !== 'session' && vw !== 'today') || $('.sheet-wrap') || Detail.cur || VizView.cur || e.metaKey || e.ctrlKey || e.altKey) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
   // 用键盘（Tab）移到按钮、链接上时，回车和空格交给它自己（打开菜单、切换底栏等），不当作卡片快捷键；鼠标用户照旧当快捷键（见 InputMode）
-  if ((e.key === 'Enter' || e.key === ' ') && !InputMode.mouse && document.activeElement?.matches('button, a[href], summary, [role="button"]')) return;
+  if ((e.key === 'Enter' || e.key === ' ') && !InputMode.mouse && document.activeElement?.matches('button, a[href], summary, [role="button"]')) {
+    if (document.activeElement instanceof HTMLElement && document.activeElement.matches('[role="button"][data-act]')) { e.preventDefault(); document.activeElement.click(); }
+    return;
+  }
   const el = currentPost(); if (!el) return; const p = Feed.posts.get(el.dataset.pk); if (!p) return;
   const k = e.key.toLowerCase(), click = sel => { const b = $(sel, el); if (b && !b.disabled) { b.click(); return true; } return false; };
   if (k === ' ' || k === 'enter') { e.preventDefault(); if (!click('[data-act="reveal"]') && !click('[data-act="submit"]')) { if (p.g != null) advance(p); } }
@@ -184,6 +209,5 @@ addEventListener('keydown', e => {
   else if (/^[a-f]$/.test(k)) { if (click(`[data-act="opt"][data-i="${k.charCodeAt(0) - 97}"]`)) e.preventDefault(); else if (k === 'a' && p.it.t === 'tf') click('[data-act="tf"][data-v="true"]'); else if (k === 'b' && p.it.t === 'tf') click('[data-act="tf"][data-v="false"]'); }
   else if (k === 'i') { e.preventDefault(); askAI(p.it, p); }
   else if (k === 'h') { e.preventDefault(); click('[data-act="step"]'); }
-  else if (k === 'r' && typeof Speech !== 'undefined' && Speech.ok) { e.preventDefault(); Speech.toggleCard(p); }
   else if (k === 'arrowright' || k === 'l') { if (click('[data-act="detail"]')) e.preventDefault(); }
 });

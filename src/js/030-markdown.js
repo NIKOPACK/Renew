@@ -43,21 +43,30 @@ function renderMdImg(alt, rawSrc, title = '', inline = false) {
   return `<figure class="cfig">${imgTag}${cap ? `<figcaption>${esc(cap)}</figcaption>` : ''}</figure>`;
 }
 const MDC = new Map(), PLAINC = new Map(), PREVC = new Map();
+let mdSlotSeq = 0;
+function clozeCount(q) {
+  const s = String(q || '')
+    .replace(/```([^\n]*)\n([\s\S]*?)```/g, (m, lang) => (typeof Viz !== 'undefined' && Viz.has(lang.trim()) ? m : ''))
+    .replace(/`[^`\n]+`/g, '')
+    .replace(/\$\$[\s\S]+?\$\$|\$[^\$\n]+?\$/g, '');
+  return (s.match(/\{\{[\s\S]+?\}\}/g) || []).length;
+}
 function md(src, opt = {}) {
   const raw = String(src ?? ''), cacheable = !opt.cloze && !raw.includes('```') && (window.katex || !raw.includes('$'));
   const ck = cacheable ? (opt.inline ? 'I' : 'B') + raw : '';
   if (ck) { const hit = MDC.get(ck); if (hit !== undefined) return hit; }
-  const slots = [], put = html => `\u0000${slots.push(html) - 1}\u0000`;
+  const seq = ++mdSlotSeq, mark = `\u0000${seq}:`, slotRe = new RegExp(`\\u0000${seq}:(\\d+)\\u0000`, 'g');
+  const slots = [], put = html => `${mark}${slots.push(html) - 1}\u0000`;
   let s = raw.replace(/\r/g, '');
   { const fences = s.match(/^[ \t>]*```/gm) || []; if (fences.length % 2) { const i = s.lastIndexOf('```'), lang = (s.slice(i + 3).match(/^(\w+)/) || [])[1]; if (lang && Viz.has(lang)) s = s.slice(0, i) + '\n' + put('<div class="viz-wait"><span class="spin"></span>正在画图…</div>') + '\n'; } }
   let cz = 0;
   const nextCz = () => cz++;
   s = s.replace(/^>[ \t]*\[!(\w+)\][ \t]*(.*)\n?((?:^>.*(?:\n|$))*)/gm, (_, ty, ttl, body) => '\n' + put(callout(ty, ttl, body.replace(/^>[ \t]?/gm, ''))) + '\n');
   s = s.replace(/```([^\n]*)\n([\s\S]*?)```/g, (_, lang, code) => '\n' + put(Viz.has(lang.trim()) ? Viz.render(lang.trim(), code, opt.cloze ? { ...opt, nextCz } : opt) : `<pre class="${lang.trim() === 'diagram' ? 'fig' : ''}"><code>${esc(code.replace(/\n$/, ''))}</code></pre>`) + '\n');
-  s = s.replace(/\{\{([\s\S]+?)\}\}/g, (_, a) => opt.cloze ? put(`<span class="cz${opt.revealAll || opt.revealed?.has(cz) ? ' on' : ''}" data-act="cz" data-i="${cz++}"><span class="cza">${md(a, { inline: true })}</span></span>`) : put(`<mark>${md(a, { inline: true })}</mark>`));
   s = s.replace(/`([^`\n]+)`/g, (_, c) => put(`<code>${esc(c)}</code>`));
   s = s.replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => '\n' + put(`<div class="mblock">${tex(t.trim(), true)}</div>`) + '\n');
   s = s.replace(/\$([^\$\n]+?)\$/g, (_, t) => put(tex(t, false)));
+  s = s.replace(/\{\{([\s\S]+?)\}\}/g, (_, a) => opt.cloze ? put(`<span class="cz${opt.revealAll || opt.revealed?.has(cz) ? ' on' : ''}" data-act="cz" data-i="${cz++}"><span class="cza">${md(a, { inline: true })}</span></span>`) : put(`<mark>${md(a, { inline: true })}</mark>`));
   if (!opt.inline) s = s.replace(/^[ \t]*!\[([^\]\n]*)\]\(([^)\n]+?)(?:[ \t]+"([^"\n]*)")?[ \t]*\)[ \t]*$/gm, (_, a, u, t) => '\n' + put(renderMdImg(a, u, t, false)) + '\n');
   s = s.replace(/!\[([^\]\n]*)\]\(([^)\n]+?)(?:[ \t]+"([^"\n]*)")?[ \t]*\)/g, (_, a, u, t) => put(renderMdImg(a, u, t, true)));
   s = esc(s);
@@ -68,7 +77,7 @@ function md(src, opt = {}) {
     const lines = s.split('\n'), out = []; let i = 0;
     const isSep = l => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
     const cells = l => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(x => inl(x.trim()));
-    const ul = /^\s*[-*]\s+/, ol = /^\s*\d+[.)]\s+/, slot = l => /^\u0000\d+\u0000$/.test(l.trim());
+    const ul = /^\s*[-*]\s+/, ol = /^\s*\d+[.)]\s+/, slot = l => /^\u0000\d+:\d+\u0000$/.test(l.trim());
     while (i < lines.length) {
       const l = lines[i];
       if (!l.trim()) { i++; continue; }
@@ -100,7 +109,7 @@ function md(src, opt = {}) {
     }
     html = out.join('');
   }
-  for (let k = 0; k < 3 && html.includes('\u0000'); k++) html = html.replace(/\u0000(\d+)\u0000/g, (_, n) => slots[n]);
+  for (let k = 0; k < 3 && html.includes(mark); k++) html = html.replace(slotRe, (_, n) => slots[n]);
   if (ck) { MDC.set(ck, html); if (MDC.size > 300) MDC.delete(MDC.keys().next().value); }
   return html;
 }

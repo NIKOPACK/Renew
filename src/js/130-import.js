@@ -165,12 +165,35 @@ function importPack(pack, name, opt = {}) {
   }
   return { action: 'imported', id: cid, title: course.title, _assetsReady };
 }
-/* 用课程包更新已有课程：卡片 id 不变，学习记录（按卡片 id 保存）、笔记、收藏自然保留 */
+const USER_ITEM_SRCS = new Set(['manual', 'ai', 'import', 'variant', 'ask']);
+function isLocalUserItem(it, sid) {
+  if (!it || typeof it !== 'object') return false;
+  if (USER_ITEM_SRCS.has(it.src)) return true;
+  if (typeof it.id !== 'string' || !sid) return false;
+  if (!it.id.startsWith(sid + '-')) return false;
+  const tail = it.id.slice(sid.length + 1);
+  // h36() is 32-bit unsigned (<= 7 base36 chars); timestamp-based local IDs (m/g/q + Date.now().toString(36)) are >= 9 chars
+  return /^[mgq][a-z0-9]{8,}$/i.test(tail);
+}
+/* 用课程包更新已有课程：卡片 id 不变，学习记录（按卡片 id 保存）、笔记、收藏与自建/AI/录题卡片自然保留 */
 function updateFromPack(old, src, opt = {}) {
   const cid = old.id, keep = new Set();
-  for (const sec of courseSecs(old)) { for (const it of sec.items) ITEMS.delete(it.id); SECS.delete(sec.id); }
+  const prevSecDocs = new Map();
+  for (const k of Store.keys('sec/' + cid + 'c')) prevSecDocs.set(k.slice(4), Store.get(k));
+  for (const sec of courseSecs(old)) {
+    if (!prevSecDocs.has(sec.id) && Store.get('sec/' + sec.id)) prevSecDocs.set(sec.id, Store.get('sec/' + sec.id));
+    for (const it of sec.items) ITEMS.delete(it.id);
+    SECS.delete(sec.id);
+  }
   old.chapters.forEach(ch => CHAPS.delete(ch.id)); COURSES.delete(cid);
+  const userItemsBySec = new Map(), prevOrderBySec = new Map(), preservedItems = [];
+  for (const [sid, doc] of prevSecDocs) {
+    if (Array.isArray(doc?.order) && doc.order.length) prevOrderBySec.set(sid, doc.order);
+    const local = (doc?.items || []).filter(it => isLocalUserItem(it, sid));
+    if (local.length) { userItemsBySec.set(sid, local); preservedItems.push(...local); }
+  }
   const used = new Set(ITEMS.keys()), idMap = {}, rekey = !!src._rekey;
+  for (const it of preservedItems) if (it.id) used.add(it.id);
   const prevDoc = Store.get('course/' + cid) || {};
   const { assets, pending } = stagePackAssets(opt.packAssets, opt.baseUrl);
   let cov = src.cover ? safeImgSrc(resolveRelativeMediaUrl(src.cover, opt.baseUrl)) : '';
@@ -181,6 +204,11 @@ function updateFromPack(old, src, opt = {}) {
     if (!assets[covKey]) assets[covKey] = prevDoc.assets[covKey];
   }
   const usedKeys = scanCourseAssetKeys(src, false);
+  for (const it of preservedItems) {
+    for (const field of [it.q, it.d, it.x, typeof it.a === 'string' ? it.a : '', ...(it.o || []), ...(it.st || [])]) {
+      for (const m of String(field || '').matchAll(COURSE_ASSET_SCAN_RE)) usedKeys.add(m[1]);
+    }
+  }
   if (isPlainObj(prevDoc.assets)) {
     for (const [k, ref] of Object.entries(prevDoc.assets)) {
       if (!assets[k] && usedKeys.has(k)) assets[k] = ref;
@@ -206,6 +234,9 @@ function updateFromPack(old, src, opt = {}) {
   if (source) course.source = source; else delete course.source;
   if (Object.keys(assets).length) course.assets = assets; else delete course.assets;
   const secBuckets = [], validIds = new Set(), kpIds = new Set();
+  for (const it of preservedItems) {
+    if (it.id) { validIds.add(it.id); if (it.t === 'kp') kpIds.add(it.id); }
+  }
   src.chapters.forEach((ch, ci) => {
     const chId = `${cid}c${ci + 1}`, chap = { id: chId, title: String(ch.title || `第${ci + 1}章`), sections: [] };
     (ch.sections || []).forEach((s, si) => { const sid = `${chId}s${si + 1}`; chap.sections.push({ id: sid, title: String(s.title || `第${si + 1}节`), points: Array.isArray(s.points) ? s.points.map(String) : [] }); keep.add('sec/' + sid);
@@ -217,14 +248,33 @@ function updateFromPack(old, src, opt = {}) {
         if (it.t === 'kp') kpIds.add(nid);
         return { ...stripItem(it), id: nid };
       });
-      secBuckets.push({ sid, items }); });
+      const local = userItemsBySec.get(sid);
+      if (local?.length) {
+        const seen = new Set(items.map(x => x.id));
+        for (const it of local) if (!seen.has(it.id)) items.push(it);
+        userItemsBySec.delete(sid);
+      }
+      secBuckets.push({ sid, items, order: prevOrderBySec.get(sid) }); });
     course.chapters.push(chap);
   });
+  // 若旧版某小节被新版删去，将其中的用户自建/AI/录题卡片保留到第一节，避免无声丢失
+  if (userItemsBySec.size && secBuckets.length) {
+    const first = secBuckets[0], seen = new Set(first.items.map(x => x.id));
+    for (const local of userItemsBySec.values()) for (const it of local) if (!seen.has(it.id)) { first.items.push(it); seen.add(it.id); }
+  }
   remapImportedLinks(secBuckets, idMap, validIds, kpIds);
-  for (const b of secBuckets) { if (b.items.length) Store.put('sec/' + b.sid, { items: b.items }); else Store.drop('sec/' + b.sid); }
+  for (const b of secBuckets) {
+    if (b.items.length || b.order?.length) Store.put('sec/' + b.sid, { items: b.items, ...(b.order?.length ? { order: b.order } : {}) });
+    else Store.drop('sec/' + b.sid);
+  }
   for (const k of Store.keys('sec/' + cid + 'c')) if (!keep.has(k)) Store.drop(k);
   Store.put('course/' + cid, course); addCourse(course, false);
-  for (const ch of course.chapters) for (const s of ch.sections) for (const it of Store.get('sec/' + s.id)?.items || []) addItem(it, SECS.get(s.id), false);
+  for (const ch of course.chapters) for (const s of ch.sections) {
+    const sec = SECS.get(s.id);
+    for (const it of Store.get('sec/' + s.id)?.items || []) addItem(it, sec, false);
+    if (typeof applySecOrder === 'function') applySecOrder(sec);
+  }
+  if (typeof resetFeedState === 'function') resetFeedState();
   const _assetsReady = persistPackAssets(cid, pending);
   logEvent('更新课程 ' + course.title); saveState();
   if (!opt.silent) {

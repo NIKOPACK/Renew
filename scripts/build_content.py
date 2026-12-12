@@ -334,7 +334,8 @@ def finish(card, ids, where, src_loc=None, warnings=None, errors=None):
         if d: out['d'] = d
     elif t in ('choice', 'multi'):
         if len(opts) < 2 or not ans: raise ValueError(f'{loc}: 选择题缺选项或答案: {q[:30]}')
-        idx = [ord(c) - 65 for c in ans.upper().replace(' ', '') if 'A' <= c <= 'F']
+        am = re.match(r'^\s*([A-F](?:[\s,，、+/]*[A-F])*)(?=$|[\s(（:：。;；])', ans.upper())
+        idx = list(dict.fromkeys(ord(c) - 65 for c in (am.group(1) if am else '') if 'A' <= c <= 'F'))
         if not idx: raise ValueError(f'{loc}: 选择题答案无效 ({ans}): {q[:30]}')
         out['o'] = opts
         if t == 'multi' or len(idx) > 1:
@@ -351,7 +352,7 @@ def finish(card, ids, where, src_loc=None, warnings=None, errors=None):
         out['a'] = '\n'.join(second).strip()
         if not out['a']: raise ValueError(f'{loc}: 问答缺答案: {q[:30]}')
     elif t == 'cloze':
-        if '{{' not in q or '}}' not in q: raise ValueError(f'{loc}: 填空缺 {{}}: {q[:30]}')
+        if not re.search(r'\{\{.+?\}\}', q, re.S): raise ValueError(f'{loc}: 填空缺 {{}}: {q[:30]}')
     elif t == 'think':
         out['st'] = steps
         if ans: out['a'] = ans.strip()

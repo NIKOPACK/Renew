@@ -111,5 +111,6 @@ function clearLearningRecords() {
   for (const pre of ['att/', 'ask/']) for (const k of Store.keys(pre)) Store.drop(k);
   attReset(); Ask.list = null; Ask.ver++;
   const pl = plan(); delete pl.fit; delete pl.fsrsW;
-  Object.assign(S(), { sec: {}, cur: {}, stats: {}, checkins: {}, hist: {}, reports: {} });
+  Object.assign(S(), { sec: {}, cur: {}, stats: {}, checkins: {}, hist: {}, reports: {}, kpMeta: {} });
+  if (typeof resetFeedState === 'function') resetFeedState();
 }

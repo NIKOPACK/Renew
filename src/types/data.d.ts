@@ -32,8 +32,33 @@ interface AppState {
   reading?: Record<string, { it: string; sec: string; at: number }>;
   /** 首页推荐配置（见 067-homecfg.js） */
   home?: HomeCfg;
+  /** 多元来源知识点学情记录（手动标注、AI 交互评估、上传作业/外部练习）：知识点 id → 元数据 */
+  kpMeta?: Record<string, KpMeta>;
   /** 云端同步用的修改时间 */
   _t?: number;
+}
+
+interface KpStatusLog {
+  t: number;
+  /** 来源：manual 用户标注；ai AI 交互评估；upload 用户上传/外部练习 */
+  src: 'manual' | 'ai' | 'upload' | string;
+  level?: 'zero' | 'low' | 'mid' | 'high' | string;
+  pct?: number;
+  tag?: string;
+  note?: string;
+  ok?: boolean;
+  total?: number;
+  right?: number;
+}
+
+interface KpMeta {
+  level?: 'zero' | 'low' | 'mid' | 'high' | string;
+  pct?: number;
+  by?: 'manual' | 'ai' | 'upload' | string;
+  tag?: string;
+  note?: string;
+  at?: number;
+  logs?: KpStatusLog[];
 }
 
 interface Plan {
@@ -79,6 +104,8 @@ interface DayStats {
 interface HomeCfg {
   learn: boolean;
   review: boolean;
+  /** 是否在首页学习流穿插练习题（默认关闭，保持知识阅读连贯） */
+  practice?: boolean;
   /** 每天穿插的错题数 */
   wrong: number;
   /** 每天穿插的收藏数 */
@@ -161,7 +188,8 @@ interface FileRef { a?: string; l?: string; m?: string; u?: string; size?: numbe
 /** 我的笔记 note/<id> */
 interface Note {
   id: string;
-  course: string;
+  /** 关联的课程，独立笔记为 null */
+  course: string | null;
   /** 关联的小节，没有为 null */
   sec: string | null;
   title: string;

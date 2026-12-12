@@ -32,8 +32,8 @@ const Viz = (() => {
      compile(src, ctx) 得到 f(x, s)：x 是自变量（也可以写 n、t），s 是滑块参数的当前取值。
      ctx.vars：允许出现的参数名；ctx.curves：已定义的曲线，可写 f1(u) 求第 1 条曲线在 u 处的值、
      f1'(u) 求它的导数、I1(a,b) 求它在 [a,b] 上的定积分；ctx.used 记录用到了哪些参数 */
-  const FN = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, exp: Math.exp, ln: Math.log, log: Math.log10, lg: Math.log10, log2: Math.log2, log10: Math.log10, sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, round: Math.round, min: Math.min, max: Math.max, pow: Math.pow, sign: Math.sign, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh };
-  const CONST = { pi: Math.PI, e: Math.E };
+  const FN = Object.assign(Object.create(null), { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, exp: Math.exp, ln: Math.log, log: Math.log10, lg: Math.log10, log2: Math.log2, log10: Math.log10, sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, round: Math.round, min: Math.min, max: Math.max, pow: Math.pow, sign: Math.sign, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh });
+  const CONST = Object.assign(Object.create(null), { pi: Math.PI, e: Math.E });
   const RESERVED = n => n in FN || n in CONST || /^(x|n|t|[fI]\d+)$/.test(n);
   /* 复合辛普森求积；被积函数无定义的点按 0 计 */
   function integ(f, a, b, s) {
@@ -76,8 +76,20 @@ const Viz = (() => {
   }
   const num = s => { const v = compile(s)(0); if (!isFinite(v)) throw new Error('数值有误：' + s); return v; };
   function ticks(a, b, n = 5) {
-    const span = b - a || 1, raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p, step = (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p;
-    const out = []; for (let v = Math.ceil(a / step - 1e-9) * step; v <= b + 1e-9; v += step) out.push(+v.toFixed(10)); return out;
+    if (!isFinite(a) || !isFinite(b)) return [];
+    if (b < a) [a, b] = [b, a];
+    if (a === b) return [a];
+    const span = b - a, raw = span / Math.max(1, n), p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+    const step = (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p;
+    if (!isFinite(step) || step <= 0) return [a, b];
+    const out = [], start = Math.ceil(a / step - 1e-9) * step;
+    for (let i = 0; i < 64; i++) {
+      const v = start + i * step;
+      if (v > b + step * 1e-6) break;
+      if (out.length && v <= out[out.length - 1]) break;
+      out.push(Math.abs(v) < 1e15 ? +v.toFixed(10) : v);
+    }
+    return out.length ? out : [a, b];
   }
   const fmtN = v => Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-3 && v) ? v.toExponential(0) : String(+v.toFixed(3));
   /* 括号里的坐标对 (a, b)：支持嵌套括号和函数调用，如 (k, f1(k))；返回坐标表达式和剩下的文字 */
@@ -154,11 +166,19 @@ const Viz = (() => {
     const { series, refs, bars } = P, xl = P.xl, yl = P.yl;
     const W = 340, H = 220, L = 44, R = 14, T = yl || bars ? 30 : 16, B = 38, pw = W - L - R, ph = H - T - B, id = 'vz' + (++uid);
     if (bars) {
-      const max = Math.max(...bars.map(b => b.v), 0), [y0, y1] = P.yr || [0, max * 1.12 || 1], bw = pw / bars.length;
-      const Y = v => T + ph - (v - y0) / (y1 - y0) * ph;
+      const min = Math.min(...bars.map(b => b.v), 0), max = Math.max(...bars.map(b => b.v), 0);
+      const autoY0 = min < 0 ? min * 1.12 : 0, autoY1 = max > 0 ? max * 1.12 : (min < 0 ? 0 : 1);
+      const [y0, y1] = P.yr || [autoY0, autoY1], bw = pw / bars.length;
+      const Y = v => T + ph - (v - y0) / (y1 - y0 || 1) * ph;
+      const base = Math.min(Math.max(0, y0), y1), baseY = Y(base);
       let g = ticks(y0, y1).map(v => `<line x1="${L}" x2="${W - R}" y1="${r1(Y(v))}" y2="${r1(Y(v))}" class="vz-grid"/>${label(L - 6, Y(v), fmtN(v), { a: 'end', cls: 'vz-tk' })}`).join('');
-      g += bars.map((b, i) => { const x = L + i * bw + bw * .18, w = bw * .64; return `<rect x="${r1(x)}" y="${r1(Y(b.v))}" width="${r1(w)}" height="${r1(Y(y0) - Y(b.v))}" rx="3" fill="${COLORS[0]}" opacity=".85"/>${label(x + w / 2, Y(b.v) - 8, fmtN(b.v), { cls: 'vz-tk' })}${label(x + w / 2, T + ph + 14, b.l, { cls: 'vz-tk' })}`; }).join('');
-      g += `<line x1="${L}" x2="${W - R}" y1="${T + ph}" y2="${T + ph}" class="vz-ax"/>` + (yl ? label(L, 10, yl, { a: 'start', cls: 'vz-lb' }) : '');
+      g += bars.map((b, i) => {
+        const x = L + i * bw + bw * .18, w = bw * .64, vy = Y(b.v);
+        const ry = Math.min(vy, baseY), rh = Math.max(0, Math.abs(baseY - vy));
+        const ly = b.v < base ? vy + 11 : vy - 8;
+        return `<rect x="${r1(x)}" y="${r1(ry)}" width="${r1(w)}" height="${r1(rh)}" rx="3" fill="${b.v < base ? COLORS[1] : COLORS[0]}" opacity=".85"/>${label(x + w / 2, ly, fmtN(b.v), { cls: 'vz-tk' })}${label(x + w / 2, T + ph + 14, b.l, { cls: 'vz-tk' })}`;
+      }).join('');
+      g += `<line x1="${L}" x2="${W - R}" y1="${r1(baseY)}" y2="${r1(baseY)}" class="vz-ax"/>` + (yl ? label(L, 10, yl, { a: 'start', cls: 'vz-lb' }) : '');
       return svg(W, H, g, 'vz-plot');
     }
     const xr0 = plotX(P), xs = [...xr0]; refs.filter(r => r.k === 'v').forEach(r => xs.push(safe(r.fn, s)));

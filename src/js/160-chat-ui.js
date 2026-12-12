@@ -1,6 +1,6 @@
 /* ============ AI 对话界面（v7：全屏） ============ */
 function msgHTML(m, i, last) {
-  if (m.role === 'user') return userBubble({ content: m.text, att: m.att }) + askChip(m, i);
+  if (m.role === 'user') return userBubble({ content: m.text, att: m.att });
   const tools = (m.parts || []).filter(p => p.type === 'tool'), perms = (m.parts || []).filter(p => p.type === 'perm'), running = tools.find(p => p.st === 'run');
   const tg = tools.length ? `<details class="tg" ${running ? 'open' : ''}><summary>${running ? '<span class="spin"></span>' : ico('check')}<span class="grow">${running ? esc(running.label) : `已查看 ${tools.length} 项`}</span>${ico('down', 'chev')}</summary><div class="tgl">${tools.map(p => `<div class="tl ${p.st}"><span class="d"></span><span class="grow">${esc(p.label)}${p.res ? `<span class="res"> · ${esc(p.res)}</span>` : ''}</span></div>`).join('')}</div></details>` : '';
   const pm = perms.map(p => `<div class="perm ${p.st}"><div class="pt">${p.st === 'allowed' ? ico('check') : p.st === 'pending' ? ico('alert') : ico('x')}${esc(p.label)}</div><div class="pd">${esc(p.detail)}</div>${p.st === 'pending' ? `<div class="pa"><button class="btn sm" data-deny="${p.id}">拒绝</button><button class="btn sm pri" data-allow="${p.id}">允许</button></div>` : `<div class="ps">${p.st === 'allowed' ? '已执行' + (p.res ? ' · ' + esc(p.res) : '') : p.st === 'expired' ? '已过期' : '已拒绝'}</div>`}</div>`).join('');
@@ -43,13 +43,11 @@ function viewAI() {
     ${empty ? `<div class="chips sgs">${SUGGEST.map(([t], i) => `<button class="chip" data-sg="${i}">${t}</button>`).join('')}</div>` : ''}
     <div id="cmp-box"></div>
   </div></div>`;
-  const cmp = Composer({ ids: ['ch-in', 'ch-send'], placeholder: AI.ok ? '和 AI 聊聊学习' : AI.ready ? Platform.aiNeedShort : '正在连接…',
-    chips: `<button class="cctx" id="ch-ctx" aria-label="对话范围">${ico('book')}<span>${esc(ctxLabel(ctx))}</span></button>`,
+  const cmp = Composer({ ids: ['ch-in', 'ch-send'], placeholder: AI.ok ? '问概念、查资料或同步进度' : AI.ready ? Platform.aiNeedShort : '正在连接…',
+    chips: `<button class="cctx" id="ch-ctx" aria-label="对话范围与知识库">${ico('book')}<span>${esc(ctxLabel(ctx))}</span></button>`,
     extra: [
-      { icon: 'plus', label: '新建课程', run: newCourseSheet },
-      { icon: 'wand', label: '为小节生成内容', run: () => pickSection('选择小节', sid => genSheet({ sid })) },
-      { icon: 'target', label: '薄弱点补强', run: weakSheet },
-      { icon: 'folder', label: '导入资料到课程', run: () => go('materials') }
+      { icon: 'folder', label: '导入资料到知识库', run: () => go('materials') },
+      { icon: 'target', label: '薄弱点补强', run: weakSheet }
     ],
     busy: () => Chat.busy, onStop: () => Chat.ctl?.abort(), onSend: ({ text, att }) => aiSend(text, att) });
   $('#cmp-box').replaceWith(cmp.el);
@@ -65,18 +63,28 @@ function viewAI() {
   $('#ch-new').onclick = () => { Chat.ctl?.abort(); Chat.cur = null; refresh(); setTimeout(() => $('#ch-in')?.focus(), 50); };
   $('#ch-hist').onclick = historySheet;
   $('#ch-ctx').onclick = scopeSheet;
-  $$('[data-sg]', v).forEach(b => b.onclick = () => { const q = SUGGEST[+b.dataset.sg][1]; if (b.dataset.sg === '0') cmp.set('我在书上已经学到了'); else aiSend(q); });
+  $$('[data-sg]', v).forEach(b => b.onclick = () => {
+    const idx = +b.dataset.sg, q = SUGGEST[idx][1];
+    if (idx === 2) aiSend(q);
+    else cmp.set(q);
+  });
   $('#ch-down').onclick = () => scrollTo({ top: document.documentElement.scrollHeight, behavior: Motion.scroll() });
   lastKbOff = -1;
   drawMsgs(true); sync(); kbFix();
   v._sync = sync;
 }
-/* 选择对话范围：点课程切换选中，点「全部课程」清空选择；弹层不关闭，可以连续多选 */
+/* 选择对话范围：点课程切换选中，点「全部课程」清空选择；同时展示当前可用的资料知识库 */
 function scopeSheet() {
   let ids = ctxIds(Chat.get()?.ctx ?? lsGet('chatctx'));
-  const s = sheet('对话范围', '<div class="menu"></div>'), box = $('.menu', s.body);
-  const draw = () => box.innerHTML = [['', 'layers', '全部课程', !ids.length], ...shownCourses().map(x => [x.id, 'book', x.title, ids.includes(x.id)])]
-    .map(([id, icon, label, on]) => `<button data-id="${id}" class="${on ? 'cur' : ''}" aria-pressed="${on}">${ico(icon)}<span class="grow">${esc(label)}</span>${on ? ico('check', 'mck') : ''}</button>`).join('');
+  const s = sheet('对话范围与知识库', '<div style="display:flex;flex-direction:column;gap:12px"><div class="menu" id="sc-list"></div><div id="sc-kb"></div></div>');
+  const box = $('#sc-list', s.body), kbBox = $('#sc-kb', s.body);
+  const draw = () => {
+    box.innerHTML = [['', 'layers', '全部课程', !ids.length], ...shownCourses().map(x => [x.id, 'book', x.title, ids.includes(x.id)])]
+      .map(([id, icon, label, on]) => `<button data-id="${id}" class="${on ? 'cur' : ''}" aria-pressed="${on}">${ico(icon)}<span class="grow">${esc(label)}</span>${on ? ico('check', 'mck') : ''}</button>`).join('');
+    const kb = kbSummary(ids);
+    kbBox.innerHTML = `<div class="menu"><button data-go-mat>${ico('folder')}<span class="grow">资料知识库<small>${kb.inScope ? `已接入 ${kb.inScope} 份可检索资料，提问时自动参考` : '导入 PDF / Word / 笔记后，AI 可直接检索作答'}</small></span>${ico('chev', 'chev')}</button></div>`;
+    $('[data-go-mat]', kbBox).onclick = () => { s.close(); go('materials'); };
+  };
   box.onclick = e => {
     const b = e.target.closest('[data-id]'); if (!b) return; const id = b.dataset.id;
     ids = !id ? [] : ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id];
@@ -95,7 +103,7 @@ function bindMsgActions(root, c) {
   $$('[data-regen]', root).forEach(b => b.addEventListener('click', () => { const lastU = [...c.msgs].reverse().find(m => m.role === 'user'); if (!lastU || Chat.busy) return; if (lastU.att?.length && !lastU._att) return toast('原来的附件没有保存在本机，请重新附上后再发送'); c.msgs.splice(c.msgs.lastIndexOf(lastU)); aiSend(lastU.text, lastU._att || [], { ask: lastU.ask }); }));
   $$('[data-ai-cfg]', root).forEach(b => b.addEventListener('click', () => openAiSettings(true)));
   $$('[data-mb]', root).forEach(b => b.onclick = () => { const [i, k] = b.dataset.mb.split(':').map(Number), bt = c.msgs[i].buttons[k];
-    if (bt.type === 'open_course') { if (COURSES.has(bt.cid)) go('course', { id: bt.cid }); } else if (bt.type === 'open_section') go('section', { id: bt.sid }); else if (bt.type === 'generate') genSheet({ sid: bt.sid }); else if (bt.type === 'wrong_book') go('wrongbook'); else if (bt.type === 'practice') go('session', { kind: 'items', ids: (bt.ids || []).filter(id => ITEMS.has(id)), lab: '补弱' }); else if (bt.type === 'insight') go('insight', bt.cid ? { course: bt.cid } : {}); else openReview('review', bt.cid ? { course: bt.cid } : {}); });
+    if (bt.type === 'open_course') { if (COURSES.has(bt.cid)) go('course', { id: bt.cid }); } else if (bt.type === 'open_section') go('section', { id: bt.sid }); else if (bt.type === 'generate') genSheet({ sid: bt.sid }); else if (bt.type === 'wrong_book') go('wrongbook'); else if (bt.type === 'practice') go('session', { kind: 'items', ids: (bt.ids || []).filter(id => ITEMS.has(id)), lab: '补弱' }); else if (bt.type === 'insight') go('review', { tab: 'status', ...(bt.cid ? { course: bt.cid } : {}) }, { tab: true }); else openReview('review', bt.cid ? { course: bt.cid } : {}); });
 }
 function drawMsgs(toBottom) {
   const box = $('#cm'); if (!box) return; const c = Chat.get();

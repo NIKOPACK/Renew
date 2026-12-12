@@ -45,15 +45,16 @@ const VizView = {
     };
     const raf = requestAnimationFrame(() => set(fit()));
     let closing = false;
+    const onResize = () => { if (!closing && w.isConnected) set(s); };
     const close = () => {
       if (closing) return; closing = true;
-      cancelAnimationFrame(raf); document.body.classList.remove('vzv-on'); removeEventListener('keydown', key); VizView.cur = null;
+      cancelAnimationFrame(raf); document.body.classList.remove('vzv-on'); removeEventListener('keydown', key); removeEventListener('resize', onResize); VizView.cur = null;
       w.style.pointerEvents = 'none';
       const a = Motion.anim(w, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.97)' }], { duration: 110, easing: 'ease-in', fill: 'forwards' });
       if (a) a.onfinish = a.oncancel = () => w.remove(); else w.remove();
     };
     const key = e => { if (e.key === 'Escape') close(); else if (e.key === '+' || e.key === '=') set(s * 1.25); else if (e.key === '-') set(s / 1.25); };
-    addEventListener('keydown', key); VizView.cur = close;
+    addEventListener('keydown', key); addEventListener('resize', onResize); VizView.cur = close;
     $('.vzv-bar', w).onclick = e => { const z = e.target.closest('[data-z]')?.dataset.z; if (z === 'close') close(); else if (z === 'in') set(s * 1.4); else if (z === 'out') set(s / 1.4); else if (z === 'fit') set(fit()); };
     // 触摸与鼠标：单指拖动，双指缩放（以两指中点为中心），双击切换
     const pts = new Map(); let pinch = null, drag = null, lastTap = 0;
@@ -73,7 +74,6 @@ const VizView = {
     const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) drag = null; else if (pts.size === 1) { const [p] = pts.values(); drag = { x: p[0], y: p[1], sl: sc.scrollLeft, st: sc.scrollTop }; } };
     sc.addEventListener('pointerup', up); sc.addEventListener('pointercancel', up);
     sc.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const rc = sc.getBoundingClientRect(); set(s * Math.exp(-e.deltaY / 200), e.clientX - rc.left, e.clientY - rc.top); }, { passive: false });
-    addEventListener('resize', () => VizView.cur && set(s), { once: true });
   },
   cur: null
 };
@@ -164,11 +164,21 @@ const VizIP = {
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', e => { e.preventDefault(); const o = VizIP.get(fig); o.view.zoom = Math.max(.6, Math.min(2.6, (o.view.zoom || 1) * Math.exp(-e.deltaY / 400))); VizIP.draw(fig); }, { passive: false });
   },
-  stopPlay(o, fig) { if (!o.play) return; cancelAnimationFrame(o.play.raf); o.play = null; const b = fig && $('[data-vplay]', fig); if (b) b.innerHTML = ico('play', '', 'fill'); },
+  stopPlay(o, fig) {
+    if (!o.play) return;
+    const { raf, idx } = o.play;
+    cancelAnimationFrame(raf); o.play = null;
+    const b = fig && ($(`[data-vplay="${idx}"]`, fig) || $('[data-vplay]', fig));
+    if (b) b.innerHTML = ico('play', '', 'fill');
+  },
   /* 自动演示：滑块从当前位置匀速扫到最右（已在最右时从最左开始），整程约 4 秒 */
   togglePlay(fig, i) {
     const o = VizIP.get(fig), sl = o.P.sliders[i], btn = $(`[data-vplay="${i}"]`, fig), r = $(`[data-vsl="${i}"]`, fig); if (!sl || !r) return;
-    if (o.play) return VizIP.stopPlay(o, fig);
+    if (o.play) {
+      const same = o.play.idx === i;
+      VizIP.stopPlay(o, fig);
+      if (same) return;
+    }
     let v0 = o.s[sl.name]; if (v0 >= sl.b - (sl.b - sl.a) * .01) v0 = sl.a;
     const t0 = performance.now(), dur = 4000 * (sl.b - v0) / (sl.b - sl.a);
     btn.innerHTML = ico('stop', '', 'fill');
@@ -178,7 +188,7 @@ const VizIP = {
       o.s[sl.name] = v; r.value = v; VizIP.paint(fig, o);
       if (k < 1) o.play.raf = requestAnimationFrame(step); else VizIP.stopPlay(o, fig);
     };
-    o.play = { raf: requestAnimationFrame(step) };
+    o.play = { idx: i, raf: requestAnimationFrame(step) };
   },
 };
 document.addEventListener('input', e => {

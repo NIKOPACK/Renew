@@ -1,27 +1,31 @@
 /* ============ 动效与手势 ============ */
 const Motion = {
-  E: 'cubic-bezier(.32,.72,0,1)', OUT: 'cubic-bezier(.2,.8,.2,1)', SPRING: 'cubic-bezier(.34,1.56,.64,1)',
+  E: 'cubic-bezier(.32,.72,0,1)', OUT: 'cubic-bezier(.2,.8,.2,1)', SNAP: 'cubic-bezier(.22,1,.36,1)', SPRING: 'cubic-bezier(.34,1.38,.64,1)',
   ghost: null, seq: 0, dragX: 0,
   ok() { return P().motion !== false && !matchMedia('(prefers-reduced-motion: reduce)').matches; },
   /** 页面内滚动：关了动效就直接跳过去 @returns {ScrollBehavior} */
   scroll() { return this.ok() ? 'smooth' : 'auto'; },
-  anim(el, kf, o = {}) { if (!el || !this.ok() || !el.animate) return null; try { return el.animate(kf, { duration: 300, easing: this.E, ...o }); } catch { return null; } },
+  anim(el, kf, o = {}) { if (!el || !this.ok() || !el.animate) return null; try { return el.animate(kf, { duration: 260, easing: this.E, ...o }); } catch { return null; } },
   haptic(k) { if (P().haptic === false) return; try { Platform.haptic(k); } catch {} },
-  pop(el, s = 1.06) { return this.anim(el, [{ transform: 'scale(1)' }, { transform: `scale(${s})` }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' }); },
+  pop(el, s = 1.05) { return this.anim(el, [{ transform: 'scale(1)' }, { transform: `scale(${s})`, offset: .38 }, { transform: 'scale(1)' }], { duration: 260, easing: this.SNAP }); },
   /* 数字翻牌微滚：数量变化时像翻牌表一样自下而上落位 */
-  tick(el, dir = 1) { return this.anim(el, [{ opacity: .25, transform: `translateY(${dir * 7}px) scale(.94)` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: this.SPRING }); },
+  tick(el, dir = 1) { return this.anim(el, [{ opacity: .25, transform: `translateY(${dir * 7}px) scale(.94)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: this.SPRING }); },
   /* 记忆显影：从柔和失焦到清晰定格（主动回忆展开、填空揭晓） */
-  clarify(els, o = {}) { [...els].filter(Boolean).forEach((el, i) => this.anim(el, [{ opacity: 0, filter: 'blur(3px)', transform: `translateY(${o.y ?? 4}px)` }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: o.d ?? 180, delay: (o.delay ?? 0) + i * (o.step ?? 20), easing: this.OUT, fill: 'backwards' })); },
+  clarify(els, o = {}) { [...els].filter(Boolean).forEach((el, i) => this.anim(el, [{ opacity: 0, filter: 'blur(3px)', transform: `translateY(${o.y ?? 4}px)` }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: o.d ?? 180, delay: (o.delay ?? 0) + Math.min(i * (o.step ?? 20), o.max ?? 180), easing: this.OUT, fill: 'backwards' })); },
   /* 印章微光：在按钮内部泛开一圈语义色柔和光晕（容器需 overflow:hidden） */
   seal(el) {
     if (!el || !this.ok() || !el.animate) return;
     const r = document.createElement('i'); r.className = 'seal-fx'; r.setAttribute('aria-hidden', 'true'); el.append(r);
-    const a = this.anim(r, [{ transform: 'scale(.25)', opacity: .45 }, { transform: 'scale(1.65)', opacity: 0 }], { duration: 520, easing: this.OUT, fill: 'forwards' });
+    const a = this.anim(r, [{ transform: 'scale(.25)', opacity: .38 }, { transform: 'scale(1.7)', opacity: 0 }], { duration: 420, easing: this.OUT, fill: 'forwards' });
     if (a) a.onfinish = a.oncancel = () => r.remove(); else r.remove();
   },
-  shake(el) { return this.anim(el, [0, -8, 7, -5, 4, -2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 420, easing: 'ease-out' }); },
-  rise(els, o = {}) { [...els].filter(Boolean).forEach((el, i) => this.anim(el, [{ opacity: 0, transform: `translateY(${o.y ?? 6}px)` }, { opacity: 1, transform: 'none' }], { duration: o.d ?? 180, delay: (o.delay ?? 0) + i * (o.step ?? 20), easing: this.OUT, fill: 'backwards' })); },
-  swap(els, dir = 1) { const list = els && typeof els[Symbol.iterator] === 'function' ? [...els] : [els]; list.filter(Boolean).forEach(el => this.anim(el, [{ opacity: 0, transform: `translateX(${dir * 10}px)` }, { opacity: 1, transform: 'none' }], { duration: 170, easing: this.OUT })); },
+  shake(el) { return this.anim(el, [0, -6, 6, -4, 3, -1.5, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 320, easing: 'ease-out' }); },
+  rise(els, o = {}) {
+    const y = o.y ?? 6, sc = o.scale ?? 1, max = o.max ?? 180, step = o.step ?? 18;
+    const from = sc !== 1 ? `translateY(${y}px) scale(${sc})` : `translateY(${y}px)`;
+    [...els].filter(Boolean).forEach((el, i) => this.anim(el, [{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], { duration: o.d ?? 190, delay: (o.delay ?? 0) + Math.min(i * step, max), easing: this.SNAP, fill: 'backwards' }));
+  },
+  swap(els, dir = 1) { const list = els && typeof els[Symbol.iterator] === 'function' ? [...els] : [els]; list.filter(Boolean).forEach(el => this.anim(el, [{ opacity: 0, transform: `translateX(${dir * 10}px)` }, { opacity: 1, transform: 'none' }], { duration: 170, easing: this.SNAP })); },
   /* 展开 / 收起 高度动画 */
   expand(el, d = 180) { if (!el || !this.ok()) return; const h = el.offsetHeight, ov = el.style.overflow; el.style.overflow = 'hidden'; const a = this.anim(el, [{ height: '0px', opacity: 0 }, { height: h + 'px', opacity: 1 }], { duration: d }); if (a) a.onfinish = a.oncancel = () => el.style.overflow = ov; else el.style.overflow = ov; },
   collapse(el, done, d = 160) {
@@ -41,6 +45,107 @@ const Motion = {
       const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); tn.nodeValue = Math.round(to * e) + suf; if (k < 1 && tn.isConnected) requestAnimationFrame(step); };
       tn.nodeValue = '0' + suf; requestAnimationFrame(step);
     });
+  },
+  /* 环形进度条顺滑扫入 */
+  rings(root) {
+    if (!root || !this.ok()) return;
+    $$('svg.ring circle.rp', root).forEach((c, i) => {
+      const v = parseFloat(c.dataset.v || '0'), C = parseFloat(c.dataset.c || '0');
+      if (!(v > 0 && C > 0)) return;
+      this.anim(c, [{ strokeDasharray: `0 ${C}` }, { strokeDasharray: `${v} ${C}` }], { duration: 480, delay: Math.min(i * 55, 165), easing: this.OUT, fill: 'backwards' });
+    });
+  },
+  /* 达标火苗微粒绽放：仅用 transform + opacity，动画结束自动销毁节点 */
+  burst(el, color = 'var(--warn)') {
+    if (!el || !this.ok() || !document.createElement) return;
+    const host = el;
+    const ringEl = document.createElement('i');
+    ringEl.className = 'fx-ring';
+    ringEl.setAttribute('aria-hidden', 'true');
+    ringEl.style.setProperty('--fxc', color);
+    host.append(ringEl);
+    const ra = this.anim(ringEl, [{ transform: 'translate(-50%,-50%) scale(.45)', opacity: .7 }, { transform: 'translate(-50%,-50%) scale(1.85)', opacity: 0 }], { duration: 520, easing: this.OUT, fill: 'forwards' });
+    if (ra) ra.onfinish = ra.oncancel = () => ringEl.remove(); else ringEl.remove();
+    for (let i = 0; i < 6; i++) {
+      const d = document.createElement('i');
+      d.className = 'fx-dot';
+      d.setAttribute('aria-hidden', 'true');
+      d.style.setProperty('--fxc', color);
+      host.append(d);
+      const ang = (i * 60 - 90) * Math.PI / 180, dist = 16 + (i % 2) * 5;
+      const dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist;
+      const da = this.anim(d, [
+        { transform: 'translate(-50%,-50%) scale(.4)', opacity: .95 },
+        { transform: `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px)) scale(1)`, opacity: .85, offset: .45 },
+        { transform: `translate(calc(-50% + ${(dx * 1.25).toFixed(1)}px), calc(-50% + ${(dy * 1.25).toFixed(1)}px)) scale(.2)`, opacity: 0 }
+      ], { duration: 540, easing: this.OUT, fill: 'forwards' });
+      if (da) da.onfinish = da.oncancel = () => d.remove(); else d.remove();
+    }
+  },
+  /* 卡片完成轻反馈：轻微回弹呼吸，无布局抖动 */
+  cardPulse(el) {
+    if (!el || !this.ok()) return null;
+    return this.anim(el, [{ transform: 'scale(1)' }, { transform: 'scale(1.012)', offset: .36 }, { transform: 'scale(1)' }], { duration: 240, easing: this.SNAP });
+  },
+  /* 记忆卡揭晓答案：双面同步透视 3D 翻面（正面 0°→-90° 与背面 +90°→0° 同时间轴无缝交接 + 光影过渡 + 自适应高度，兼容滚动抽屉与毛玻璃背景） */
+  flipCard(el, frontPin, h0 = 0) {
+    if (!el || !frontPin || !this.ok() || !el.animate) return false;
+    el._flipCleanup?.();
+    const backPin = [...(el.children || [])].find(c => c !== frontPin && c.classList?.contains('pin')) || $('.pin:not(.flip-front)', el);
+    if (!backPin || !frontPin.animate || !backPin.animate) return false;
+    const h1 = el.offsetHeight || 0;
+    frontPin.classList.add('flip-front');
+    frontPin.setAttribute('aria-hidden', 'true');
+    frontPin.inert = true;
+    $$('[id],[data-act],[data-kr],[tabindex]', frontPin).forEach(n => {
+      n.removeAttribute('id'); n.removeAttribute('data-act'); n.removeAttribute('data-kr'); n.removeAttribute('tabindex');
+    });
+    if (h0 > 0) frontPin.style.minHeight = h0 + 'px';
+    let shF = null, shB = null;
+    if (typeof document !== 'undefined' && document.createElement) {
+      shF = document.createElement('i'); shF.className = 'flip-shade front'; shF.setAttribute('aria-hidden', 'true'); frontPin.append(shF);
+      shB = document.createElement('i'); shB.className = 'flip-shade back'; shB.setAttribute('aria-hidden', 'true'); backPin.append(shB);
+    }
+    el.classList.add('is-flipping');
+    el.append(frontPin);
+    const dur = 460, mid = .44, hasH = h0 > 0 && h1 > 0 && h0 !== h1;
+    const fa = this.anim(frontPin, [
+      { transform: 'perspective(1200px) rotateY(0deg) scale(1)', opacity: 1, easing: 'cubic-bezier(.38,.05,.84,.48)' },
+      { transform: 'perspective(1200px) rotateY(-90deg) scale(.965)', opacity: 1, offset: mid, easing: 'steps(1,end)' },
+      { transform: 'perspective(1200px) rotateY(-90deg) scale(.965)', opacity: 0, offset: mid + .001 },
+      { transform: 'perspective(1200px) rotateY(-90deg) scale(.965)', opacity: 0 }
+    ], { duration: dur, easing: 'linear' });
+    const ba = this.anim(backPin, [
+      { transform: 'perspective(1200px) rotateY(90deg) scale(.965)', opacity: 0, easing: 'steps(1,end)' },
+      { transform: 'perspective(1200px) rotateY(90deg) scale(.965)', opacity: 1, offset: mid, easing: 'cubic-bezier(.22,1.06,.36,1)' },
+      { transform: 'perspective(1200px) rotateY(0deg) scale(1)', opacity: 1 }
+    ], { duration: dur, easing: 'linear' });
+    if (!fa || !ba) {
+      try { fa?.cancel(); ba?.cancel(); } catch {}
+      frontPin.remove(); shF?.remove(); shB?.remove(); el.classList.remove('is-flipping');
+      return false;
+    }
+    const ha = hasH ? this.anim(el, [
+      { height: h0 + 'px', easing: 'cubic-bezier(.36,.06,.78,.44)' },
+      { height: Math.round((h0 + h1) / 2) + 'px', offset: mid, easing: 'cubic-bezier(.22,1,.36,1)' },
+      { height: h1 + 'px' }
+    ], { duration: dur, easing: 'linear' }) : null;
+    if (shF) this.anim(shF, [{ opacity: 0 }, { opacity: .92 }], { duration: Math.round(dur * mid), easing: 'ease-in', fill: 'forwards' });
+    if (shB) this.anim(shB, [{ opacity: .88 }, { opacity: 0 }], { duration: Math.round(dur * (1 - mid)), delay: Math.round(dur * mid), easing: this.OUT, fill: 'both' });
+    let done = false;
+    const finish = cancelAll => {
+      if (done) return;
+      done = true;
+      delete el._flipCleanup;
+      if (cancelAll) { try { fa.cancel(); ba.cancel(); ha?.cancel(); } catch {} }
+      frontPin.remove();
+      shF?.remove();
+      shB?.remove();
+      el.classList.remove('is-flipping');
+    };
+    el._flipCleanup = () => finish(true);
+    ba.onfinish = ba.oncancel = () => finish(false);
+    return true;
   },
   /* 信息流卡片进入视口时浮现 */
   io: 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); Motion.io.unobserve(e.target); } }), { rootMargin: '0px 0px -4% 0px' }) : null,
@@ -173,10 +278,10 @@ function sheetDrag(api) {
   const end = () => {
     if (st !== 'drag') { st = null; return; } st = null;
     const vel = dy / Math.max(1, Date.now() - t0);
-    if (dy > Math.min(160, sh.offsetHeight * .3) || (vel > .5 && dy > 30)) { Motion.haptic(); api.close(); }
+    if (dy > Math.min(160, sh.offsetHeight * .3) || (vel > .5 && dy > 30)) { api._dragged = true; Motion.haptic(); api.close(); }
     else {
-      Motion.anim(sh, [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], { duration: 300 });
-      const ba = Motion.anim(bg, [{ opacity: bg.style.opacity || 1 }, { opacity: 1 }], { duration: 300 });
+      Motion.anim(sh, [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], { duration: 240, easing: Motion.SNAP });
+      const ba = Motion.anim(bg, [{ opacity: bg.style.opacity || 1 }, { opacity: 1 }], { duration: 240 });
       sh.style.transform = '';
       if (ba) ba.onfinish = ba.oncancel = () => { if (!api.closing) bg.style.opacity = ''; }; else bg.style.opacity = '';
     }
@@ -198,7 +303,7 @@ document.addEventListener('click', e => {
     const th = document.createElement('i'); th.className = 'segthumb';
     th.style.cssText = `left:${nr.left - sr.left}px;top:${nr.top - sr.top}px;width:${nr.width}px;height:${nr.height}px`;
     s2.append(th); nb.classList.add('sliding');
-    const a = th.animate([{ transform: `translateX(${fr.left - r0.left - (nr.left - sr.left)}px)`, width: fr.width + 'px' }, { transform: 'translateX(0)', width: nr.width + 'px' }], { duration: 340, easing: Motion.E });
+    const a = th.animate([{ transform: `translateX(${fr.left - r0.left - (nr.left - sr.left)}px)`, width: fr.width + 'px' }, { transform: 'translateX(0)', width: nr.width + 'px' }], { duration: 240, easing: Motion.E });
     a.onfinish = a.oncancel = () => { th.remove(); nb.classList.remove('sliding'); };
   });
 }, true);

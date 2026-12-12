@@ -34,43 +34,32 @@ const Detail = {
   },
   html(p, k) {
     const it = p.it, sec = SECS.get(it.sec), c = COURSES.get(it.course), isStudy = k === 'd';
-    const kpRes = isStudy && it.t === 'kp' ? kpQuestions(it) : null;
-    const kpQs = kpRes ? orderPracticeQs(kpRes.all) : [];
-    const secQsFallback = isStudy && it.t === 'kp' && !kpQs.length ? orderPracticeQs(secQs(sec)) : [];
-    const freshN = kpQs.filter(q => !getSt(q)).length;
-    const pracList = kpQs.length ? kpQs : secQsFallback;
-    const pqRow = q => {
-      const s = getSt(q);
-      const stCls = !s ? '' : s.lr === 1 ? 'n' : 'y';
-      return `<button class="dtl-pq" data-d="prac-one" data-qid="${esc(q.id)}"><span class="dotst ${stCls}"></span><span class="dtl-pqt">${esc(TYPE_LABEL[q.t])}</span><span class="dtl-pqq">${previewHTML(q.title || q.q, 38)}</span>${ico('chev', 'chev')}</button>`;
-    };
-    const pracLabel = kpQs.length
-      ? `${freshN ? `<span class="num">${freshN}</span> 题未练 · ` : '已全练 · '}共 <span class="num">${kpQs.length}</span> 题`
-      : secQsFallback.length ? `本节习题 · <span class="num">${secQsFallback.length}</span> 题` : '暂无题目';
-    const pracBlock = isStudy && it.t === 'kp' ? `<div class="dtl-prac">
-      <div class="dtl-prach"><span class="dtl-pract">${ico('pen')}课后练</span><span class="dtl-pracs">${pracLabel}</span></div>
-      ${pracList.length ? `<div class="dtl-pqs">${pracList.slice(0, 4).map(pqRow).join('')}${pracList.length > 4 ? `<div class="dtl-pq-more">还有 ${pracList.length - 4} 道题，点下方按钮连续练</div>` : ''}</div>` : `<div class="small" style="margin:0 0 8px">这个知识点还没有课后练习，可立即出一组题巩固。</div>`}
-      ${kpQs.length ? `<button class="btn pri block dtl-cta" data-d="kp-prac">${ico('play', '', 'fill')}开始课后练（<span class="num">${kpQs.length}</span> 题）</button>`
-        : secQsFallback.length ? `<div class="acts" style="margin-top:8px"><button class="btn pri" data-d="sec-prac">${ico('play', '', 'fill')}练本节习题 (${secQsFallback.length})</button>${AI.ok ? `<button class="btn soft" data-d="kp-genq">${ico('wand')}AI 出课后练</button>` : ''}<button class="btn soft" data-d="kp-newq">${ico('plus')}手动出题</button></div>`
-        : `<div class="acts" style="margin-top:6px">${AI.ok ? `<button class="btn pri" data-d="kp-genq">${ico('wand')}AI 出课后练</button>` : ''}<button class="btn soft" data-d="kp-newq">${ico('plus')}手动出题</button></div>`}
-    </div>` : '';
-    const meta = isStudy ? kpStudyMeta(it[k]) : null;
-    const mastery = isStudy && it.t === 'kp' ? kpMastery(it) : null;
-    const spk = typeof Speech !== 'undefined' && Speech.ok ? `<button class="ibtn" data-d="speak" aria-label="朗读">${ico('speaker')}</button>` : '';
+    const isKpStudy = isStudy && it.t === 'kp';
+    const hasPrac = isKpStudy && selectKpPractice(it, { limit: 1 }).poolSize > 0;
+    const meta = isStudy && it[k] ? kpStudyMeta(it[k]) : null;
+    const prog = isKpStudy ? kpProgress(it) : null;
     const noteBtn = isStudy ? `<button class="ibtn" data-d="note" aria-label="笔记">${ico('edit')}</button>` : '';
+    const isReview = !!(p.review || getSt(it));
+    const doneLabel = isReview ? '完成复习' : '学习完成';
+    const stepsBar = isKpStudy
+      ? `<div class="kstep-bar" aria-label="学习步骤"><span class="ks on"><b>1</b>学习</span><span class="ks-sep" aria-hidden="true"></span><span class="ks"><b>2</b>练习</span><span class="ks-sep" aria-hidden="true"></span><span class="ks"><b>3</b>完成</span></div>`
+      : '';
+    const completeBlock = isKpStudy
+      ? (p.g != null
+        ? `<div class="dtl-done-row"><div class="dtl-done">${ico('check')}${p.g === 1 ? '已加入重点巩固推荐' : (isReview ? '已完成复习' : '已完成学习')}</div>${hasPrac ? `<button class="btn pri" data-d="kp-prac">${ico('play', '', 'fill')}进入练习</button>` : ''}</div>`
+        : `<div class="dtl-rate"><button class="btn soft" data-d="rate" data-g="1">${ico('clock')}还没掌握</button><button class="btn pri" data-d="rate" data-g="3" data-go-prac="${hasPrac ? '1' : ''}">${ico('check')}${doneLabel}${hasPrac ? ' · 进入练习' : ''}</button></div>${!hasPrac ? `<div class="dtl-empty-prac"><span>暂无练习题</span>${AI.ok ? `<button class="link sm" data-d="kp-genq">AI 出题</button>` : ''}<button class="link sm" data-d="kp-newq">手动出题</button></div>` : ''}`)
+      : '';
+    const metaText = isStudy && meta
+      ? [meta.readTime, ...meta.tags].join(' · ')
+      : '';
     return `<div class="dtl" data-cid="${esc(it.course)}" role="dialog" aria-modal="true" aria-label="${isStudy ? '详细学习' : '详细解答'}">
-      <div class="dtl-bar"><button class="fbtn" data-d="back" aria-label="返回">${ico('back')}</button><span class="grow"></span><div class="fpill">${spk}${noteBtn}<button class="ibtn" data-d="ask" aria-label="问 AI">${ico('spark')}</button></div></div>
+      <div class="dtl-bar"><button class="fbtn" data-d="back" aria-label="返回">${ico('back')}</button><span class="grow"></span>${stepsBar}<span class="grow"></span><div class="fpill">${noteBtn}<button class="ibtn" data-d="ask" aria-label="问 AI">${ico('spark')}</button></div></div>
       <div class="dtl-sc" tabindex="-1"><div class="dtl-in">
-        <div class="dtl-k"><i class="cdot" style="--c:${c.color}"></i><span>${esc(sec.title)}</span>${isStudy ? '<span class="dtl-badge">详细学习</span>' : ''}${mastery && mastery.st !== 'none' ? mTag(mastery.st) : ''}</div>
+        <div class="dtl-k"><span>${esc(c.title)}</span><span class="dtl-sep" aria-hidden="true">·</span><span>${esc(sec.title)}</span>${prog && prog.pct > 0 ? `<span class="dtl-sep" aria-hidden="true">·</span><span class="num">掌握 ${prog.pct}%</span>` : ''}${metaText ? `<span class="dtl-sep" aria-hidden="true">·</span><span>${esc(metaText)}</span>` : ''}</div>
         <h2 class="pt">${esc(it.title || plain(it.q).slice(0, 40) || TYPE_LABEL[it.t])}</h2>
-        ${isStudy && meta ? `<div class="dtl-meta"><span class="kps-tag">${ico('clock')}${esc(meta.readTime)}</span>${meta.tags.map(t => `<span class="kps-tag">${esc(t)}</span>`).join('')}</div>` : ''}
         ${isStudy && it.q ? `<div class="dtl-kpq"><div class="dtl-kpqh">${ico('check')}核心要点</div><div class="md">${md(it.q)}</div></div>` : ''}
-        <div class="md dtl-md">${Detail.md(it[k])}</div>
-        ${isStudy ? `<div class="dtl-foot">
-          ${p.pk && p.g == null ? `<div class="dtl-rate"><button class="btn soft" data-d="rate" data-g="1">${ico('clock')}还没懂 · 重学</button><button class="btn pri" data-d="rate" data-g="3">${ico('check')}学懂了</button></div>` : ''}
-          ${pracBlock}
-          <div class="dtl-tools"><button class="btn soft sm" data-d="note">${ico('edit')}${S().notes?.[it.id] ? '编辑笔记' : '记笔记'}</button><button class="btn soft sm" data-d="ask">${ico('spark')}向 AI 追问</button></div>
-        </div>` : ''}
+        ${it[k] ? `<div class="md dtl-md">${Detail.md(it[k])}</div>` : (isStudy && AI.ok ? `<div style="margin:12px 0"><button class="btn soft sm" data-d="gen-d">${ico('wand')}AI 生成详细学习</button></div>` : '')}
+        ${isKpStudy ? `<div class="dtl-foot">${completeBlock}</div>` : ''}
       </div></div>
     </div>`;
   },
@@ -79,6 +68,7 @@ const Detail = {
      松手后用临界阻尼弹簧接着手指的速度滑到位（快甩更快到位，不回弹）。 */
   mount(p, k) {
     Detail.cur?.(true);
+    const prevFocus = document.activeElement;
     const w = h(Detail.html(p, k)), sc = h('<div class="dtl-scrim" aria-hidden="true"></div>');
     document.body.append(sc, w); document.body.classList.add('dtl-on');
     // 下层：页面的每个直接子元素（悬浮按钮是 fixed，只能逐个移动，不能移动它们的容器）和标签栏
@@ -93,13 +83,21 @@ const Detail = {
     c.stop = () => cancelAnimationFrame(c.raf);
     c.to = (to, v0 = 0, done) => { c.stop(); if (!Motion.ok()) { c.set(to); return done?.(); } c.raf = Detail.spring(c.x, to, v0, c.set, done, id => c.raf = id); };
     c.set(innerWidth);
-    let done = false;
+    let done = false, rated = false;
     // 点按返回 / Esc 关闭时带一点初速度，起步就快、末尾缓停（手势关闭传入手指速度）
     // 从卡片打开的，点返回 / Esc / 安卓返回键时缩回那张卡片；手势关闭（传入速度）仍向右滑出
     const close = (instant, v0) => {
-      if (done) return; done = true; Detail.cur = null; removeEventListener('keydown', key);
-      if (typeof Speech !== 'undefined' && Speech.cur?.startsWith('detail:')) Speech.stop(true);
-      const fin = () => { c.stop(); c.endMorph?.(); if (c.cd) Detail.cardReset(c); w.remove(); sc.remove(); L.forEach(e => { e.style.transform = ''; e.style.willChange = ''; }); if (!$('.dtl')) document.body.classList.remove('dtl-on'); };
+      if (done) return; done = true; Detail.cur = null; if (Detail.el === w) Detail.el = null;
+      removeEventListener('keydown', key);
+      if (typeof syncInert === 'function') syncInert();
+      const fin = () => {
+        c.stop(); c.endMorph?.(); if (c.cd) Detail.cardReset(c); w.remove(); sc.remove(); L.forEach(e => { e.style.transform = ''; e.style.willChange = ''; }); if (!$('.dtl')) document.body.classList.remove('dtl-on');
+        if (rated && !instant) {
+          const curView = Nav.stack[Nav.stack.length - 1]?.view;
+          if (curView === 'review' || curView === 'insight' || curView === 'section') refresh();
+        }
+        if (!InputMode.mouse && prevFocus?.isConnected && !prevFocus.matches?.(':disabled') && (!document.activeElement || document.activeElement === document.body)) prevFocus.focus?.({ preventScroll: true });
+      };
       if (instant) return fin();
       if (c.endMorph) { c.endMorph(); c.set(0); } // 还在展开就要关：先落到打开状态再收回
       if (v0 === undefined && Detail.shrink(c, w, sc, L, fin)) return;
@@ -107,28 +105,47 @@ const Detail = {
     };
     const key = e => { if (e.key === 'Escape' && !VizView.cur && !$('.sheet-wrap')) { e.preventDefault(); close(); } };
     addEventListener('keydown', key);
-    $('.dtl-bar', w).onclick = e => { const d = e.target.closest('[data-d]')?.dataset.d; if (d === 'back') close(); else if (d === 'ask') askAI(p.it, p.pk ? p : null); else if (d === 'note') noteSheet(p.it, p.pk ? p : null); else if (d === 'speak') Speech?.toggleDetail?.(p.it, k); };
+    $('.dtl-bar', w).onclick = e => { const d = e.target.closest('[data-d]')?.dataset.d; if (d === 'back') close(); else if (d === 'ask') askAI(p.it, p.pk ? p : null); else if (d === 'note') noteSheet(p.it, p.pk ? p : null); };
     $('.dtl-sc', w).onclick = e => {
       const btn = e.target.closest('[data-d]'); if (!btn) return;
       const d = btn.dataset.d;
-      if (d === 'kp-prac') { close(true); practiceKp(p.it); }
-      else if (d === 'prac-one') { const qid = btn.dataset.qid; if (qid && ITEMS.has(qid)) { close(true); go('session', { kind: 'items', ids: [qid], lab: '课后练：' + (p.it.title || '知识点') }); } }
-      else if (d === 'sec-prac') { const ids = orderPracticeQs(secQs(SECS.get(p.it.sec))).map(q => q.id); if (ids.length) { close(true); go('session', { kind: 'items', ids, lab: '课后练：' + (SECS.get(p.it.sec)?.title || '本节') }); } }
+      if (d === 'kp-prac') { close(true); practiceKp(p.it, { isReview: !!(p.review || getSt(p.it)) }); }
       else if (d === 'kp-genq') { close(true); genSheet({ sid: p.it.sec, kpN: 0, qN: 3, focus: `围绕知识点「${p.it.title || plain(p.it.q).slice(0, 20)}」出课后练题目，每道题用 @kp ${p.it.title || ''} 标注关联` }); }
+      else if (d === 'gen-d') { close(true); genDetail(p); }
       else if (d === 'kp-newq') { close(true); itemEditSheet({ sid: p.it.sec, type: 'choice', kpId: p.it.id }); }
       else if (d === 'note') noteSheet(p.it, p.pk ? p : null);
       else if (d === 'ask') askAI(p.it, p.pk ? p : null);
-      else if (d === 'rate' && p.pk && p.g == null) {
-        const g = +btn.dataset.g;
-        rate(p, g, false);
+      else if (d === 'rate' && p.g == null) {
+        const g = +btn.dataset.g, now = Date.now(), isRev = !!(p.review || getSt(p.it));
+        const beforePct = kpProgress(p.it).pct;
+        rated = true;
+        if (p.pk) rate(p, g, false);
+        else {
+          p.snap = clone(getSt(p.it));
+          setSt(p.it, schedule(p.snap, g, now));
+          const rec = attRecord(p, g, now);
+          if (rec.first) {
+            const t = todayStats();
+            if (!p.snap) { t.n++; t.c[p.it.course] = (t.c[p.it.course] || 0) + 1; } else t.r++;
+            const hs = ((S().hist ||= {})[dayKey()] ||= {})[p.it.sec] ||= [0, 0, 0, 0];
+            hs[p.snap ? 1 : 0]++;
+          }
+          saveSrs(p.it.course); saveState(); p.g = g;
+          if (typeof autoCheckIn === 'function') autoCheckIn(g);
+        }
+        if (g >= 3 && btn.dataset.goPrac === '1') {
+          close(true);
+          practiceKp(p.it, { isReview: isRev, beforePct });
+          return;
+        }
         $$('.dtl-rate button', w).forEach(b => { b.disabled = true; b.classList.toggle('on', b === btn); });
-        const pr = $('.dtl-prac', w); if (pr && typeof Motion !== 'undefined') Motion.pop?.(pr, 1.02);
-        toast(g === 1 ? '已安排近期重学，也可以做几道课后练' : '已记录掌握情况，可以开始课后练');
+        toast(g === 1 ? '已加入重点巩固推荐' : (isRev ? '已完成复习' : '已完成学习'));
       }
     };
     Detail.swipeBack(w, c, close);
     hydrateCourseImgs(w, p.it.course);
     Detail.cur = close; Detail.el = w; Detail.c = c;
+    if (typeof syncInert === 'function') syncInert();
     return c;
   },
   /* 临界阻尼弹簧：x(t) = to + (A + B·t)·e^(−ωt)，带初速度，约 0.35 秒到位，不越过终点。
@@ -306,22 +323,6 @@ function hScrollable(t, stop) {
     if (e.scrollWidth > e.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(e).overflowX)) return true;
   }
   return false;
-}
-/* 卡片上的详细学习 / 详细解答入口：只在有内容时出现（知识点直接可学；题目在作答后才出现） */
-function detailRow(p, k) {
-  const v = p.it[k]; if (!v) return '';
-  if (k !== 'd') {
-    return `<button class="drow" data-act="detail" data-k="${k}">${ico('bulb', '', 'fill')}<span class="pl">详细解答</span><span class="pv">${previewHTML(v, 44)}</span>${ico('chev', 'chev')}</button>`;
-  }
-  const meta = kpStudyMeta(v);
-  const metaHtml = [meta.readTime, ...meta.tags.slice(0, 2)].map(t => `<span class="kps-tag">${esc(t)}</span>`).join('');
-  return `<button class="drow kp-study" data-act="detail" data-k="d">
-    <span class="kps-ico">${ico('bookopen', '', 'fill')}</span>
-    <span class="kps-main">
-      <span class="kps-top"><span class="pl">详细学习</span>${metaHtml}<span class="kps-go">开始${ico('chev', 'chev')}</span></span>
-      ${meta.previewHtml ? `<span class="kps-pv">${meta.previewHtml}</span>` : ''}
-    </span>
-  </button>`;
 }
 /* 信息流里向左滑卡片 → 原卡片跟手左移、详解以卡片形态从右侧跟进，松手展开成整页（卡片不在屏幕上时整页推入） */
 (() => {

@@ -12,7 +12,8 @@ addEventListener('pointerdown', e => { InputMode.mouse = e.pointerType === 'mous
 addEventListener('keydown', e => { if (e.key === 'Tab') InputMode.mouse = false; }, true);
 const typingIn = a => !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
 function syncInert() {
-  const top = openSheets.at(-1), a = document.activeElement, keep = typingIn(a) && !top?.contains(a);
+  const top = openSheets.at(-1) || (typeof Detail !== 'undefined' && Detail.el?.isConnected ? Detail.el : null);
+  const a = document.activeElement, keep = typingIn(a) && !top?.contains(a);
   /** @type {Set<HTMLElement>} */
   const want = new Set(top && !keep ? /** @type {HTMLElement[]} */ ([...document.body.children]).filter(el => el !== top && !el.matches('.toast, script')) : []); // 提示条要照常播报
   // 用集合追踪已标 inert 的元素（即便转场把悬浮栏从 body 挪回 #view 也能准确撤销，免全树 querySelectorAll）
@@ -38,15 +39,18 @@ function sheet(title, body) {
       if (ok) prevFocus.focus?.({ preventScroll: true });
       if (top && (!document.activeElement || document.activeElement === document.body)) $('h2', top)?.focus({ preventScroll: true });
     };
-    const a = Motion.anim(sh, [{ transform: from }, { transform: 'translateY(100%)' }], { duration: 160, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' });
-    Motion.anim(bg, [{ opacity: bgOp }, { opacity: 0 }], { duration: 160, fill: 'forwards' });
+    const isModal = typeof innerWidth !== 'undefined' && innerWidth >= 720 && !api._dragged;
+    const a = isModal
+      ? Motion.anim(sh, [{ transform: from === 'translateY(0)' ? 'none' : from, opacity: 1 }, { transform: 'scale(.955) translateY(8px)', opacity: 0 }], { duration: 155, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' })
+      : Motion.anim(sh, [{ transform: from }, { transform: 'translateY(100%)' }], { duration: 185, easing: Motion.E, fill: 'forwards' });
+    Motion.anim(bg, [{ opacity: bgOp }, { opacity: 0 }], { duration: isModal ? 160 : 185, easing: Motion.OUT, fill: 'forwards' });
     if (a) a.onfinish = a.oncancel = finish; else finish();
     api.onclose?.();
   } };
   const openedAt = performance.now();
   $('.sheet-bg', w).onclick = () => { if (performance.now() - openedAt >= 180) api.close(); };
   $('[data-close]', w).onclick = () => api.close();
-  document.body.append(w); sheetDrag(api);
+  document.body.append(w); sheetDrag(api); Motion.rings?.(b);
   const t = $('h2', w); t.tabIndex = -1; if (!typingIn(document.activeElement)) t.focus({ preventScroll: true });
   openSheets.push(w); syncInert();
   return api;

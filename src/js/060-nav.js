@@ -1,16 +1,21 @@
 /* ============ 导航 ============ */
 const Nav = { stack: [], tab: 'today' };
 /* AI 放在中间、做成圆形按钮：它从底部整屏升起（和其它标签的左右切换不同），更像一个「动作」而不是并列的页面 */
-const TAB_META = { today: ['home', '今日'], library: ['book', '课程'], ai: ['spark', 'AI 助手'], notebook: ['notebook', '笔记'], review: ['calendar', '学习记录'] };
-function renderTabbar() {
+const TAB_META = { today: ['home', '今日'], library: ['book', '课程'], ai: ['spark', 'AI 助手'], notebook: ['notebook', '笔记'], review: ['insight', '学习情况'] };
+function renderTabbar(anim) {
   $$('.tabbar button').forEach(b => {
     const on = b.dataset.tab === Nav.tab;
-    if (b.firstElementChild && on === b.hasAttribute('aria-current')) return;
+    const wasOn = b.hasAttribute('aria-current');
+    if (b.firstElementChild && on === wasOn) return;
     const [i, l] = TAB_META[b.dataset.tab];
     b.innerHTML = b.dataset.tab === 'ai' ? `<span class="aic">${ico(i, '', 'fill')}</span><span class="tl">${l}</span>` : `${ico(i, '', on ? 'fill' : '')}<span>${l}</span>`;
     b.dataset.tip = l;
     b.setAttribute('aria-label', l);
     on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+    if (anim && on && !wasOn) {
+      const target = b.dataset.tab === 'ai' ? $('.aic', b) : $('.ic', b);
+      Motion.anim(target, [{ transform: 'scale(.82)' }, { transform: 'scale(1.08)', offset: .45 }, { transform: 'none' }], { duration: 240, easing: Motion.SNAP });
+    }
   });
 }
 function go(view, params = {}, opt = {}) {
@@ -42,8 +47,8 @@ function render(anim, restore) {
   $$('body > [data-navfix]').forEach(e => e.remove()); // 上一次转场临时移出的悬浮栏，视图重绘后已过时
   Feed.obs?.disconnect();
   Feed.vis?.disconnect();
+  Feed.pullOff?.(); Feed.pullOff = null;
   Motion.io?.disconnect();
-  if (typeof Speech !== 'undefined') Speech.stop();
   const prevImm = document.body.classList.contains('immersive'), newImm = top.view === 'session' || top.view === 'ai' || top.view === 'note'; // 写笔记时收起底部标签栏，换成笔记工具栏
   const fx = anim ? navType(Nav.fx, prevImm, newImm) : null; Nav.fx = null;
   const ghost = anim && v.firstElementChild && !v.querySelector('.loading') ? navCapture(fx) : null;
@@ -52,12 +57,12 @@ function render(anim, restore) {
   const fn = { today: viewToday, library: viewLibrary, course: viewCourse, section: viewSection, review: viewReview, ai: viewAI, settings: viewSettings, session: viewSession, materials: viewMaterials, notebook: viewNotebook, cmats: viewCourseMats, material: viewMaterial, notes: viewNotes, note: viewNote, search: viewSearch, insight: viewInsight, rvhub: viewRvhub, wrongbook: viewWrongbook, capture: viewCapture }[top.view];
   fn(top.params || {});
   hydrateCourseImgs(v);
-  renderTabbar(); updatePill();
+  renderTabbar(!!anim); updatePill();
   if (anim && had && !InputMode.mouse && (!document.activeElement || document.activeElement === document.body)) navFocus(v, restore ? top.fk : null);
   v.classList.toggle('enter', !!anim);
   v.classList.toggle('solo', !!(anim && !ghost && !['next', 'prev'].includes(fx)));
   scrollTo(0, restore ? top.y || 0 : 0);
-  if (anim) { navPlay(fx, ghost); Motion.count(v); }
+  if (anim) { navPlay(fx, ghost); Motion.count?.(v); Motion.rings?.(v); }
 }
 /* 原地重绘（改设置、切换选项等）：保持当前滚动位置，不跳回顶部 */
 const refresh = () => { const top = Nav.stack[Nav.stack.length - 1]; if (top) top.y = scrollY; render(false, true); };

@@ -40,7 +40,7 @@ function importData(pre) {
   const body = h(`<div style="display:flex;flex-direction:column;gap:12px"><input type="file" accept=".json,application/json" class="inp" id="ip-f"><textarea class="inp" id="ip-t" placeholder="或者粘贴备份内容"></textarea><button class="btn pri" id="ip-go">导入并覆盖当前数据</button></div>`);
   const s = sheet('导入备份', body);
   if (pre?.docs) $('#ip-t', body).value = JSON.stringify(pre);
-  $('#ip-f', body).onchange = async e => { $('#ip-t', body).value = await e.target.files[0].text(); };
+  $('#ip-f', body).onchange = async e => { const f = e.target.files?.[0]; if (f) $('#ip-t', body).value = await f.text(); };
   $('#ip-go', body).onclick = async () => {
     let data; try { data = JSON.parse($('#ip-t', body).value); } catch { return toast('内容不是有效的备份'); }
     if (!isPlainObj(data?.docs) || !isPlainObj(data.docs['app/state'])) return toast('没有找到学习数据');
@@ -54,7 +54,7 @@ function importData(pre) {
     if (isPlainObj(data.blobs)) {
       for (const [k, b] of Object.entries(data.blobs)) {
         if (!safeId(k) || !isPlainObj(b) || typeof b.data !== 'string') continue;
-        const type = typeof b.type === 'string' && /^image\/(jpeg|png|webp|gif)$/i.test(b.type) ? b.type : 'image/jpeg';
+        const type = typeof b.type === 'string' && /^image\/(jpeg|png|webp|gif|avif)$/i.test(b.type) ? b.type : 'image/jpeg';
         try { await Platform.blobs.put(k, b64ToBlob(b.data, type)); } catch {}
       }
     }

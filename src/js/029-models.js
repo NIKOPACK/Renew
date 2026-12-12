@@ -12,30 +12,126 @@ function fsrsHistories() {
   for (const [id, l] of by) if (l[0].r == null && l.length >= 2) out.push({ id, l }); // 第一次作答时还没有记忆状态 = 从头记录
   return out;
 }
+function prepFsrsHistory(h) {
+  if (h._prep) return h._prep;
+  const l = h.l, len = l.length;
+  const gs = new Uint8Array(len), dts = new Float64Array(len), evals = new Uint8Array(len);
+  const d11 = new Float64Array(len), dPow = new Float64Array(len);
+  const w4 = W[4], w5 = W[5], w6 = W[6], w7 = W[7], w74 = w7 * w4, w71 = 1 - w7, nw12 = -W[12];
+  let prevT = 0, prevDay = '', d = 0;
+  for (let i = 0; i < len; i++) {
+    const r = l[i], dk = dayKey(r.t), g = r.g;
+    gs[i] = g;
+    if (i === 0) {
+      d = w4 - (g - 3) * w5;
+      if (d < 1) d = 1; else if (d > 10) d = 10;
+    } else {
+      dts[i] = Math.max(0, (r.t - prevT) / DAY);
+      evals[i] = dk !== prevDay ? 1 : 0;
+      d11[i] = 11 - d;
+      dPow[i] = Math.pow(d, nw12);
+      d = w74 + w71 * (d - w6 * (g - 3));
+      if (d < 1) d = 1; else if (d > 10) d = 10;
+    }
+    prevT = r.t; prevDay = dk;
+  }
+  return (h._prep = { len, g0: len ? gs[0] : 0, gs, dts, evals, d11, dPow });
+}
 /* 重放一组卡片，返回平均对数损失和预测次数；只评估隔天以上的复习（当天重做不算预测） */
-function fsrsLoss(hs, w) {
+function fsrsLossRaw(hs, w) {
+  const w4 = w[4], w5 = w[5], w6 = w[6], w7 = w[7], w74 = w7 * w4, w71 = 1 - w7;
+  const ew8 = Math.exp(w[8]), nw9 = -w[9], w10 = w[10], w11 = w[11], nw12 = -w[12], w13 = w[13], w14 = w[14], w15 = w[15], w16 = w[16];
+  const useDefD = w4 === W[4] && w5 === W[5] && w6 === W[6] && w7 === W[7] && w[12] === W[12];
+  const ff = FF, dec = DEC, isNegHalf = dec === -.5;
+  const sqrt = Math.sqrt, pow = Math.pow, exp = Math.exp, log = Math.log;
   let ll = 0, n = 0;
-  for (const { l } of hs) {
-    let st = null;
-    for (const r of l) {
-      if (st && dayKey(r.t) !== dayKey(st.last)) { ll += bce(r.g > 1 ? 1 : 0, retr(Math.max(0, (r.t - st.last) / DAY), st.s)); n++; }
-      st = schedule(st, r.g, r.t, w);
+  for (let hi = 0; hi < hs.length; hi++) {
+    const p = hs[hi]._prep || prepFsrsHistory(hs[hi]);
+    const len = p.len;
+    if (len < 2) continue;
+    const gs = p.gs, dts = p.dts, evals = p.evals;
+    const g0 = gs[0];
+    let s = w[g0 - 1];
+    if (useDefD) {
+      const d11 = p.d11, dPow = p.dPow;
+      for (let i = 1; i < len; i++) {
+        const g = gs[i], base = 1 + ff * dts[i] / s;
+        const r = isNegHalf ? 1 / sqrt(base) : pow(base, dec);
+        if (evals[i]) {
+          const pr = r < 1e-4 ? 1e-4 : r > 1 - 1e-4 ? 1 - 1e-4 : r;
+          ll -= log(g > 1 ? pr : 1 - pr);
+          n++;
+        }
+        const ns = g === 1
+          ? w11 * dPow[i] * (pow(s + 1, w13) - 1) * exp((1 - r) * w14)
+          : s * (1 + ew8 * d11[i] * pow(s, nw9) * (exp((1 - r) * w10) - 1) * (g === 2 ? w15 : 1) * (g === 4 ? w16 : 1));
+        s = ns < .1 ? .1 : ns;
+      }
+    } else {
+      let d = w4 - (g0 - 3) * w5;
+      if (d < 1) d = 1; else if (d > 10) d = 10;
+      for (let i = 1; i < len; i++) {
+        const g = gs[i], base = 1 + ff * dts[i] / s;
+        const r = isNegHalf ? 1 / sqrt(base) : pow(base, dec);
+        if (evals[i]) {
+          const pr = r < 1e-4 ? 1e-4 : r > 1 - 1e-4 ? 1 - 1e-4 : r;
+          ll -= log(g > 1 ? pr : 1 - pr);
+          n++;
+        }
+        let nd = w74 + w71 * (d - w6 * (g - 3));
+        if (nd < 1) nd = 1; else if (nd > 10) nd = 10;
+        const ns = g === 1
+          ? w11 * pow(d, nw12) * (pow(s + 1, w13) - 1) * exp((1 - r) * w14)
+          : s * (1 + ew8 * (11 - d) * pow(s, nw9) * (exp((1 - r) * w10) - 1) * (g === 2 ? w15 : 1) * (g === 4 ? w16 : 1));
+        d = nd;
+        s = ns < .1 ? .1 : ns;
+      }
     }
   }
-  return { ll: n ? ll / n : null, n };
+  return { sum: ll, n };
+}
+function fsrsLoss(hs, w) {
+  const r = fsrsLossRaw(hs, w);
+  return { ll: r.n ? r.sum / r.n : null, n: r.n };
 }
 /* 坐标搜索：在对数尺度上调整初始稳定度、稳定度增长和遗忘后稳定度这几个最影响间隔的参数 */
 const FIT_IDX = [0, 1, 2, 3, 8, 11];
 function fitFsrs() {
-  const hs = fsrsHistories(), train = hs.filter(h => !hashSplit(h.id)), test = hs.filter(h => hashSplit(h.id));
+  const hs = fsrsHistories();
+  for (let i = 0; i < hs.length; i++) prepFsrsHistory(hs[i]);
+  const train = [], test = [], byG0 = [[], [], [], []];
+  for (let i = 0; i < hs.length; i++) {
+    const h = hs[i];
+    if (hashSplit(h.id)) test.push(h);
+    else { train.push(h); const g0 = h._prep.g0; if (g0 >= 1 && g0 <= 4) byG0[g0 - 1].push(h); }
+  }
   const base = fsrsLoss(hs, W); if (base.n < MODEL_MIN.fsrs) return { ok: false, n: base.n, need: MODEL_MIN.fsrs };
   const reg = c => FIT_IDX.reduce((s, i) => s + Math.log(c[i] / W[i]) ** 2, 0) * .004; // 轻微拉向默认参数，防止数据少时过拟合
-  const obj = c => { const v = fsrsLoss(train, c).ll; return v == null ? Infinity : v + reg(c); };
-  let w = [...W], best = obj(w);
+  let w = [...W];
+  let bSum = [0, 0, 0, 0], bN = [0, 0, 0, 0], totalN = 0;
+  for (let b = 0; b < 4; b++) { const r = fsrsLossRaw(byG0[b], w); bSum[b] = r.sum; bN[b] = r.n; totalN += r.n; }
+  let best = totalN ? (bSum[0] + bSum[1] + bSum[2] + bSum[3]) / totalN + reg(w) : Infinity;
   const STEPS = [.5, .7, .85, 1.18, 1.4, 2], LIM = { 0: [.05, 30], 1: [.1, 60], 2: [.2, 120], 3: [.5, 365], 8: [.3, 3.5], 11: [.3, 6] };
-  for (let pass = 0; pass < 3; pass++) for (const i of FIT_IDX) for (const k of STEPS) {
-    const c = [...w]; c[i] = Math.min(LIM[i][1], Math.max(LIM[i][0], w[i] * k)); if (i < 4) for (let j = 1; j < 4; j++) c[j] = Math.max(c[j], c[j - 1]); // 初始稳定度保持递增
-    const v = obj(c); if (v < best - 1e-6) { best = v; w = c; }
+  for (let pass = 0; pass < 3; pass++) {
+    let improved = false;
+    for (const i of FIT_IDX) {
+      if (i < 4 && !bN[i]) continue;
+      for (const k of STEPS) {
+        const nv = Math.min(LIM[i][1], Math.max(LIM[i][0], w[i] * k));
+        if (nv === w[i]) continue;
+        const c = [...w]; c[i] = nv;
+        if (i < 4) for (let j = 1; j < 4; j++) c[j] = Math.max(c[j], c[j - 1]); // 初始稳定度保持递增
+        const nextSum = bSum.slice();
+        if (i < 4) {
+          for (let b = 0; b < 4; b++) if (c[b] !== w[b] && bN[b]) nextSum[b] = fsrsLossRaw(byG0[b], c).sum;
+        } else {
+          for (let b = 0; b < 4; b++) if (bN[b]) nextSum[b] = fsrsLossRaw(byG0[b], c).sum;
+        }
+        const v = totalN ? (nextSum[0] + nextSum[1] + nextSum[2] + nextSum[3]) / totalN + reg(c) : Infinity;
+        if (v < best - 1e-6) { best = v; w = c; bSum = nextSum; improved = true; }
+      }
+    }
+    if (!improved) break;
   }
   const t0 = fsrsLoss(test, W), t1 = fsrsLoss(test, w);
   const better = t0.n >= 60 && t1.ll < t0.ll * .99;
@@ -57,14 +153,28 @@ function pfaRows(cid) {
 }
 const sigm = z => 1 / (1 + Math.exp(-z));
 function pfaFit(rows, iters = 400) {
-  const b = new Map(); let g = 0, rho = 0; const lr = .1, L2 = .05;
-  for (let it = 0; it < iters; it++) {
-    const gb = new Map(); let gg = 0, gr = 0;
-    for (const x of rows) { const p = sigm((b.get(x.sid) || 0) + g * Math.log1p(x.s) + rho * Math.log1p(x.f)), e = p - x.y; gb.set(x.sid, (gb.get(x.sid) || 0) + e); gg += e * Math.log1p(x.s); gr += e * Math.log1p(x.f); }
-    const n = rows.length || 1;
-    for (const [k, v] of gb) b.set(k, (b.get(k) || 0) - lr * (v / n * 20 + L2 * (b.get(k) || 0)));
-    g -= lr * gg / n * 5; rho -= lr * gr / n * 5;
+  const sids = [], sidIdx = new Map(), n = rows.length;
+  const idx = new Int32Array(n), y = new Uint8Array(n), ls = new Float64Array(n), lf = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = rows[i];
+    let k = sidIdx.get(x.sid);
+    if (k === undefined) { k = sids.length; sidIdx.set(x.sid, k); sids.push(x.sid); }
+    idx[i] = k; y[i] = x.y; ls[i] = Math.log1p(x.s); lf[i] = Math.log1p(x.f);
   }
+  const m = sids.length, bv = new Float64Array(m), gb = new Float64Array(m);
+  let g = 0, rho = 0; const lr = .1, L2 = .05, invN = 1 / (n || 1), exp = Math.exp;
+  for (let it = 0; it < iters; it++) {
+    gb.fill(0); let gg = 0, gr = 0;
+    for (let i = 0; i < n; i++) {
+      const k = idx[i], lsi = ls[i], lfi = lf[i];
+      const p = 1 / (1 + exp(-(bv[k] + g * lsi + rho * lfi))), e = p - y[i];
+      gb[k] += e; gg += e * lsi; gr += e * lfi;
+    }
+    for (let k = 0; k < m; k++) bv[k] -= lr * (gb[k] * invN * 20 + L2 * bv[k]);
+    g -= lr * gg * invN * 5; rho -= lr * gr * invN * 5;
+  }
+  const b = new Map();
+  for (let k = 0; k < m; k++) b.set(sids[k], bv[k]);
   return { b, g, rho, p: x => sigm((b.get(x.sid) || 0) + g * Math.log1p(x.s) + rho * Math.log1p(x.f)) };
 }
 /* 基线：学情页用的 Beta 掌握度（同样的半衰期），按时间顺序只用之前的作答 */

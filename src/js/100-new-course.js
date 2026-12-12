@@ -13,26 +13,35 @@ function parseOutline(text) {
   return chapters;
 }
 const PALETTE = ['#8a4fb8', '#c0483f', '#2f7f9e', '#6f8a1e', '#b0681f', '#46609c', '#b0447a', '#2e8b6e'];
-/* 新建课程只有两条路：让 AI 带着建（跳到 AI 对话、开头已经填好，AI 问清楚后规划目录并建好课程），或导入现成的内容
-   （课程包 .json、课程文本 .txt/.md、表格，或教材 PDF / Word / 照片——教材会存成资料，之后可以交给 AI 整理） */
+/* 新建课程：直接创建空白课程，或导入现成资料 / 课程包 */
 function newCourseSheet() {
   const body = h(`<div><div class="ncs">
-    <button class="ncs-o pri" id="nc-ai">${tileIco('spark')}<b>AI 创建</b></button>
-    <button class="ncs-o" id="nc-imp">${tileIco('upload')}<b>导入</b></button>
+    <button class="ncs-o pri" id="nc-new">${tileIco('plus')}<b>手动创建</b></button>
+    <button class="ncs-o" id="nc-imp">${tileIco('upload')}<b>导入文件</b></button>
     <input type="file" hidden multiple id="nc-f" accept=".zip,.renew,application/zip,.json,application/json,.txt,text/plain,.md,.markdown,.csv,.tsv,.pdf,.docx,image/*"></div>
     <div class="group icons" style="margin-top:12px"><button class="rowi" id="nc-url"><span class="tico" style="--c:var(--accent)">${tileIco('web')}</span><span class="grow"><div class="t">从网络导入</div><div class="m">输入 GitHub 仓库或课程链接获取并导入</div></span>${ico('chev', 'chev')}</button></div></div>`);
   const s = sheet('新建课程', body);
-  $('#nc-ai', body).onclick = () => { s.close(); aiCreateCourse(); };
+  $('#nc-new', body).onclick = () => { s.close(); manualCourseSheet(); };
   $('#nc-imp', body).onclick = () => $('#nc-f', body).click();
   $('#nc-url', body).onclick = () => { s.close(); remoteImportSheet(); };
   $('#nc-f', body).onchange = e => { const fs = [...e.target.files]; if (!fs.length) return; s.close(); importFiles(fs); };
 }
-/* 打开一个新的 AI 对话，输入框里填好开头，光标放在末尾：用户接着说想学什么（也可以附上教材照片或文件） */
 let AIDraft = null;
-function aiCreateCourse() {
-  if (!AI.require()) return;
-  Chat.ctl?.abort(); Chat.cur = null; AIDraft = '我想新建一门课程：';
-  go('ai', {}, { tab: true });
+function manualCourseSheet() {
+  const body = h(`<div style="display:flex;flex-direction:column;gap:12px">
+    <label class="field"><span>课程名称</span><input class="inp" id="mc-t" placeholder="如：数据结构、考研英语" maxlength="40"></label>
+    <label class="field"><span>分类（可选）</span><input class="inp" id="mc-c" placeholder="如：计算机、外语" maxlength="20"></label>
+    <button class="btn pri block" id="mc-ok">${ico('check')}创建并打开</button>
+  </div>`);
+  const s = sheet('创建课程', body), inp = $('#mc-t', body);
+  setTimeout(() => inp.focus(), 120);
+  const submit = () => {
+    const title = inp.value.trim(); if (!title) return toast('请填写课程名称');
+    const c = createCourse({ title, cat: $('#mc-c', body).value.trim() || '我的课程', chapters: [{ title: '第1章', sections: [{ title: '1.1 第一节', points: [] }] }] });
+    s.close(); go('course', { id: c.id }); toast('已创建课程');
+  };
+  $('#mc-ok', body).onclick = submit;
+  inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) submit(); };
 }
 /* 按目录建课程（AI 助手的 create_course 和测试共用）；目录可以先为空，之后再编辑 */
 function createCourse(o) {
@@ -127,25 +136,52 @@ function editOutlineSheet(c) {
   $('#eo-covbtn', body).onclick = () => { s.close(); courseCoverSheet(c); };
   $('#eo-ok', body).onclick = () => {
     const chs = parseOutline($('#eo-x', body).value), stamp = Date.now().toString(36);
+    if (!chs.length) return toast('目录不能为空，至少保留一章');
+    const usedCh = new Set(), usedSec = new Set(), allOldSecs = courseSecs(c);
     const doc = {
       id: c.id, title: $('#eo-t', body).value.trim() || c.title, cat: $('#eo-c', body).value.trim() || c.cat, desc: $('#eo-d', body).value.trim(), color: c.color,
       ...(c.cover ? { cover: c.cover } : {}), ...(c.icon ? { icon: c.icon } : {}), ...(c.author ? { author: c.author } : {}), ...(c.source ? { source: c.source } : {}),
       ...(c.assets ? { assets: c.assets } : {}), ...(c.remote ? { remote: c.remote } : {}),
-      chapters: chs.map((ch, i) => { const old = c.chapters.find(x => x.title === ch.title); const cid = old?.id || `${c.id}c${stamp}${i}`;
-        return { id: cid, title: ch.title, sections: ch.sections.map((x, j) => { const os = old?.sections.find(y => y.title === x.title) || courseSecs(c).find(y => y.title === x.title); return { id: os?.id || `${cid}s${stamp}${j}`, title: x.title, points: x.points }; }) }; }) };
+      chapters: chs.map((ch, i) => {
+        const old = c.chapters.find(x => x.title === ch.title && !usedCh.has(x.id));
+        const cid = old?.id || `${c.id}c${stamp}${i}`;
+        usedCh.add(cid);
+        return { id: cid, title: ch.title, sections: ch.sections.map((x, j) => {
+          const os = old?.sections.find(y => y.title === x.title && !usedSec.has(y.id)) || allOldSecs.find(y => y.title === x.title && !usedSec.has(y.id));
+          const sid = os?.id || `${cid}s${stamp}${j}`;
+          usedSec.add(sid);
+          return { id: sid, title: x.title, points: x.points };
+        }) };
+      })
+    };
     Store.put('course/' + c.id, doc);
     for (const ch of c.chapters) { CHAPS.delete(ch.id); for (const sec of ch.sections) { SECS.delete(sec.id); for (const it of sec.items) ITEMS.delete(it.id); } }
     COURSES.delete(c.id); addCourse(doc, false);
     for (const k of Store.keys('sec/')) { const sec = SECS.get(k.slice(4)); if (sec && sec.course === c.id) { for (const it of Store.get(k).items || []) addItem(it, sec, false); applySecOrder(sec); } }
+    if (typeof resetFeedState === 'function') resetFeedState();
     s.close(); refresh(); toast('目录已更新');
   };
 }
 async function deleteCourse(c) {
   if (!await confirmBox('删除课程', `会删除「${c.title}」的全部内容和学习记录，不能撤销。`, '删除', true)) return;
   for (const ref of Object.values(c.assets || {})) Files.del(ref);
-  for (const sec of courseSecs(c)) { Store.drop('sec/' + sec.id); for (const it of sec.items) ITEMS.delete(it.id); SECS.delete(sec.id); delete S().sec[sec.id]; }
+  for (const sec of courseSecs(c)) {
+    Store.drop('sec/' + sec.id);
+    for (const it of sec.items) {
+      if (it.img && typeof Files !== 'undefined') Files.del(it.img);
+      ITEMS.delete(it.id);
+      delete S().stars?.[it.id];
+      delete S().notes?.[it.id];
+      delete S().hidden?.[it.id];
+    }
+    SECS.delete(sec.id); delete S().sec?.[sec.id];
+  }
   for (const pre of ['att/', 'ask/']) for (const k of Store.keys(pre)) { const d = Store.get(k), a = (d.a || []).filter(r => r.c !== c.id); if (a.length !== (d.a || []).length) { if (a.length) Store.put(k, { ...d, a }); else Store.drop(k); } }
   attReset(); Ask.list = null; Ask.ver++;
-  c.chapters.forEach(ch => CHAPS.delete(ch.id)); Store.drop('course/' + c.id); Store.drop('srs/' + c.id); Notes.of(c.id).forEach(n => Notes.del(n)); delete homeCfg().range[c.id]; COURSES.delete(c.id); delete plan().courses[c.id];
+  if (typeof MATS !== 'undefined') for (const m of MATS.values()) if (m.course === c.id) { delete m.course; saveMat(m); }
+  c.chapters.forEach(ch => CHAPS.delete(ch.id)); Store.drop('course/' + c.id); Store.drop('srs/' + c.id); Notes.of(c.id).forEach(n => Notes.del(n));
+  delete homeCfg().range[c.id]; delete S().cur?.[c.id]; delete S().reports?.[c.id]; delete S().hiddenCourses?.[c.id];
+  COURSES.delete(c.id); delete plan().courses[c.id];
+  if (typeof resetFeedState === 'function') resetFeedState();
   saveState(); go('library', {}, { tab: true }); toast('已删除');
 }

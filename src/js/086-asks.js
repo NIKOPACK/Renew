@@ -32,47 +32,13 @@ function askFromCard(it, text, label, att, wrong) {
 /* AI 对话：后台让分析模型判断是否在问学习内容、归到哪一节（只能从已有小节里选）、哪里不懂 */
 const bigrams = s => { const t = String(s || '').replace(/\s+/g, ''), out = new Set(); for (let i = 0; i + 2 <= t.length; i++) out.add(t.slice(i, i + 2)); return out; };
 function askCandidates(text, ctx) {
+  const ctxSet = new Set(Array.isArray(ctx) ? ctx : ctx ? [ctx] : []);
   const all = shownCourses().flatMap(c => courseSecs(c).map(s => ({ s, c, line: `${s.id} | ${c.title} | ${CHAPS.get(s.chap).title} · ${s.title}${s.points?.length ? '（' + s.points.slice(0, 4).join('、') + '）' : ''}` })));
   if (all.length <= 160) return all;
-  const q = bigrams(text), score = x => { let n = x.c.id === ctx ? 3 : 0; for (const b of bigrams(x.line)) if (q.has(b)) n++; return n; };
+  const q = bigrams(text), score = x => { let n = ctxSet.has(x.c.id) ? 3 : 0; for (const b of bigrams(x.line)) if (q.has(b)) n++; return n; };
   return all.map(x => [score(x), x]).sort((a, b) => b[0] - a[0]).slice(0, 120).map(x => x[1]);
 }
-function askPrompt(text, cands, hasImg) {
-  return `学生在学习 App 里问了 AI 一个问题。请判断它是不是在问学习内容（知识点、题目），并归到课程小节。
-- 问 App 怎么用、学习计划、进度、闲聊，study 为 false。
-- kind：concept 问概念或原理；problem 求解一道题；wrong 问自己为什么做错；compare 辨析两个概念；memory 要记忆方法；practice 要题练习。
-- sec 只能从下面的列表里选一个 id，没有明显对应的留空，不要硬选。
-- confusion 用不超过 30 字写出学生具体哪里不懂，看不出就留空。
-- 问题里${hasImg ? '（包括图片里）' : ''}有完整的题目时，prob 写出题干、选项和题目上给出的答案（没给就留空，不要自己解），否则为 null。
-只输出 JSON：{"study":true,"kind":"concept","topic":"不超过 20 字","confusion":"","sec":"","prob":null}
-
-小节列表：
-${cands.map(x => x.line).join('\n')}
-
-学生的问题：${String(text || '').slice(0, 2000) || '（见图片）'}`;
-}
-async function askFromChat(chat, um, text, att) {
-  if (!askOn() || !AI.A) return;
-  const imgs = attPayload(att).images, { fn } = AI.pick(imgs.length > 0); if (!fn) return;
-  const extra = attPayload(att).text.slice(0, 3000), cands = askCandidates(text + extra, chat.ctx);
-  try {
-    const j = await fn.json(askPrompt(text + extra, cands, imgs.length > 0), { cache: false, ...(imgs.length ? { images: imgs } : {}) });
-    if (!j || j.study === false) { um.ask = { no: 1 }; return; }
-    const sec = cands.some(x => x.s.id === j.sec) ? SECS.get(j.sec) : null, kind = ASK_KIND[j.kind] ? j.kind : 'concept';
-    const kps = sec && secKps(sec).length === 1 ? [secKps(sec)[0].id] : [];
-    const prob = j.prob && strv(j.prob.stem) ? { stem: strv(j.prob.stem).slice(0, 1500), options: (Array.isArray(j.prob.options) ? j.prob.options : []).map(strv).filter(Boolean).slice(0, 6), answer: strv(j.prob.answer).slice(0, 200) } : null;
-    const rec = askAdd({ id: newId('q'), t: um.t || Date.now(), src: 'chat', q: String(text || '').slice(0, 600), img: imgs.length ? 1 : 0, c: sec?.course || chat.ctx || '', s: sec?.id || '', kps, kind, topic: strv(j.topic).slice(0, 20), conf: strv(j.confusion).slice(0, 40), ...(prob ? { prob } : {}), by: 'ai', cid: chat.id });
-    um.ask = { rid: rec.id };
-  } catch { /* 分类失败不影响对话 */ }
-  finally { Chat.save(); if (Nav.stack[Nav.stack.length - 1]?.view === 'ai' && Chat.cur === chat.id) drawMsgs(); }
-}
 const askById = id => askAll().find(r => r.id === id);
-/* 对话里用户消息下方的小标签：显示归到了哪一节，点开可以改或标记为不算 */
-function askChip(m, i) {
-  const r = m.ask?.rid && askById(m.ask.rid); if (!r) return '';
-  const sec = SECS.get(r.s), k = ASK_KIND[r.kind] || ASK_KIND.concept;
-  return `<button class="askrec ${r.off ? 'off' : ''}" data-askrec="${r.id}">${ico(k[1])}${r.off ? '不计入' : esc(sec ? sec.title : '未归类')}</button>`;
-}
 function askMenu(id, after) {
   const r = askById(id); if (!r) return;
   menuSheet(r.topic || '提问', [
