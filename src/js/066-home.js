@@ -4,6 +4,7 @@
 const Daily = { pr: null, day: '', extra: 0, party: 0, wfeed: null }, TabY = {};
 /* 某门课从下一节开始往后的新内容：默认只推知识点，保持阅读连贯；若开启「首页穿插题目」则包含练习 */
 function freshItems(c, max, includeQ = !!homeCfg().practice) {
+  if (max <= 0) return [];
   const out = [], all = courseSecs(c), start = Math.max(0, all.indexOf(homeNextSec(c)));
   for (const sec of all.slice(start)) {
     if (!secInRange(sec)) continue;
@@ -509,6 +510,7 @@ function todaySheet() {
       <div><span class="rb">${ring(rGoal ? M.t.r / rGoal : 0, 46, 3.6, 'var(--good)')}${ico('review', '', 'fill')}</span><b>${M.t.r}<small>/${rGoal}</small></b><span>复习</span></div>
       <div><span class="rb">${ring(Math.min(1, sk / 7), 46, 3.6, 'var(--warn)')}${ico('flame', '', 'fill')}</span><b>${sk}<small> 天</small></b><span>连续打卡</span></div></div>
     <div class="gh" style="margin-top:4px"><b>今日任务</b><button class="link" data-plan>计划</button></div><div class="group">${rows.join('')}</div>
+    <button class="btn soft block" data-study-block>${ico('clock')}按时间安排学习</button>
     <div class="gh"><b>本周</b><button class="link" data-stats>学习记录</button></div>
     <div class="week">${days.map(x => `<div class="${x.k === today ? 'today' : ''} ${x.future ? 'future' : ''}" ${x.future ? '' : `data-wday="${x.k}" role="button" tabindex="0"`}><span>${WEEK[keyToDate(x.k).getDay()]}</span><span class="d" data-l="${x.l}">${keyToDate(x.k).getDate()}</span><span class="ckm ${x.ck ? 'on' : ''}"></span></div>`).join('')}</div>
     <div class="ck-sub">${esc(ckCaption)}</div>`);
@@ -520,6 +522,7 @@ function todaySheet() {
     if (b.dataset.rv) run(() => openReview(b.dataset.rv));
     else if (b.dataset.sec) run(() => startSection(b.dataset.sec));
     else if (b.dataset.course) run(() => go('course', { id: b.dataset.course }));
+    else if (b.hasAttribute('data-study-block')) run(studyBlockSheet);
     else if (b.hasAttribute('data-plan')) run(planSheet);
     else if (b.hasAttribute('data-stats')) run(() => go('review', { tab: 'records' }, { tab: true }));
     else if (b.dataset.wday) run(() => daySheet(b.dataset.wday));

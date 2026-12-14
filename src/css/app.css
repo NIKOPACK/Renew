@@ -1160,6 +1160,8 @@ body.dtl-on{overflow:hidden}
 .dtl-sc{flex:1;overflow-y:auto;overscroll-behavior:contain;outline:none;padding-top:calc(env(safe-area-inset-top,0px) + 50px)}
 .dtl-in{max-width:760px;margin:0 auto;padding:16px var(--pad) calc(40px + env(safe-area-inset-bottom,0px))}
 .dtl-k{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-3)}
+.dtl-k .ell{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dtl-k .num{flex:none;white-space:nowrap}
 .dtl .pt{margin-top:8px}
 .dtl-md{font-size:calc(var(--fs) * 1.05);line-height:1.78}
 
@@ -1893,3 +1895,50 @@ svg.ic{transform-origin:50% 50%}
   .cov-pct{font-size:30px}
   .kpr-card{padding:15px 16px}
 }
+
+/* 课程质量检查、教学属性和知识导航 */
+.course-audit,.teach-fields,.teach-info,.teach-links{min-width:0;overflow-wrap:anywhere}
+.audit-summary{padding:16px;border-radius:16px;background:var(--surface-2)}
+.audit-summary .small{margin:4px 0 14px}
+.audit-metric{display:grid;grid-template-columns:6em 1fr minmax(5em,auto);gap:10px;align-items:center;font-size:13px;margin-top:9px}
+.audit-metric .num{text-align:right}
+.course-audit .menu{margin-top:12px}
+.course-audit .menu .grow{min-width:0}
+.audit-msg{display:block;margin:4px 0}
+.audit-msg.error{color:var(--bad)}
+.teach-fields summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--accent);padding:8px 0}
+.teach-body{display:flex;flex-direction:column;gap:12px;padding:8px 0}
+.teach-fields .field,.teach-body .row{min-width:0}
+.teach-fields select{width:100%;max-width:100%}
+.teach-links,.teach-info{margin:12px 0;font-size:14px;line-height:1.6}
+.teach-links .chips{margin-top:6px}
+.teach-links .chip,.teach-fields .chip{max-width:100%;white-space:normal;height:auto;min-height:34px;overflow-wrap:anywhere}
+.teach-info ul{padding-left:1.3em;margin:4px 0}
+.gen-more{padding:0 12px 12px;font-size:14px;overflow-wrap:anywhere}
+.gen-more summary,#g-audit summary{color:var(--accent);cursor:pointer;line-height:2}
+#g-audit{overflow-wrap:anywhere}
+.block-plan{display:flex;flex-direction:column;gap:14px;min-width:0}
+.block-plan .field,.block-plan .rowi .grow{min-width:0;overflow-wrap:anywhere}
+.block-plan input[type=checkbox]{accent-color:var(--accent)}
+
+/* 知识关系图，连线中心与等宽节点的中心对齐 */
+.course-path{display:flex;flex-direction:column;gap:12px;min-width:0;overflow-wrap:anywhere}
+.course-path .grow{min-width:0}
+.course-path .rowi small,.path-node small{display:block;color:var(--ink-2);margin-top:4px;font-size:12px}
+.path-chart{display:flex;flex-direction:column;align-items:stretch;border-radius:var(--r-lg);padding:8px;background:var(--fill-2)}
+.path-caption{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:var(--ink-2);min-height:34px;padding:0 6px}
+.path-caption .link{font-size:13px;min-height:36px}
+.path-nodes{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column}
+.path-node,.path-target{padding:10px 6px;border-radius:var(--r-md);line-height:1.4;text-align:center;min-width:0}
+.path-node{font-size:14px;margin:0 3px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--border)}
+.path-node b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.path-node small[data-status="薄弱"],.path-warning{color:var(--bad)}
+.path-wires{width:100%;height:24px;fill:none;stroke:var(--accent);stroke-width:1.5;opacity:.64}
+.path-target{display:flex;flex-direction:column;align-items:center;gap:4px;align-self:center;width:78%;max-width:320px;background:var(--accent-deep);color:var(--accent-ink)}
+.path-target b{font-size:17px}
+.path-target span{display:flex;align-items:center;gap:4px;font-size:12px}
+.path-target .ic{width:14px;height:14px}
+.path-index{display:inline-grid;place-items:center;min-width:26px;height:26px;border-radius:50%;font-size:13px;background:var(--accent-soft);color:var(--accent)}
+.path-warning{font-size:14px;line-height:1.5}
+.course-path [data-path-plan]{margin-bottom:12px}
+.course-path .chip{height:auto;min-height:36px;max-width:100%;white-space:normal}

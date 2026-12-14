@@ -1,5 +1,6 @@
 /* ============ 启动 ============ */
 async function boot() {
+  renderTabbar(false); // 网络较慢时，载入课程期间也能显示导航文字。
   const contentP = fetchBuiltinContent(); contentP.catch(() => {}); // 与存储初始化并行预取课程数据
   await Platform.init();
   const aiP = AI.init(), fP = Files.ready = Files.init();
@@ -19,7 +20,11 @@ async function boot() {
   catch (e) { $('#view').innerHTML = `<div class="loading is-err">课程数据加载失败（${esc(e.message || e)}），请检查网络后刷新。</div>`; return; }
   for (const c of COURSES.values()) coursePlan(c.id);
   loadMats();
-  for (const j of jobs()) if (j.status === 'running') { j.status = 'paused'; j.steps.forEach(x => { if (x.st === 'run') x.st = 'wait'; }); saveJob(j); }
+  for (const j of jobs()) if (j.status === 'running') {
+    for (const step of j.steps) if (step.st === 'run') step.st = step.draft ? 'draft' : 'wait';
+    j.status = jobStatus(j);
+    saveJob(j);
+  }
   fP.then(() => { if (Nav.stack[Nav.stack.length - 1]?.view === 'materials') refresh(); });
   if (Store.note) setTimeout(() => toast(Store.note), 800);
   $$('.tabbar button').forEach(b => b.onclick = () => { if (Nav.tab === b.dataset.tab && Nav.stack.length === 1) { IconFx.play($('.ic', b)); return scrollTo({ top: 0, behavior: Motion.scroll() }); } go(b.dataset.tab, {}, { tab: true }); });
@@ -31,6 +36,6 @@ async function boot() {
   Nav.stack = [{ view: 'today' }]; render(true);
   if (Platform.needConsent && P().legal !== LEGAL.ver) legalGate();
   Platform.started();
-  aiP.then(() => { const vw = Nav.stack[Nav.stack.length - 1].view; if (vw === 'ai') refresh(); });
+  aiP.then(() => { if (Nav.stack[Nav.stack.length - 1].view === 'ai') { rememberChatDraft(); refresh(); } });
 }
 boot();

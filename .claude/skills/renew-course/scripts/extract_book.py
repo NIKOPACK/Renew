@@ -1060,6 +1060,8 @@ def _parse_course_cards(course_path):
     cards = []
     cur = None
     in_pr = False
+    section = 0
+    with_practice = set()
     fence = False
 
     def close():
@@ -1089,7 +1091,7 @@ def _parse_course_cards(course_path):
                 second.append(ln); continue
             body.append(ln)
         cards.append({
-            't': t, 'title': cur['title'], 'alias': cur['alias'],
+            't': t, 'title': cur['title'], 'alias': cur['alias'], 'id': cur.get('id'), 'sec': section,
             'q': '\n'.join(body).strip(),
             'd': '\n'.join(second).strip() if t == 'kp' else '',
             'x': '\n'.join(expl).strip(),
@@ -1103,12 +1105,16 @@ def _parse_course_cards(course_path):
             fence = not fence
         if not fence and ln.startswith('#!'):
             continue
+        if not fence and cur and re.match(r'^@(id|type|difficulty|minutes|objective|source|level|requires|related)(?:\s|$)', ln, re.I):
+            if ln.lower().startswith('@id '):
+                cur['id'] = ln[4:].strip()
+            continue
         if not fence and re.match(r'^@kp(?:\s+|$)', ln, re.I) and cur and cur['t'] != 'kp':
             cur['lines'].append(ln); continue
         if not fence and ln.startswith('@practice'):
-            close(); in_pr = True; continue
-        if not fence and (ln.startswith('@section') or ln.startswith('@chapter') or re.match(r'^#{1,2}\s+\S', ln)):
-            close(); in_pr = False; continue
+            close(); in_pr = True; with_practice.add(section); continue
+        if not fence and (ln.startswith(('@section', '@chapter', '@course')) or re.match(r'^#{1,2}\s+\S', ln)):
+            close(); in_pr = False; section += 1; continue
         if not fence and ln.startswith('@'):
             close(); continue
         if not fence and ln.startswith('::'):
@@ -1130,28 +1136,40 @@ def _parse_course_cards(course_path):
             cur['lines'].append(ln)
     close()
 
-    # 解析关联关系（含随堂小测自动关联前序 ::kp）
+    # 支持未合稿的小节片段。匹配顺序与 build_content.py 和应用一致，重名不猜测。
     kps = [c for c in cards if c['t'] == 'kp']
-    by_key = {}
+    by_id, by_alias, by_local, by_title = {}, {}, {}, {}
+
+    def norm(name):
+        return re.sub(r'\s+', ' ', name.strip()).lower()
+
+    def add(index, key, idx):
+        index[key] = idx if key not in index else None
+
     for idx, k in enumerate(kps):
+        if k['id']:
+            add(by_id, k['id'], idx)
         if k['title']:
-            by_key.setdefault(k['title'].strip(), idx)
-            by_key.setdefault(re.sub(r'\s+', ' ', k['title'].strip()).lower(), idx)
+            add(by_title, norm(k['title']), idx)
+            add(by_local, (k['sec'], norm(k['title'])), idx)
         if k['alias']:
-            by_key.setdefault(k['alias'].lower(), idx)
+            add(by_alias, norm(k['alias']), idx)
     linked_counts = [0] * len(kps)
-    last_kp_idx = None
+    last_kp_idx = -1
     q_linked = 0
     for c in cards:
         if c['t'] == 'kp':
-            last_kp_idx = kps.index(c)
+            last_kp_idx += 1
             continue
+        if c['sec'] not in with_practice:
+            c['pr'] = True
         matched = set()
         for r in c['kp_refs']:
-            idx = by_key.get(r) or by_key.get(r.lower()) or by_key.get(re.sub(r'\s+', ' ', r).lower())
+            title = norm(r)
+            idx = by_id.get(r, by_alias.get(title, by_local.get((c['sec'], title), by_title.get(title))))
             if idx is not None:
                 matched.add(idx)
-        if not matched and not c['pr'] and last_kp_idx is not None:
+        if not c['kp_refs'] and not c['pr'] and last_kp_idx >= 0 and kps[last_kp_idx]['sec'] == c['sec']:
             matched.add(last_kp_idx)
         if matched:
             q_linked += 1

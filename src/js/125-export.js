@@ -1,8 +1,20 @@
 /* ============ 导出 ============ */
-const stripItem = it => { const o = {}; for (const k of ['id', 't', 'title', 'imp', 'q', 'd', 'o', 'a', 'x', 'st', 'pr', 'src', 'of', 'unk', 'kps', 'kpsBy']) if (it[k] !== undefined) o[k] = it[k]; return o; };
-function courseKpTitleMap(cOrSec) {
+const stripItem = it => {
+  const o = {};
+  for (const k of ['id', 't', 'title', 'imp', 'q', 'd', 'o', 'a', 'x', 'st', 'pr', 'src', 'of', 'unk', 'kpsBy']) if (it[k] !== undefined) o[k] = it[k];
+  const lines = cardMetaLines(it).map(line => CARD_ATTR.exec(line)).filter(Boolean);
+  const meta = cardAttributes(it.t, lines).attrs.meta;
+  if (meta) o.meta = meta;
+  for (const key of it.t === 'kp' ? ['requires', 'related'] : ['kps']) {
+    const refs = cardRefs(it[key]), missing = cardRefs(it.unresolved?.[key]);
+    if (refs.length) o[key] = refs;
+    if (missing.length) (o.unresolved ||= {})[key] = missing;
+  }
+  return o;
+};
+function courseKpRefMap(cOrSec) {
   const m = new Map();
-  const add = list => { for (const it of list || []) if (it?.t === 'kp' && it.id && it.title) m.set(it.id, it.title); };
+  const add = list => { for (const it of list || []) if (it?.t === 'kp' && it.id) m.set(it.id, cardKey(it.id) || it.title); };
   if (Array.isArray(cOrSec?.chapters)) {
     for (const ch of cOrSec.chapters) for (const s of ch.sections || []) add(SECS.get(s.id) ? secItems(s) : s.items);
   } else if (cOrSec) add(SECS.get(cOrSec.id) ? secItems(cOrSec) : cOrSec.items);
@@ -25,7 +37,7 @@ function coursePack(c, withProg) {
     }
   }
   const hasV2 = !!(course.cover || course.icon || course.author || course.source || Object.keys(assets).length);
-  const pack = { format: 'renew-course', v: hasV2 ? 2 : 1, exportedAt: new Date().toISOString(), course };
+  const pack = { format: 'renew-course', v: courseFormatVersion(course, hasV2 ? 2 : 1), exportedAt: new Date().toISOString(), course };
   if (Object.keys(assets).length) pack.assets = assets;
   if (withProg) { pack.progress = {}; for (const s of courseSecs(c)) for (const it of secItems(s)) { const st = getSt(it); if (st) pack.progress[it.id] = st; } }
   return pack;
@@ -43,7 +55,7 @@ async function coursePackWithAssets(c, withProg) {
       assets[k] = { type: blob.type || 'image/jpeg', data: await blobToB64(blob) };
     } catch {}
   }
-  if (Object.keys(assets).length) { pack.v = 2; pack.assets = assets; }
+  if (Object.keys(assets).length) { pack.v = Math.max(pack.v, 2); pack.assets = assets; }
   return pack;
 }
 const texForAnki = s => String(s || '').replace(/\$\$([\s\S]+?)\$\$/g, '\\[$1\\]').replace(/\$([^$\n]+?)\$/g, '\\($1\\)');
@@ -71,7 +83,7 @@ function ankiTSV(c) {
   }
   return rows.join('\n');
 }
-function sectionDSL(s, kpMap = courseKpTitleMap(s)) {
+function sectionDSL(s, kpMap = courseKpRefMap(s)) {
   const learn = learnItems(s), prac = practiceItems(s);
   const parts = learn.map(it => itemToDSL(it, kpMap));
   // 若存在随堂小测（learn 中有题目）或存在本节练习，显式写出 @practice，保证导出再导入时学习/练习划分无损还原
@@ -79,7 +91,7 @@ function sectionDSL(s, kpMap = courseKpTitleMap(s)) {
   return parts.join('\n\n');
 }
 function courseDSL(c) {
-  const kpMap = courseKpTitleMap(c);
+  const kpMap = courseKpRefMap(c);
   const head = [`@course ${c.id} | ${c.title} | ${c.color} | ${c.cat} | ${c.desc || ''}`];
   if (c.cover) head.push(`@cover ${c.cover}`);
   if (c.icon) head.push(`@icon ${c.icon}`);
@@ -88,7 +100,7 @@ function courseDSL(c) {
   return [head.join('\n'), ...c.chapters.map(ch => [`\n@chapter ${ch.id} | ${ch.title}`, ...ch.sections.map(s => { const body = sectionDSL(s, kpMap); return body ? `@section ${s.title}\n\n${body}` : `@section ${s.title}`; })].join('\n'))].join('\n');
 }
 function courseSourceMD(c) {
-  const kpMap = courseKpTitleMap(c);
+  const kpMap = courseKpRefMap(c);
   const yq = s => JSON.stringify(String(s ?? ''));
   const fm = ['---', `id: ${c.id}`, `title: ${yq(c.title)}`, `color: ${yq(c.color)}`, `cat: ${yq(c.cat)}`, `desc: ${yq(c.desc || '')}`];
   if (c.cover) fm.push(`cover: ${yq(c.cover)}`);
@@ -130,7 +142,7 @@ async function courseZipBlob(c, withProg = false) {
   mapCourseMedia(cloned, raw => raw.startsWith('asset:') && expAssets.has(raw.slice(6)) ? expAssets.get(raw.slice(6)).path : raw);
   const courseMd = courseSourceMD(cloned);
   const pack = coursePack(c, withProg);
-  pack.v = 2;
+  pack.v = Math.max(pack.v, 2);
   pack.mdSig = h36(courseMd);
   if (expAssets.size) {
     pack.assets = { ...(pack.assets || {}) };

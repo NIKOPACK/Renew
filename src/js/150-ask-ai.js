@@ -14,7 +14,7 @@ const AskMem = {
 /* 把 AI 回复转为可保存的卡片：已是 DSL 直接解析；含「答案：」拆成练习题；否则转为知识点卡 */
 function replyToCards(text, it, sid) {
   const src = String(text || '').trim();
-  if (/^::\s*(kp|choice|multi|tf|qa|cloze|think|note)\b/m.test(src)) return parseDSL(src, sid, 'a');
+  if (/^::\s*(kp|choice|multi|tf|qa|cloze|think|note)\b/m.test(src)) return parseSectionDSL(src, SECS.get(sid), 'a');
   const m = src.match(/^([\s\S]+?)\n+(?:\*\*|###?\s*)?答案[：:]\s*([\s\S]+)$/);
   if (m) {
     const q = m[1].replace(/^\s*(?:\*\*)?(?:类似题|练习题|题目)[：:\s]*(\*\*)?\s*/i, '').trim();
@@ -134,7 +134,7 @@ function aiChatSheet({ title, head = '', sys, chips = [], chipsOnce = false, pla
     const guard = typeof AgentGuard !== 'undefined' ? AgentGuard.check(text, Date.now(), { hasAtt: att.length > 0, fresh: turns.length === 0 }) : { ok: true };
     if (!guard.ok) { toast(guard.msg); return; }
     if (!AI.ready) await AI.init();
-    const prob = !AI.ok ? (aiConfigProblem(AI_CFG) || { code: 'no_key', msg: Platform.aiNeed }) : aiConfigProblem(AI.fn?.cfg);
+    const prob = AI.chatProblem();
     if (prob) { if (Platform.aiConfigurable) { AI.require(); return; } copyText(sys() + '\n\n' + text, AI.need + '。已复制问题，可以粘贴到任意 AI'); return; }
     if (typeof AgentGuard !== 'undefined') AgentGuard.record();
     const pay = attPayload(att);

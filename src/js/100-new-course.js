@@ -163,7 +163,9 @@ function editOutlineSheet(c) {
   };
 }
 async function deleteCourse(c) {
-  if (!await confirmBox('删除课程', `会删除「${c.title}」的全部内容和学习记录，不能撤销。`, '删除', true)) return;
+  if (!await confirmBox('删除课程', `会删除「${c.title}」的全部内容、整理草稿和学习记录，不能撤销。`, '删除', true)) return;
+  if (typeof Runner !== 'undefined' && Runner.job?.course === c.id) Runner.pause();
+  for (const k of Store.keys('job/')) if (Store.get(k)?.course === c.id) Store.drop(k);
   for (const ref of Object.values(c.assets || {})) Files.del(ref);
   for (const sec of courseSecs(c)) {
     Store.drop('sec/' + sec.id);

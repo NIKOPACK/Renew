@@ -75,6 +75,8 @@ function viewCourse({ id }) {
     if (cov) { cov.style.cursor = 'pointer'; cov.title = '设置封面'; cov.onclick = () => courseCoverSheet(c); }
   }
   $('#cmore').onclick = () => menuSheet(c.title, [
+    { icon: 'network', label: '知识关系图', run: () => coursePathSheet(c) },
+    { icon: 'list', label: '课程质量检查', run: () => courseAuditSheet(c) },
     { icon: 'download', label: '导出', run: () => exportSheet(c) },
     !c.builtin && c.remote?.url && { icon: 'web', label: '从网络更新', run: () => updateRemoteCourse(c) },
     { icon: 'target', label: cp.on ? '移出今日任务' : '加入今日任务', run: () => { cp.on = !cp.on; saveState(); refresh(); } },
@@ -678,8 +680,13 @@ const MAT_COLOR = { pdf: '#c43d3d', images: '#1f8a4c', text: '#1d5bd6' };
 const matBadge = (m, lg) => docBadge(m.kind === 'pdf' ? 'PDF' : m.kind === 'images' ? 'IMG' : (m.ext || 'TXT').toUpperCase().slice(0, 4), MAT_COLOR[m.kind] || '#6e7582', lg);
 function jobCard(j) {
   const p = jobProg(j), running = Runner.job?.id === j.id, c = COURSES.get(j.course), cur = j.steps.find(x => x.st === 'run');
-  return `<div class="rowi" style="flex-wrap:wrap;align-items:center"><span style="position:relative;width:40px;height:40px;flex:none">${ring(p.t ? p.d / p.t : 0, 40, 4, running ? 'var(--accent)' : j.status === 'done' ? 'var(--good)' : 'var(--warn)')}</span><span class="grow"><div class="t">${esc(j.title)}</div><div class="m">${running && cur ? `正在整理 ${esc(SECS.get(cur.sec)?.title || '')}` : j.status === 'done' ? '已完成' : '已暂停'} · ${p.d}/${p.t} 节 · ${p.items} 个内容${p.err ? ` · ${p.err} 节失败` : ''}</div></span>
-  ${running ? `<button class="btn sm" data-jpause>暂停</button>` : j.status !== 'done' ? `<button class="btn sm soft" data-jrun="${j.id}">${p.d ? '继续' : '开始'}</button>` : c ? `<button class="btn sm soft" data-jcourse="${esc(c.id)}">查看</button>` : ''}
+  const drafts = j.steps.filter(x => x.st === 'draft').length, error = j.steps.find(x => x.st === 'err');
+  const status = running && cur ? `正在整理 ${SECS.get(cur.sec)?.title || ''}${cur.total ? ' · 已生成 ' + (cur.parts?.length || 0) + '/' + cur.total + ' 批' : ''}`
+    : j.status === 'done' ? '已完成' : j.status === 'review' ? '待核对' : '已暂停';
+  return `<div class="rowi" style="flex-wrap:wrap;align-items:center"><span style="position:relative;width:40px;height:40px;flex:none">${ring(p.t ? p.d / p.t : 0, 40, 4, running ? 'var(--accent)' : j.status === 'done' ? 'var(--good)' : 'var(--warn)')}</span><span class="grow" style="min-width:120px;overflow-wrap:anywhere"><div class="t">${esc(j.title)}</div><div class="m">${esc(status)} · 已入库 ${p.d}/${p.t} 节 · ${p.items} 个内容${p.err ? ` · ${p.err} 节失败` : ''}</div>
+  ${error ? `<div class="m" style="color:var(--bad)">${esc(SECS.get(error.sec)?.title || '')} · ${esc(error.msg)}</div>` : ''}</span>
+  ${!running && drafts ? `<button class="btn sm soft" data-jpreview="${j.id}">核对 ${drafts} 节</button>` : ''}
+  ${running ? `<button class="btn sm" data-jpause>暂停</button>` : j.status === 'review' ? '' : j.status !== 'done' ? `<button class="btn sm soft" data-jrun="${j.id}">${p.d || p.err || drafts ? '继续' : '开始'}</button>` : c ? `<button class="btn sm soft" data-jcourse="${esc(c.id)}">查看</button>` : ''}
   ${!running ? `<button class="ibtn" data-jdel="${j.id}" aria-label="删除任务" style="color:var(--ink-3)">${ico('trash')}</button>` : ''}</div>`;
 }
 /* ---- 课程资料：只列出与这门课关联的资料（整理进这门课的资料及其整理任务） ---- */

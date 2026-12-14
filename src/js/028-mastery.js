@@ -39,7 +39,7 @@ function betaQ(p, a, b) {
 }
 
 /* --- 证据汇总 & 知识点↔题目关联 --- */
-const kpsOf = it => (it?.kps || []).filter(id => { const k = ITEMS.get(id); return k && k.t === 'kp' && visible(k); });
+const kpsOf = it => (it?.kps || []).filter(id => { const k = ITEMS.get(id); return k && k.t === 'kp' && (!it.course || it.course === k.course) && visible(k); });
 function kpTitleTokens(title) {
   const s = String(title || '').replace(/^\d+(?:\.\d+)*\s*/, '').trim();
   if (!s) return [];
@@ -50,6 +50,8 @@ function kpTitleTokens(title) {
 }
 const itemSearchText = it => `${it.title || ''} ${it.q || ''} ${(it.o || []).join(' ')} ${it.x || ''}`.toLowerCase();
 function inferKpIdsForQ(qIt, sec) {
+  // 指定过目标却找不到它时，等待作者修复，避免把作答结果归给同节的其他知识点。
+  if (qIt.unresolved?.kps?.length || qIt.kps?.length) return [];
   const kps = secKps(sec);
   if (!kps.length) return [];
   if (kps.length === 1) return [kps[0].id];

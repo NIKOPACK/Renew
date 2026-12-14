@@ -16,7 +16,7 @@
   6) 生成可直接托管在 GitHub 仓库或静态站点的课程目录（catalog.json + 每门课一个 .renew.zip / .renew.json）：
      python3 scripts/build_content.py --catalog 输出目录 [--format zip|json] [--title 仓库名称] [--external-assets] 路径 [路径 ...]
 
-DSL v2（完整说明见 docs/content-format.md）:
+DSL v3（完整说明见 docs/content-format.md）:
   支持 YAML Frontmatter（id/title/color/cat/desc/cover/icon/author/source）+ Markdown 标题（# 章 {#id} / ## 节），
   以及经典 @course / @cover / @icon / @meta / @chapter / @section / @practice 指令，完全向下兼容。
 """
@@ -50,7 +50,8 @@ HEX_COLOR = re.compile(r'^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a
 SAFE_ID = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
 TYPES = ('kp', 'choice', 'multi', 'tf', 'qa', 'cloze', 'think')
 VIZ_LANGS = {'plot', 'graph', 'tree', 'cells', 'seq'}
-SLIDER_RESERVED = {'x', 'e', 'pi', 'sin', 'cos', 'tan', 'exp', 'ln', 'log', 'log2', 'sqrt', 'abs', 'min', 'max', 'floor', 'ceil'}
+# 与 src/js/032-viz.js 中的 RESERVED 保持一致。
+SLIDER_RESERVED = set('x n t e pi sin cos tan asin acos atan exp ln log lg log2 log10 sqrt abs floor ceil round min max pow sign sinh cosh tanh'.split())
 IMG_EXT_MIME = {
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
@@ -94,7 +95,12 @@ def parse_frontmatter(lines):
             continue
         k = m.group(1).lower()
         v = m.group(2).strip()
-        if (v.startswith('"') and v.endswith('"')) or (v.startswith("'") and v.endswith("'")):
+        if v.startswith('"') and v.endswith('"'):
+            try:
+                v = json.loads(v)
+            except json.JSONDecodeError:
+                v = v[1:-1]
+        elif v.startswith("'") and v.endswith("'"):
             v = v[1:-1]
         if k == 'category':
             k = 'cat'
@@ -176,7 +182,7 @@ def check_rich_text(text, loc, warnings, src_dir=None, errors=None):
                     elif fence_lang == 'plot':
                         for fl in body:
                             m = re.match(r'^slider\s+([a-zA-Z_]\w*)\b', fl)
-                            if m and m.group(1) in SLIDER_RESERVED:
+                            if m and (m.group(1) in SLIDER_RESERVED or re.fullmatch(r'[fI]\d+', m.group(1))):
                                 warnings.append(f'{loc}: plot slider 变量名「{m.group(1)}」是保留字')
                 fence = False
                 fence_lang = ''
@@ -228,60 +234,119 @@ def norm_kp_ref(s):
     return re.sub(r'\s+', ' ', str(s or '').strip()).lower()
 
 
+CARD_ATTR = re.compile(r'^@(id|type|difficulty|minutes|objective|source|level|requires|related)(?:\s+(.*))?$', re.I)
+CARD_ID = re.compile(r'^[a-zA-Z0-9_-]{1,128}$')
+RESERVED_IDS = set('__proto__ constructor hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf __defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__'.split())
+KP_KINDS = {'concept', 'formula', 'algorithm', 'mechanism', 'contrast', 'theorem', 'structure'}
+
+
+def card_attributes(t, attrs, loc):
+    out, meta = {}, {}
+    for attr in attrs:
+        key, val = attr.group(1).lower(), (attr.group(2) or '').strip()
+        if key == 'id' and CARD_ID.fullmatch(val) and val not in RESERVED_IDS and 'id' not in out:
+            out['id'] = val
+        elif key == 'type' and t == 'kp' and val in KP_KINDS:
+            meta['type'] = val
+        elif key == 'difficulty' and re.fullmatch('[1-5]', val):
+            meta['difficulty'] = int(val)
+        elif key == 'minutes' and re.fullmatch('[1-9][0-9]{0,3}', val) and int(val) <= 1440:
+            meta['estimatedMinutes'] = int(val)
+        elif key == 'level' and t != 'kp' and re.fullmatch('L[1-5]', val):
+            meta['level'] = val
+        elif key == 'source' and val:
+            meta['source'] = val
+        elif key == 'objective' and t == 'kp' and val:
+            meta.setdefault('objectives', []).append(val)
+        elif key in ('requires', 'related') and t == 'kp' and val.strip('|｜ '):
+            out.setdefault(key, []).extend(x.strip() for x in re.split('[|｜]', val) if x.strip())
+        else:
+            raise ValueError(f'{loc}: @{key} 无效或不适用于此卡片：{val}')
+    if meta:
+        out['meta'] = meta
+    return out
+
+
+def course_version(c, fallback):
+    return 3 if any(it.get('meta') or it.get('requires') or it.get('related') or it.get('unresolved')
+                    for ch in c['chapters'] for s in ch['sections'] for it in s['items']) else fallback
+
+
 def build_kp_lookup(kps):
-    by_id, by_alias, by_title, by_norm = {}, {}, {}, {}
+    by_id, by_alias, by_title = {}, {}, {}
     for k in kps:
-        if k.get('t') != 'kp':
-            continue
-        kid = k.get('id')
-        if kid:
-            by_id[kid] = kid
-        alias = k.get('_kp_alias')
-        if alias:
-            by_alias[alias.lower()] = kid
-        t = str(k.get('title') or '').strip()
-        if t:
-            by_title.setdefault(t, kid)
-            nt = norm_kp_ref(t)
-            if nt:
-                by_norm.setdefault(nt, kid)
-    def lookup(ref):
+        kid = k['id']
+        by_id[kid] = kid
+        for idx, field in [(by_alias, '_kp_alias'), (by_title, 'title')]:
+            key = norm_kp_ref(k.get(field))
+            if key:
+                idx[key] = kid if idx.get(key, kid) == kid else None
+
+    def lookup(ref, local=None):
         r = str(ref or '').strip()
-        if not r:
-            return None
-        return by_id.get(r) or by_alias.get(r.lower()) or by_title.get(r) or by_norm.get(norm_kp_ref(r))
-    return lookup
+        n = norm_kp_ref(r)
+        if r in by_id:
+            return by_id[r]
+        if n in by_alias:
+            return by_alias[n]
+        if local is not None and n in local:
+            return local[n]
+        return by_title.get(n)
+    return lookup, by_title
 
 
 def resolve_course_kps(c, warnings=None):
     all_kps = [it for ch in c['chapters'] for sec in ch['sections'] for it in sec['items'] if it['t'] == 'kp']
-    course_lookup = build_kp_lookup(all_kps)
+    course_lookup, _ = build_kp_lookup(all_kps)
     for ch in c['chapters']:
         for sec in ch['sections']:
-            sec_kps = [it for it in sec['items'] if it['t'] == 'kp']
-            sec_lookup = build_kp_lookup(sec_kps)
+            _, local = build_kp_lookup([it for it in sec['items'] if it['t'] == 'kp'])
             last_kp = None
             for it in sec['items']:
-                if it['t'] == 'kp':
+                kp = it['t'] == 'kp'
+                if kp:
                     last_kp = it
-                    continue
-                refs = it.pop('_kp_refs', None)
-                if refs:
-                    kps = []
-                    loc = it.get('_src_loc') or f"{c['id']}/{sec['id']}"
-                    for r in refs:
-                        kid = sec_lookup(r) or course_lookup(r)
-                        if kid:
-                            if kid not in kps:
-                                kps.append(kid)
-                        elif warnings is not None:
-                            warnings.append(f"{loc}: 找不到关联知识点「{r}」")
-                    if kps:
-                        it['kps'] = kps
-                elif not it.get('pr') and last_kp and not it.get('kps'):
+                elif not it.get('pr') and last_kp and not it.get('_kp_refs'):
                     it['kps'] = [last_kp['id']]
+                for field in (['requires', 'related'] if kp else ['kps']):
+                    refs = it.pop('_kp_refs' if field == 'kps' else field, [])
+                    for ref in dict.fromkeys(refs):
+                        kid = course_lookup(ref, local)
+                        if kid:
+                            if kid not in it.setdefault(field, []):
+                                it[field].append(kid)
+                        else:
+                            it.setdefault('unresolved', {}).setdefault(field, []).append(ref)
+                            if warnings is not None:
+                                loc = it.get('_src_loc') or f"{c['id']}/{sec['id']}"
+                                warnings.append(f"{loc}: 找不到唯一的关联知识点「{ref}」({field})")
     for k in all_kps:
         k.pop('_kp_alias', None)
+
+
+def audit_course(c, errors, warnings):
+    from graphlib import CycleError, TopologicalSorter
+    items = [it for ch in c['chapters'] for sec in ch['sections'] for it in sec['items']]
+    kps = {it['id']: it for it in items if it['t'] == 'kp'}
+    covered = set()
+    for it in items:
+        loc = it.get('_src_loc', it['id'])
+        if it['t'] == 'kp':
+            if it['id'] in it.get('related', []):
+                errors.append(f"{loc}: 相关知识不能指向自己")
+            if it.get('unresolved'):
+                errors.append(f"{loc}: 前置或相关知识引用无效")
+        elif it.get('kps'):
+            covered.update(it['kps'])
+        else:
+            warnings.append(f"{loc}: 练习未关联知识点")
+    for kid, kp in kps.items():
+        if kid not in covered:
+            warnings.append(f"{kp.get('_src_loc', kid)}: 知识点「{kp.get('title', kid)}」没有关联练习")
+    try:
+        TopologicalSorter({kid: kp.get('requires', []) for kid, kp in kps.items()}).prepare()
+    except CycleError as exc:
+        errors.append(f"{c['id']}: 前置知识循环 " + ' → '.join(reversed(exc.args[1])))
 
 
 def finish(card, ids, where, src_loc=None, warnings=None, errors=None):
@@ -289,9 +354,14 @@ def finish(card, ids, where, src_loc=None, warnings=None, errors=None):
     src_dir = card.get('_src_dir')
     loc = src_loc or where
     body, opts, ans, expl, steps, second, kp_refs = [], [], None, [], [], [], []
+    attrs = []
     mode = 'body'; fence = False
     for ln in lines:
         if ln.strip().startswith('```'): fence = not fence
+        attr = CARD_ATTR.match(ln) if not fence else None
+        if attr:
+            attrs.append(attr)
+            continue
         km = re.match(r'^@kp\s+(.+)$', ln, re.I) if (not fence and t != 'kp') else None
         if km:
             for r in re.split(r'[|｜]', km.group(1)):
@@ -320,7 +390,7 @@ def finish(card, ids, where, src_loc=None, warnings=None, errors=None):
             ans += '\n' + ln; continue
         body.append(ln)
     q = '\n'.join(body).strip()
-    out = {'id': None, 't': t}
+    out = {'t': t, **card_attributes(t, attrs, loc)}
     if card.get('title'): out['title'] = card['title']
     if card.get('imp'): out['imp'] = min(3, card['imp'])
     if card.get('_kp_alias'): out['_kp_alias'] = card['_kp_alias']
@@ -371,6 +441,11 @@ def finish(card, ids, where, src_loc=None, warnings=None, errors=None):
         for idx_o, opt in enumerate(out.get('o') or []):
             check_rich_text(opt, f'{loc}(选项{chr(65 + idx_o)})', warnings, src_dir, errors)
     key = where + t + (card.get('title') or q.split('\n')[0])
+    if 'id' in out:
+        if out['id'] in ids:
+            raise ValueError(f"{loc}: 卡片 ID 重复：{out['id']}")
+        ids.add(out['id'])
+        return out
     cid = where + '-' + h36(key)
     n = 2
     while cid in ids:
@@ -616,6 +691,7 @@ def parse_files(paths, collect_errors=False):
         if c.get('cover') and c.get('_cover_dir'):
             validate_media_ref(c['cover'], c['_cover_dir'], c.get('_cover_loc', c['id']), errors, warnings if collect_errors else None)
         finalize(c, warnings if collect_errors else None)
+        audit_course(c, errors, warnings)
     return courses, errors, warnings
 
 
@@ -860,9 +936,13 @@ def item_to_dsl(it, kp_titles=None):
             lines.append('>> ' + st)
         if it.get('a'):
             lines.append('= ' + it['a'])
-    if t != 'kp' and it.get('kps'):
+    for field in ('requires', 'related'):
+        refs = it.get(field, []) + it.get('unresolved', {}).get(field, [])
+        if refs:
+            lines.append('@' + field + ' ' + ' | '.join(refs))
+    if t != 'kp' and (it.get('kps') or it.get('unresolved', {}).get('kps')):
         names = []
-        for kid in it['kps']:
+        for kid in it.get('kps', []) + it.get('unresolved', {}).get('kps', []):
             nm = (kp_titles or {}).get(kid) or kid
             if nm and nm not in names:
                 names.append(nm)
@@ -870,6 +950,14 @@ def item_to_dsl(it, kp_titles=None):
             lines.append('@kp ' + ' | '.join(names))
     if it.get('x'):
         lines.append('?? ' + it['x'])
+    if CARD_ID.fullmatch(it.get('id', '')) and it['id'] not in RESERVED_IDS:
+        lines.append('@id ' + it['id'])
+    meta = it.get('meta', {})
+    for key in ['type', 'difficulty', 'estimatedMinutes', 'level', 'source']:
+        if meta.get(key):
+            lines.append('@' + ('minutes' if key == 'estimatedMinutes' else key) + ' ' + str(meta[key]))
+    for goal in meta.get('objectives', []):
+        lines.append('@objective ' + goal)
     return '\n'.join(lines)
 
 
@@ -887,7 +975,7 @@ def section_dsl(sec, kp_titles=None):
 def course_source_md(c, asset_paths=None):
     c_md = copy.deepcopy(c)
     kp_titles = {
-        it['id']: it['title']
+        it['id']: it['id'] if CARD_ID.fullmatch(it['id']) else it['title']
         for ch in c_md.get('chapters') or []
         for s in ch.get('sections') or []
         for it in s.get('items') or []
@@ -951,7 +1039,7 @@ def write_zip_pack(out_path, c, resolved_assets):
     course_md = course_source_md(c, asset_paths)
     pack = {
         'format': 'renew-course',
-        'v': 2,
+        'v': course_version(c, 2),
         'exportedAt': now,
         'mdSig': h36(course_md),
         'course': c,
@@ -995,7 +1083,7 @@ def build_pack_dict(c, resolved_assets, out_json_path, ext_assets_dir=None):
     has_v2 = bool(c.get('cover') or c.get('icon') or c.get('author') or c.get('source') or assets_out)
     pack = {
         'format': 'renew-course',
-        'v': 2 if has_v2 else 1,
+        'v': course_version(c, 2 if has_v2 else 1),
         'exportedAt': now,
         'course': c,
     }
@@ -1282,10 +1370,13 @@ def parse_img_opts(args, allow_ext_dir=False):
 
 if __name__ == '__main__':
     args = sys.argv[1:]
+    if '--help' in args or '-h' in args:
+        print(__doc__)
+        sys.exit(0)
     if args and args[0] == '--check':
         strict = '--strict' in args[1:]
         inputs = [a for a in args[1:] if a != '--strict']
-        sys.exit(run_check(inputs, strict=strict))
+        sys.exit(run_check(inputs or ['content'], strict=strict))
     if args and args[0] == '--unpack':
         if len(args) < 3:
             print('用法：python3 scripts/build_content.py --unpack 输出目录 课程包路径', file=sys.stderr)
@@ -1323,14 +1414,28 @@ if __name__ == '__main__':
         ext_dir = ext_a if isinstance(ext_a, str) else (os.path.join(os.path.dirname(os.path.abspath(out_path)), 'assets') if ext_a else None)
         sys.exit(run_pack(out_path, rest, course_id=cid, ext_assets_dir=ext_dir, max_width=mw, quality=q, optimize=opt) if mode == '--pack' else run_merge(out_path, rest, course_id=cid))
 
+    if args and args[0].startswith('-'):
+        print(f'未知参数 {args[0]}，运行 --help 查看用法', file=sys.stderr)
+        sys.exit(2)
     out = args[0] if len(args) > 0 else 'build/data'
     dirs = args[1:] or ['content']
     os.makedirs(out, exist_ok=True)
+    files = expand_inputs(dirs)
+    courses, errors, _ = parse_files(files, collect_errors=False)
+    # 编译进同一 App 的内置卡片共用 ITEMS 索引。独立课程包在导入时另行消歧。
+    owners = {}
+    for cid, course in courses.items():
+        for ch in course['chapters']:
+            for sec in ch['sections']:
+                for it in sec['items']:
+                    prev = owners.setdefault(it['id'], cid)
+                    if prev != cid:
+                        errors.append(f"内置课程 {prev} 和 {cid} 的卡片 ID 重复：{it['id']}")
+    if errors:
+        raise ValueError('\n'.join(errors))
     for old in glob.glob(os.path.join(out, '*.json')):
         os.remove(old)
     shutil.rmtree(os.path.join(out, 'assets'), ignore_errors=True)
-    files = expand_inputs(dirs)
-    courses, _, _ = parse_files(files, collect_errors=False)
     index = []
     for c in courses.values():
         resolved, a_errs = resolve_course_assets(c)

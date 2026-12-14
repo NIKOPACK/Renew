@@ -15,57 +15,118 @@ function stableCardId(sid, it, used) {
   used.add(id);
   return id;
 }
+/* 课程 v3：显式 @id 只在整课导入时作为主键。粘贴片段或 AI 回复仍分配新 ID，
+   避免在当前小节覆盖已有卡片。旧的 {#alias} 始终只是引用别名。 */
+const KP_KINDS = { concept: '概念', formula: '公式', algorithm: '算法', mechanism: '机制', contrast: '对比', theorem: '定理', structure: '结构' };
+const QUESTION_LEVELS = { L1: '记忆', L2: '理解', L3: '应用', L4: '分析', L5: '综合' };
+const CARD_ATTR = /^@(id|type|difficulty|minutes|objective|source|level|requires|related)(?:\s+(.*))?$/i;
+const cardKey = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id) && !(id in Object.prototype) ? id : '';
+const cardRefs = xs => Array.isArray(xs) ? [...new Set(xs.filter(x => typeof x === 'string' && x.trim() && !/[\r\n]/.test(x)).map(x => x.trim()))] : [];
+// 课程包导入与课内质量检查共用同一套答案规则。录入时待确认的问答题保留 unk 标记。
+function auditAnswer(it) {
+  switch (it.t) {
+    case 'tf': return typeof it.a === 'boolean';
+    case 'qa': return it.unk && it.a == null || typeof it.a === 'string' && (!!it.unk || !!it.a.trim());
+    case 'think': return it.a == null || typeof it.a === 'string';
+    case 'cloze': return /\{\{[\s\S]+?\}\}/.test(it.q);
+    case 'choice': case 'multi': {
+      const idx = it.t === 'choice' ? [it.a] : it.a;
+      return Array.isArray(it.o) && it.o.length >= 2 && Array.isArray(idx) && idx.length > 0 &&
+        new Set(idx).size === idx.length && idx.every(i => Number.isInteger(i) && i >= 0 && i < it.o.length);
+    }
+    default: return true;
+  }
+}
+function cardAttributes(t, lines) {
+  /** @type {CardTeachingMeta} */
+  const meta = {};
+  const attrs = {}, errors = [];
+  const kp = t === 'kp';
+  for (const [, name, raw] of lines) {
+    const key = name.toLowerCase(), v = (raw || '').trim();
+    if (key === 'id' && cardKey(v) && !attrs._sourceId) attrs._sourceId = v;
+    else if (key === 'type' && kp && Object.hasOwn(KP_KINDS, v)) meta.type = v;
+    else if (key === 'difficulty' && /^[1-5]$/.test(v)) meta.difficulty = +v;
+    else if (key === 'minutes' && /^[1-9][0-9]{0,3}$/.test(v) && +v <= 1440) meta.estimatedMinutes = +v;
+    else if (key === 'source' && v) meta.source = v;
+    else if (key === 'level' && !kp && Object.hasOwn(QUESTION_LEVELS, v)) meta.level = v;
+    else if (key === 'objective' && kp && v) (meta.objectives ||= []).push(v);
+    else if (kp && (key === 'requires' || key === 'related') && cardRefs(v.split(/[|｜]/)).length) {
+      attrs[key] = cardRefs([...(attrs[key] || []), ...v.split(/[|｜]/)]);
+    } else errors.push(`@${key} 无效或不适用于此卡片：${v}`);
+  }
+  if (Object.keys(meta).length) attrs.meta = meta;
+  return { attrs, errors };
+}
+function cardMetaLines(it) {
+  const m = it.meta || {}, out = [];
+  for (const [key, value] of [['type', m.type], ['difficulty', m.difficulty], ['minutes', m.estimatedMinutes], ['level', m.level], ['source', m.source]]) {
+    if (value != null && ['string', 'number'].includes(typeof value) && !/[\r\n]/.test(value)) out.push(`@${key} ${value}`);
+  }
+  for (const goal of cardRefs(m.objectives)) out.push('@objective ' + goal);
+  return out;
+}
+function courseFormatVersion(c, fallback = 2) {
+  return c.chapters?.some(ch => ch.sections?.some(s => s.items?.some(it => it?.meta || it?.requires?.length || it?.related?.length || it?._sourceId || it?.unresolved))) ? 3 : fallback;
+}
 const normKpRef = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 function buildKpIndex(kps) {
-  const byId = new Map(), byAlias = new Map(), byTitle = new Map(), byNorm = new Map();
+  const byId = new Map(), byAlias = new Map(), byTitle = new Map();
+  const add = (m, k, id) => { if (k) m.set(k, m.has(k) && m.get(k) !== id ? null : id); };
   for (const k of kps || []) {
     if (!k || k.t !== 'kp') continue;
-    if (k.id) byId.set(k.id, k.id);
-    if (k._kpAlias) byAlias.set(String(k._kpAlias).toLowerCase(), k.id);
-    const t = String(k.title || '').trim();
-    if (t) {
-      if (!byTitle.has(t)) byTitle.set(t, k.id);
-      const nt = normKpRef(t);
-      if (nt && !byNorm.has(nt)) byNorm.set(nt, k.id);
-    }
+    add(byId, k.id, k.id);
+    add(byId, k._sourceId, k.id);
+    add(byAlias, normKpRef(k._kpAlias), k.id);
+    add(byTitle, normKpRef(k.title), k.id);
   }
-  return ref => {
-    const r = String(ref || '').trim(); if (!r) return '';
-    return byId.get(r) || byAlias.get(r.toLowerCase()) || byTitle.get(r) || byNorm.get(normKpRef(r)) || '';
+  // 重名且无法消歧时返回 null；不应把作答记录随意归给第一张卡。
+  return (ref, local = null) => {
+    const r = String(ref || '').trim(), n = normKpRef(r);
+    if (byId.has(r)) return byId.get(r);
+    if (byAlias.has(n)) return byAlias.get(n);
+    const match = local?.(r);
+    return match === undefined ? byTitle.get(n) : match;
   };
 }
-function resolveKpRefs(items, extraKps = []) {
+function resolveKpRefs(items, extraKps = [], courseLookup = null, localLookup = null) {
   const localKps = items.filter(it => it.t === 'kp');
-  const lookupLocal = buildKpIndex(localKps);
-  const lookupAll = extraKps?.length ? buildKpIndex([...localKps, ...extraKps]) : lookupLocal;
+  const lookupLocal = localLookup || buildKpIndex(localKps);
+  const lookupAll = courseLookup || (extraKps.length ? buildKpIndex([...localKps, ...extraKps]) : lookupLocal);
   const unresolved = [];
   let lastKp = null;
   for (const it of items) {
-    if (it.t === 'kp') { lastKp = it; continue; }
-    if (Array.isArray(it._kpRefs) && it._kpRefs.length) {
-      const kps = [];
-      for (const r of it._kpRefs) {
-        const kid = lookupLocal(r) || lookupAll(r);
-        if (kid) { if (!kps.includes(kid)) kps.push(kid); }
-        else unresolved.push({ item: it, ref: r });
+    if (it.t === 'kp') lastKp = it;
+    else if (it._inline && lastKp && !it._kpRefs?.length && !it.kps?.length) it.kps = [lastKp.id];
+    for (const key of it.t === 'kp' ? ['requires', 'related'] : ['kps']) {
+      const refs = key === 'kps' ? it._kpRefs : it[key];
+      if (!refs?.length) continue;
+      const ids = new Set();
+      for (const ref of refs) {
+        const id = lookupAll(ref, lookupLocal);
+        if (id) ids.add(id);
+        else {
+          unresolved.push({ item: it, ref, key });
+          ((it.unresolved ||= {})[key] ||= []).push(ref);
+        }
       }
-      if (kps.length) it.kps = kps;
-    } else if (it._inline && lastKp && !it.kps?.length) {
-      it.kps = [lastKp.id];
+      if (ids.size) it[key] = [...ids]; else delete it[key];
     }
+    delete it._kpAlias; delete it._kpRefs; delete it._inline;
   }
-  for (const it of items) { delete it._kpAlias; delete it._kpRefs; delete it._inline; }
   return { unresolved };
 }
 function parseDSL(text, sid, tag = 'g', opts = {}) {
-  let src = String(text).replace(/\r/g, '').replace(/^\s*```[a-z]*\n/i, '').replace(/\n```\s*$/, '');
+  const src = String(text).replace(/\r/g, '').replace(/^\s*```[a-z]*\n([\s\S]*)\n```\s*$/i, '$1');
   const items = [], errors = []; let cur = null, prMode = false, sawPr = false, outerFence = false; const stamp = Date.now().toString(36);
   const close = () => {
     outerFence = false;
     if (!cur) return; let mode = 'body', fence = false;
-    const body = [], opts = [], expl = [], steps = [], second = [], kpRefs = []; let ans = null;
+    const attributes = [], body = [], opts = [], expl = [], steps = [], second = [], kpRefs = []; let ans = null;
     for (const ln of cur.lines) {
       if (/^\s*```/.test(ln)) fence = !fence;
+      const attr = !fence && CARD_ATTR.exec(ln);
+      if (attr) { attributes.push(attr); continue; }
       const km = !fence && cur.t !== 'kp' && /^@kp\s+(.+)$/i.exec(ln);
       if (km) {
         for (const r of km[1].split(/[|｜]/)) { const x = r.trim(); if (x && !kpRefs.includes(x)) kpRefs.push(x); }
@@ -82,7 +143,10 @@ function parseDSL(text, sid, tag = 'g', opts = {}) {
       if (ans != null && cur.t === 'think') { ans += '\n' + ln; continue; }
       body.push(ln);
     }
-    const it = { t: cur.t, q: body.join('\n').trim() };
+    const parsed = cardAttributes(cur.t, attributes);
+    if (parsed.errors.length) errors.push(...parsed.errors.map(e => (cur.title || body[0] || cur.t) + ' · ' + e));
+    /** @type {CourseCard} */
+    const it = { ...parsed.attrs, t: cur.t, q: body.join('\n').trim() };
     if (cur.title) it.title = cur.title; if (cur.imp) it.imp = cur.imp;
     if (cur.t === 'kp' && cur.kpAlias) it._kpAlias = cur.kpAlias;
     try {
@@ -109,7 +173,7 @@ function parseDSL(text, sid, tag = 'g', opts = {}) {
     if (cur && /^\s*```/.test(ln)) outerFence = !outerFence;
     if (!outerFence && ln.startsWith('#!')) continue;
     if (!outerFence && ln.startsWith('@')) {
-      if (cur && cur.t !== 'kp' && /^@kp(?:\s+|$)/i.test(ln)) { cur.lines.push(ln); continue; }
+      if (cur && (CARD_ATTR.test(ln) || (cur.t !== 'kp' && /^@kp(?:\s+|$)/i.test(ln)))) { cur.lines.push(ln); continue; }
       close(); if (/^@practice/.test(ln)) { prMode = true; sawPr = true; } continue;
     }
     const m = !outerFence && /^::\s*([a-z]+)\s*(.*)$/.exec(ln);
@@ -128,8 +192,17 @@ function parseDSL(text, sid, tag = 'g', opts = {}) {
   close();
   if (!sawPr) items.forEach(it => { if (it.t !== 'kp') it.pr = 1; });
   else items.forEach(it => { if (it.t !== 'kp' && !it.pr && !it._kpRefs?.length) it._inline = 1; });
-  if (opts.resolve !== false) resolveKpRefs(items, opts.extraKps || []);
+  if (opts.resolve !== false) {
+    const extra = opts.extraKps || [];
+    const local = extra.length ? buildKpIndex([...items, ...extra.filter(k => k.sec === sid)]) : null;
+    resolveKpRefs(items, extra, null, local);
+    for (const it of items) delete it._sourceId;
+  }
   return { items, errors };
+}
+function parseSectionDSL(text, sec, tag) {
+  const c = COURSES.get(sec.course);
+  return parseDSL(text, sec.id, tag, { extraKps: courseSecs(c).flatMap(secKps) });
 }
 function itemToDSL(it, kpMap = null) {
   const L = [`::${it.t}${it.title ? ' ' + it.title : ''}${it.imp ? ' ' + '★'.repeat(it.imp) : ''}`];
@@ -139,11 +212,14 @@ function itemToDSL(it, kpMap = null) {
   if (it.t === 'tf') L.push('= ' + (it.a ? '对' : '错'));
   if (it.t === 'qa') L.push('---', it.a);
   if (it.t === 'think') { (it.st || []).forEach(s => L.push('>> ' + s)); if (it.a) L.push('= ' + it.a); }
-  if (it.t !== 'kp' && Array.isArray(it.kps) && it.kps.length) {
-    const names = [...new Set(it.kps.map(id => kpMap?.get?.(id) || (typeof ITEMS !== 'undefined' ? ITEMS.get(id)?.title : '') || id).filter(Boolean))];
-    if (names.length) L.push('@kp ' + names.join(' | '));
+  for (const key of it.t === 'kp' ? ['requires', 'related'] : ['kps']) {
+    const names = cardRefs(it[key]).map(id => kpMap?.get?.(id) || (typeof ITEMS !== 'undefined' ? ITEMS.get(id)?.title : '') || id);
+    names.push(...cardRefs(it.unresolved?.[key]));
+    if (names.length) L.push('@' + (key === 'kps' ? 'kp' : key) + ' ' + [...new Set(names)].join(' | '));
   }
   if (it.x) L.push('?? ' + it.x);
+  if (kpMap instanceof Map && cardKey(it.id)) L.push('@id ' + it.id);
+  L.push(...cardMetaLines(it));
   return L.join('\n');
 }
 function ansText(it) {

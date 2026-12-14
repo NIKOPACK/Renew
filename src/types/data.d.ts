@@ -63,6 +63,8 @@ interface KpMeta {
 }
 
 interface Plan {
+  /** 今日按时间安排学习，此偏好不改变常规学习流 */
+  block?: { mode: string; minutes: number; practice: boolean };
   courses: Record<string, CoursePlan>;
   /** 每天复习上限 */
   maxReview: number;
@@ -227,5 +229,68 @@ interface CourseDoc {
   assets?: Record<string, FileRef>;
   remote?: { url: string; source?: string; at?: number };
   chapters: any[];
+  _t?: number;
+}
+
+/** 课程 v3 教学属性。独立于学习者的 kpMeta、作答记录和 FSRS 难度。 */
+interface CardTeachingMeta {
+  type?: 'concept' | 'formula' | 'algorithm' | 'mechanism' | 'contrast' | 'theorem' | 'structure';
+  difficulty?: number;
+  estimatedMinutes?: number;
+  source?: string;
+  objectives?: string[];
+  level?: 'L1' | 'L2' | 'L3' | 'L4' | 'L5';
+}
+interface CourseCard {
+  id?: string;
+  t: string;
+  title?: string;
+  imp?: number;
+  q: string;
+  d?: string;
+  o?: string[];
+  a?: boolean | string | number | number[];
+  x?: string;
+  pr?: number;
+  st?: string[];
+  meta?: CardTeachingMeta;
+  requires?: string[];
+  related?: string[];
+  kps?: string[];
+  unresolved?: Partial<Record<'kps' | 'requires' | 'related', string[]>>;
+  /** 从有 ID 冲突的课程包导入时，保留原主键供更新匹配。 */
+  _packId?: string;
+  _sourceId?: string;
+  _kpAlias?: string;
+  _kpRefs?: string[];
+}
+
+/** 教材整理时按小节记录已完成批次，核对通过后保留数量和可供后续小节引用的知识点 ID。 */
+interface CourseGenerationStep {
+  sec: string;
+  a: number;
+  b: number;
+  points?: string[];
+  st: 'wait' | 'run' | 'draft' | 'done' | 'skip' | 'err';
+  signature?: string;
+  parts?: string[];
+  prior?: { id: string; title: string }[];
+  kpIds?: string[];
+  total?: number;
+  draft?: CourseCard[];
+  n?: number;
+  msg?: string;
+}
+interface CourseGenerationJob {
+  id: string;
+  mat: string;
+  course: string;
+  title: string;
+  mode: 'new' | 'fill';
+  preview?: boolean;
+  density: 'lite' | 'std' | 'full';
+  steps: CourseGenerationStep[];
+  status: 'paused' | 'running' | 'review' | 'done';
+  createdAt: number;
   _t?: number;
 }

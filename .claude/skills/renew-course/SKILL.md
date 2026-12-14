@@ -49,7 +49,7 @@ description: 为温新（Renew）记忆卡片 App 制作、修订、审计与打
    （PDF 若提示存在矢量绘图页，用 `extract_book.py render-pages "<PDF>" --out "<临时目录>" --range <页码>` 检查关键图表。）
 2. 若用户未明确指定范围/形式，简短确认 3 件事（若已明确则直接推进）：
    - 覆盖范围（全书或指定章节）；
-   - 输出形态（推荐：**Markdown v2 + `.renew.zip` 图文课程包**；或纯源码 `.md`/`.txt` / 放入 `content/`）；
+   - 输出形态（推荐 **Markdown + `.renew.zip` 图文课程包**，也可交付纯源码 `.md`/`.txt` 或放入 `content/`）；
    - 侧重方向（教材全覆盖精学 / 考研备考 / 速通复习）。
 3. 制定全书蓝图：确定课程 Frontmatter（`id` / `title` / `color` / `cat` / `desc` / `cover` / `icon` / `author` / `source`）、全书章节与原书页码/单元映射表、全书统一数学符号与术语表。
 
@@ -57,7 +57,7 @@ description: 为温新（Renew）记忆卡片 App 制作、修订、审计与打
 
 ### 第二步：逐节「先提取清单、再写卡」（两阶段流水线）
 
-先阅读：[references/dsl-and-viz.md](file:///Users/nikopack/Develop/renew/.claude/skills/renew-course/references/dsl-and-viz.md)、[references/extraction-guide.md](file:///Users/nikopack/Develop/renew/.claude/skills/renew-course/references/extraction-guide.md) 及标杆示例 `content/learn.txt`。
+先阅读 [DSL 与作图规范](references/dsl-and-viz.md)、[教材提取说明](references/extraction-guide.md) 及标杆示例 `content/learn.txt`。
 
 对**每一章每一节**严格执行以下两阶段：
 
@@ -79,6 +79,7 @@ python3 .claude/skills/renew-course/scripts/extract_book.py read "<教材路径>
 2. **详细学习写法**：每张 `::kp` 都要写透核心机制、推导细节、图表、例题与易错点；严禁空话套话（「非常重要，需熟练掌握」等）。
 3. **课后练（`@practice` 之后）**：覆写原书课后题与考点题型，每题末尾写清 `@kp 知识点标题` 与 `??` 逐项解析，保证所有 `::kp` 均有题可练。
 4. **写入文件**：
+   - 为长期维护的卡片指定唯一的 `@id`。修改旧课时沿用原 ID，跨章节题目用 `@kp` 引用知识点 ID。用 `@requires` 记录有依据的先修关系，用 `@related` 标记对照内容。教学属性写法见[课程格式](../../../docs/content-format.md#教学信息与知识关系)。
    - 中小课程可直接写入单一 `<id>.md`；
    - 大部头教材按章拆写至临时目录（如 `tmp/<id>/01-ch1.md`、`02-ch2.md`……，后续文件保留相同 `id` 的 Frontmatter 或 `@course <id>`）。
 

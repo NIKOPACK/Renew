@@ -50,22 +50,27 @@
 
 仓库自带一门示例课程「学习的科学」（`content/learn.txt`），介绍记忆规律、高效学习方法和温新的用法。
 
-你可以：
+可选样课 [数据结构与算法 · 从图到题](examples/algorithms.renew.md) 包含 5 章 20 节、100 个知识点、260 道题和 20 张图。每章都有从记忆到综合应用的五个层次的练习。下载原始 Markdown 文件，在「课程 → 新建课程 → 导入」里选择它即可离线学习。默认构建仅包含「学习的科学」。
 
-- 在课程的「资料」页导入教材，让 AI 整理成卡片（资料按课程存放）；
-- 按 [课程格式](docs/content-format.md) 用纯文本自己写课程，导入或编译进 App；
-- 导入别人分享的课程包（`.renew.json`）。
+- **从教材建课**　在「资料」中选择 AI 整理，核对目录、页码和知识点清单，确认预计请求次数后开始。默认先保存草稿，可以暂停、继续、修改和逐节确认。
+- **编写与检查**　按[课程格式](docs/content-format.md)编写 Markdown 或纯文本，也能导入 `.renew.zip` 和 `.renew.json`。课程页「… → 课程质量检查」列出未覆盖的知识点、缺失解答和错误引用，点击问题进入编辑。
+- **按关系学习**　在课程页「… → 知识关系图」搜索目标，点选节点查看上下游。切到「前置路线」可查看完整学习顺序并按时间安排这条路线。编辑卡片时可填写教学目标、难度和预计用时，跨节关联题目。
+- **安排本次学习**　点首页顶部的「今日」统计条，选择「按时间安排学习」。输入可用分钟数，在系统精学、考试备考、查漏补缺之间切换，核对任务、理由和预计用时后开始。
+
+例如，在样课的关系图中搜索 `Kruskal` 并选择「前置路线」。首次学习这条路线共需 6 个知识点，预计 21 分钟。选择 5 分钟的「系统精学」，在今日额度充足且没有到期复习时，会先安排「顶点与边」和「连通分量」。
 
 ## 开发
 
-需要 Node.js 22.13+ 和 Python 3。
+需要 Node.js 22.13+ 和 Python 3.9+。
 
 ```bash
 npm install
 npm run build        # 编译课程内容，构建独立的 App / 网页版产物（www/）
 npm run serve        # 在浏览器预览 App：http://localhost:8780
 npm run check        # 代码检查（ESLint）+ 类型检查（tsc），约 5 秒
-npm run test:unit    # 单元测试（node:test，不需要浏览器，不到 1 秒）
+npm run test:unit    # 单元测试（node:test，含课程编译器往返测试）
+npm run course:check -- --strict content examples  # 校验内置课和可选样课
+npm run course:pack -- build/algorithms.renew.zip examples/algorithms.renew.md
 npm test             # 检查 + 单元测试 + 端到端测试（首次需要 npx playwright install chromium）
 npx bombadil browser test --headless --no-sandbox --time-limit=2m --exit-on-violation http://localhost:8780 bombadil/spec.ts  # 网页版属性模糊测试（需先 serve）
 EVAL_KEY=sk-... node scripts/eval-ai.mjs --provider deepseek --model deepseek-chat   # 学情分析在真实模型上的准确率（见 tests/eval）

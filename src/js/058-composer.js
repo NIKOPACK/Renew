@@ -113,7 +113,7 @@ function linkSheet(done) {
 }
 
 /* ---- 组件 ---- */
-/* opts: placeholder, ids（[输入框 id, 发送按钮 id]）, chips（输入框里的额外按钮 HTML）, extra（「+」面板里的其它工具）, onSend({ text, att }), onStop(), busy() */
+/* opts: placeholder, ids（[输入框 id, 发送按钮 id]）, chips（输入框里的额外按钮 HTML）, extra（「+」面板里的其它工具）, beforeSend(), onSend({ text, att }), onStop(), busy() */
 function Composer(opts) {
   const el = h(`<div class="cbox"><div class="catt" hidden></div><textarea rows="1"></textarea>
     <div class="crow"><button class="cb" data-c="plus" aria-label="添加图片、视频、文件或链接">${ico('plus')}</button><button class="cmod" data-c="model" aria-label="模型设置">${modelChipHTML()}</button>${opts.chips || ''}<span class="grow"></span>${SR ? `<button class="cb mic" data-c="mic" aria-label="语音输入">${ico('mic')}</button>` : ''}<button class="send" data-c="send" aria-label="发送">${ico('send')}</button></div></div>`);
@@ -153,6 +153,7 @@ function Composer(opts) {
   const go = () => {
     if (busy()) return opts.onStop?.();
     const text = ta.value.trim(); if (!text && !att.length) return;
+    if (att.some(a => a.busy) || opts.beforeSend?.() === false) return;
     // 正文里的网址自动作为链接附件（不重复抓取）
     const urls = [...new Set(text.match(URL_RE) || [])].filter(u => !att.some(a => a.url === u)).slice(0, 3);
     const pending = urls.map(u => { const a = { k: 'link', url: u, busy: true }; att.push(a); return fetchLink(u).then(r => { if (r) Object.assign(a, r); a.busy = false; }); });
@@ -178,5 +179,8 @@ function Composer(opts) {
     try { rec.start(); } catch { rec = null; mic.classList.remove('on'); }
   };
   sync();
-  return { el, ta, sync, add, focus: () => ta.focus(), set(t) { ta.value = t; grow(); ta.focus(); } };
+  return { el, ta, sync, add, focus: () => ta.focus(), set(t) { ta.value = t; grow(); ta.focus(); },
+    draft: () => ({ text: ta.value, att: att.filter(a => !a.busy) }),
+    restore(draft) { ta.value = draft.text; att.push(...draft.att); drawAtt(); grow(); }
+  };
 }

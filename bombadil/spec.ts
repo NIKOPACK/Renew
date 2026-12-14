@@ -150,9 +150,10 @@ export const noUnreplacedBuildTokens = always(() => leakedToken.current === null
 
 // —— 无障碍与弹层惰性化（0e38063 / 0aec795 / 045-sheets） ——
 
+// syncInert 也把全屏详细学习页作为模态层。关闭动画开始后，两种弹层都停止接收事件。
 // 无打开中的弹层时，不能残留 data-sheet-inert（否则整个 App 被锁死）
 const stuckInertCount = extract((s) => {
-  const activeSheets = Array.from(s.document.querySelectorAll<HTMLElement>(".sheet-wrap"))
+  const activeSheets = Array.from(s.document.querySelectorAll<HTMLElement>(".sheet-wrap, body > .dtl[aria-modal=true]"))
     .filter((w) => w.style.pointerEvents !== "none");
   if (activeSheets.length > 0) return 0;
   return s.document.querySelectorAll("[data-sheet-inert]").length;
@@ -161,7 +162,7 @@ export const noStuckInert = always(() => stuckInertCount.current === 0);
 
 // 无打开中弹层且无转场快照层时，页面主视图与底栏不能残留 inert 属性（0e38063）
 const orphanInertCount = extract((s) => {
-  const activeSheets = Array.from(s.document.querySelectorAll<HTMLElement>(".sheet-wrap"))
+  const activeSheets = Array.from(s.document.querySelectorAll<HTMLElement>(".sheet-wrap, body > .dtl[aria-modal=true]"))
     .filter((w) => w.style.pointerEvents !== "none");
   if (activeSheets.length > 0 || s.document.querySelector(".navghost")) return 0;
   return s.document.querySelectorAll("#view [inert], #view[inert], .tabbar[inert]").length;
@@ -170,7 +171,7 @@ export const noOrphanInert = always(() => orphanInertCount.current === 0);
 
 // 打开模态弹层且用户并非正在外层输入框打字时，#view 必须被设为 inert（0e38063）
 const activeSheetBgNotInert = extract((s) => {
-  const activeSheets = Array.from(s.document.querySelectorAll<HTMLElement>(".sheet-wrap"))
+  const activeSheets = Array.from(s.document.querySelectorAll<HTMLElement>(".sheet-wrap, body > .dtl[aria-modal=true]"))
     .filter((w) => w.style.pointerEvents !== "none");
   const top = activeSheets.at(-1);
   if (!top) return false;
@@ -197,7 +198,7 @@ export const noFocusInInert = always(() => focusInInert.current === false);
 const oldestClosingSheetAgeMs = extract((s) => {
   const t = s.window.performance.now();
   let max = 0;
-  s.document.querySelectorAll<HTMLElement>(".sheet-wrap").forEach((w) => {
+  s.document.querySelectorAll<HTMLElement>(".sheet-wrap, body > .dtl").forEach((w) => {
     if (w.style.pointerEvents !== "none") return;
     if (!w.dataset.bombadilClosing) w.dataset.bombadilClosing = String(t);
     max = Math.max(max, t - Number(w.dataset.bombadilClosing));
@@ -247,7 +248,7 @@ export const noTransitionBlankFlash = always(
   () => transitionMaxOpacity.current === null || transitionMaxOpacity.current >= 0.85,
 );
 
-// 转场期间标签栏不得被横向撑出屏幕，且离开沉浸页后 1 秒内回到视口内（c4b0e74）
+// 转场期间标签栏不得被横向撑出屏幕。离开沉浸页时，宽屏侧栏从左侧滑回，窄屏底栏从下方滑回。
 const tabbarBounds = extract((s) => {
   const bar = s.document.querySelector<HTMLElement>(".tabbar");
   const body = s.document.body;
@@ -257,17 +258,18 @@ const tabbarBounds = extract((s) => {
   const w = s.window.innerWidth;
   const h = s.window.innerHeight;
   const docW = s.document.documentElement.clientWidth;
+  const minLeft = w >= 900 ? -1.1 * r.width : 0;
   return {
-    horizBad: r.left < -2 || r.right > w + 2 || docW > w + 1,
-    vertBad: r.top < -2 || r.bottom > h + 2,
+    horizBad: r.left < minLeft - 2 || r.right > w + 2 || docW > w + 1,
+    outside: r.left < -2 || r.right > w + 2 || r.top < -2 || r.bottom > h + 2,
   };
 });
 export const tabbarHorizontalOnScreen = always(
   () => tabbarBounds.current === null || tabbarBounds.current.horizBad === false,
 );
 export const tabbarReturnsInsideViewport = always(
-  now(() => !!tabbarBounds.current?.vertBad).implies(
-    eventually(() => !tabbarBounds.current?.vertBad).within(1, "seconds"),
+  now(() => !!tabbarBounds.current?.outside).implies(
+    eventually(() => !tabbarBounds.current?.outside).within(1, "seconds"),
   ),
 );
 
@@ -511,7 +513,10 @@ const aiUiIssue = extract((s) => {
   if (s.document.querySelector(".ai-need-card")) {
     if (s.document.querySelector("#cm .typing")) return "stuck-typing";
     const send = s.document.querySelector<HTMLButtonElement>("#ch-send");
-    if (send?.disabled) return "send-disabled";
+    if (!s.document.querySelector(".ai-need-card [data-need-cfg]")) return "missing-setup";
+    const text = s.document.querySelector<HTMLTextAreaElement>("#ch-in")?.value.trim();
+    // 空草稿、附件读取中会主动禁用发送。纯文字草稿应能在配置后重试。
+    if (text && s.document.querySelector("#cmp .catt[hidden]") && send?.disabled) return "send-disabled";
   }
   for (const err of Array.from(s.document.querySelectorAll<HTMLElement>(".am-err"))) {
     if (err.getAttribute("role") !== "alert") return "missing-alert-role";
