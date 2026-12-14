@@ -32,6 +32,11 @@ function showAiSetupNotice(reason) {
 const ctxIds = v => (Array.isArray(v) ? v : v ? [v] : []).filter(id => COURSES.has(id));
 const chatCtx = () => ctxIds(lsGet('chatctx'));
 const ctxLabel = ids => !ids.length ? '全部课程' : ids.length === 1 ? COURSES.get(ids[0]).title : `${ids.length} 门课程`;
+// 仅随这一次返回保留未发送的问题和已读完的附件，不写入聊天记录或本地存储。
+function rememberChatDraft() {
+  const page = Nav.stack[Nav.stack.length - 1];
+  if (page?.view === 'ai') page.aiDraft = $('#cmp')?._getDraft?.();
+}
 function viewAI() {
   const v = $('#view'), c = Chat.get(), hr = new Date().getHours(), ctx = ctxIds(c?.ctx ?? lsGet('chatctx'));
   const hello = hr < 5 ? '夜深了' : hr < 11 ? '早上好' : hr < 14 ? '中午好' : hr < 18 ? '下午好' : '晚上好';
@@ -49,8 +54,19 @@ function viewAI() {
       { icon: 'folder', label: '导入资料到知识库', run: () => go('materials') },
       { icon: 'target', label: '薄弱点补强', run: weakSheet }
     ],
+    beforeSend: () => {
+      if (!Platform.aiConfigurable) return true;
+      if (!AI.ready) { toast('正在连接 AI 服务，请稍后重试'); return false; }
+      const prob = AI.chatProblem();
+      if (!prob) return true;
+      showAiSetupNotice(prob.msg);
+      return false;
+    },
     busy: () => Chat.busy, onStop: () => Chat.ctl?.abort(), onSend: ({ text, att }) => aiSend(text, att) });
   $('#cmp-box').replaceWith(cmp.el);
+  $('#cmp')._getDraft = cmp.draft;
+  const page = Nav.stack[Nav.stack.length - 1];
+  if (page?.aiDraft) { cmp.restore(page.aiDraft); delete page.aiDraft; }
   // 填好草稿；等页面转场结束再聚焦（转场结束时输入栏会被移回页面里，提前聚焦会丢失），光标放在末尾
   if (AIDraft != null) {
     cmp.set(AIDraft); AIDraft = null;
@@ -65,7 +81,10 @@ function viewAI() {
   $('#ch-ctx').onclick = scopeSheet;
   $$('[data-sg]', v).forEach(b => b.onclick = () => {
     const idx = +b.dataset.sg, q = SUGGEST[idx][1];
-    if (idx === 2) aiSend(q);
+    if (idx === 2) {
+      if (Platform.aiConfigurable && !AI.ok && !cmp.ta.value.trim()) cmp.set(q);
+      aiSend(q);
+    }
     else cmp.set(q);
   });
   $('#ch-down').onclick = () => scrollTo({ top: document.documentElement.scrollHeight, behavior: Motion.scroll() });
@@ -99,7 +118,7 @@ function bindMsgActions(root, c) {
   $$('[data-deny]', root).forEach(b => b.onclick = () => Chat.resolvers.get(b.dataset.deny)?.(false));
   $$('[data-copy]', root).forEach(b => b.onclick = () => copyText(c.msgs[+b.dataset.copy].text, '已复制'));
   $$('[data-askrec]', root).forEach(b => b.onclick = () => askMenu(b.dataset.askrec, () => drawMsgs()));
-  $$('[data-tocard]', root).forEach(b => b.onclick = () => { const txt = c.msgs[+b.dataset.tocard].text; pickSection('存到哪一节？', sid => { const s = sheet('存为卡片 · ' + SECS.get(sid).title, `<div id="cc-out"></div>`); showGenerated($('#cc-out', s.body), parseDSL(txt, sid, 'a'), SECS.get(sid), false, s); }); });
+  $$('[data-tocard]', root).forEach(b => b.onclick = () => { const txt = c.msgs[+b.dataset.tocard].text; pickSection('存到哪一节？', sid => { const sec = SECS.get(sid), s = sheet('存为卡片 · ' + sec.title, `<div id="cc-out"></div>`); showGenerated($('#cc-out', s.body), parseSectionDSL(txt, sec, 'a'), sec, false, s); }); });
   $$('[data-regen]', root).forEach(b => b.addEventListener('click', () => { const lastU = [...c.msgs].reverse().find(m => m.role === 'user'); if (!lastU || Chat.busy) return; if (lastU.att?.length && !lastU._att) return toast('原来的附件没有保存在本机，请重新附上后再发送'); c.msgs.splice(c.msgs.lastIndexOf(lastU)); aiSend(lastU.text, lastU._att || [], { ask: lastU.ask }); }));
   $$('[data-ai-cfg]', root).forEach(b => b.addEventListener('click', () => openAiSettings(true)));
   $$('[data-mb]', root).forEach(b => b.onclick = () => { const [i, k] = b.dataset.mb.split(':').map(Number), bt = c.msgs[i].buttons[k];

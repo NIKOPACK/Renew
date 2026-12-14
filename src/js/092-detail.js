@@ -49,16 +49,19 @@ const Detail = {
         ? `<div class="dtl-done-row"><div class="dtl-done">${ico('check')}${p.g === 1 ? '已加入重点巩固推荐' : (isReview ? '已完成复习' : '已完成学习')}</div>${hasPrac ? `<button class="btn pri" data-d="kp-prac">${ico('play', '', 'fill')}进入练习</button>` : ''}</div>`
         : `<div class="dtl-rate"><button class="btn soft" data-d="rate" data-g="1">${ico('clock')}还没掌握</button><button class="btn pri" data-d="rate" data-g="3" data-go-prac="${hasPrac ? '1' : ''}">${ico('check')}${doneLabel}${hasPrac ? ' · 进入练习' : ''}</button></div>${!hasPrac ? `<div class="dtl-empty-prac"><span>暂无练习题</span>${AI.ok ? `<button class="link sm" data-d="kp-genq">AI 出题</button>` : ''}<button class="link sm" data-d="kp-newq">手动出题</button></div>` : ''}`)
       : '';
-    const metaText = isStudy && meta
-      ? [meta.readTime, ...meta.tags].join(' · ')
-      : '';
+    const tags = meta ? (it.meta?.estimatedMinutes ? meta.tags : [meta.readTime, ...meta.tags]) : [];
+    const links = isKpStudy ? teachingLinks(it, c) : { before: '', after: '' };
     return `<div class="dtl" data-cid="${esc(it.course)}" role="dialog" aria-modal="true" aria-label="${isStudy ? '详细学习' : '详细解答'}">
       <div class="dtl-bar"><button class="fbtn" data-d="back" aria-label="返回">${ico('back')}</button><span class="grow"></span>${stepsBar}<span class="grow"></span><div class="fpill">${noteBtn}<button class="ibtn" data-d="ask" aria-label="问 AI">${ico('spark')}</button></div></div>
       <div class="dtl-sc" tabindex="-1"><div class="dtl-in">
-        <div class="dtl-k"><span>${esc(c.title)}</span><span class="dtl-sep" aria-hidden="true">·</span><span>${esc(sec.title)}</span>${prog && prog.pct > 0 ? `<span class="dtl-sep" aria-hidden="true">·</span><span class="num">掌握 ${prog.pct}%</span>` : ''}${metaText ? `<span class="dtl-sep" aria-hidden="true">·</span><span>${esc(metaText)}</span>` : ''}</div>
+        <div class="dtl-k"><span class="ell">${esc(c.title)}</span><span class="dtl-sep" aria-hidden="true">·</span><span class="ell">${esc(sec.title)}</span>${prog && prog.pct > 0 ? `<span class="dtl-sep" aria-hidden="true">·</span><span class="num">掌握 ${prog.pct}%</span>` : ''}</div>
         <h2 class="pt">${esc(it.title || plain(it.q).slice(0, 40) || TYPE_LABEL[it.t])}</h2>
+        ${teachingInfo(it, tags)}
+        ${links.before}
         ${isStudy && it.q ? `<div class="dtl-kpq"><div class="dtl-kpqh">${ico('check')}核心要点</div><div class="md">${md(it.q)}</div></div>` : ''}
         ${it[k] ? `<div class="md dtl-md">${Detail.md(it[k])}</div>` : (isStudy && AI.ok ? `<div style="margin:12px 0"><button class="btn soft sm" data-d="gen-d">${ico('wand')}AI 生成详细学习</button></div>` : '')}
+        ${links.after}
+        ${links.before || links.after ? `<button class="btn soft sm" data-d="path">${ico('network')}知识关系图</button>` : ''}
         ${isKpStudy ? `<div class="dtl-foot">${completeBlock}</div>` : ''}
       </div></div>
     </div>`;
@@ -88,6 +91,7 @@ const Detail = {
     // 从卡片打开的，点返回 / Esc / 安卓返回键时缩回那张卡片；手势关闭（传入速度）仍向右滑出
     const close = (instant, v0) => {
       if (done) return; done = true; Detail.cur = null; if (Detail.el === w) Detail.el = null;
+      w.style.pointerEvents = 'none'; w.setAttribute('aria-modal', 'false');
       removeEventListener('keydown', key);
       if (typeof syncInert === 'function') syncInert();
       const fin = () => {
@@ -109,7 +113,12 @@ const Detail = {
     $('.dtl-sc', w).onclick = e => {
       const btn = e.target.closest('[data-d]'); if (!btn) return;
       const d = btn.dataset.d;
-      if (d === 'kp-prac') { close(true); practiceKp(p.it, { isReview: !!(p.review || getSt(p.it)) }); }
+      if (d === 'related') {
+        const kp = ITEMS.get(btn.dataset.ref);
+        if (kp?.course === p.it.course && kp.t === 'kp' && visible(kp)) kpRecallSheet(kp, null, { startRevealed: true });
+      }
+      else if (d === 'path') coursePathSheet(COURSES.get(p.it.course), p.it.id);
+      else if (d === 'kp-prac') { close(true); practiceKp(p.it, { isReview: !!(p.review || getSt(p.it)) }); }
       else if (d === 'kp-genq') { close(true); genSheet({ sid: p.it.sec, kpN: 0, qN: 3, focus: `围绕知识点「${p.it.title || plain(p.it.q).slice(0, 20)}」出课后练题目，每道题用 @kp ${p.it.title || ''} 标注关联` }); }
       else if (d === 'gen-d') { close(true); genDetail(p); }
       else if (d === 'kp-newq') { close(true); itemEditSheet({ sid: p.it.sec, type: 'choice', kpId: p.it.id }); }

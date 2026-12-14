@@ -2174,6 +2174,17 @@ await run('QA 评审修复：AI 校验/报错重试、单题完成条件、KaTeX
   await page.click('.sgs [data-sg="2"]'); await page.waitForSelector('.ai-need-card');
   const aiNeed = await page.evaluate(() => ({ busy: Chat.busy, typing: !!$('.typing'), hasBtn: !!$('.ai-need-card [data-need-cfg]') }));
   check(!aiNeed.busy && !aiNeed.typing && aiNeed.hasBtn, '未配置 AI 点击「找薄弱点」不挂起，直接弹出「去配置 AI 服务」提示卡');
+  check((await page.inputValue('#ch-in')).length > 0, '未配置时保留快捷提问，方便配置后再发');
+  await page.fill('#ch-in', '');
+  check(await page.isDisabled('#ch-send'), '清空问题后正确禁用空发送');
+  await page.fill('#ch-in', '测试报错重试');
+  await page.click('#cmp [data-c="plus"]');
+  const picker = page.waitForEvent('filechooser');
+  await page.click('.attg [data-a="file"]');
+  await (await picker).setFiles({ name: '算法草稿.txt', mimeType: 'text/plain', buffer: Buffer.from('如何证明最小生成树的性质？') });
+  await page.waitForSelector('#cmp [data-rm]');
+  await page.click('#ch-send');
+  check(await page.evaluate(() => $('#ch-in').value === '测试报错重试' && !$('#ch-send').disabled && $$('.ai-need-card').length === 1 && !Chat.get()?.msgs.length), '配置前保留问题与附件，未写入聊天记录或重复显示提示');
 
   // 2) 请求失败（401）展示明确错误码与重试按钮，恢复后点重试成功
   let failOnce = true;
@@ -2183,11 +2194,12 @@ await run('QA 评审修复：AI 校验/报错重试、单题完成条件、KaTeX
     if (!body.tools) return r.fulfill({ headers: { 'content-type': 'text/event-stream' }, body: sse([oa({ content: '{"study":false}' })]) });
     return r.fulfill({ headers: { 'content-type': 'text/event-stream' }, body: sse([oa({ content: '重试成功！' })]) });
   });
-  await page.evaluate(async () => {
-    const cfg = { provider: 'deepseek', kind: 'openai', key: 'sk-bad', model: 'deepseek-chat', base: 'https://api.deepseek.com', vision: false };
-    await Platform.aiConfig.set(cfg); AI_CFG = cfg; await AI.reload(); AgentGuard.reset();
-  });
-  await page.fill('#ch-in', '测试报错重试'); await page.click('#ch-send');
+  await page.click('.ai-need-card [data-need-cfg]'); await page.waitForSelector('#ai-key');
+  await page.fill('#ai-key', 'sk-bad'); await page.click('#ai-save');
+  await page.waitForFunction(() => AI.ok && !$('.sheet-wrap'));
+  await page.click('#view [data-back]'); await page.waitForSelector('#ch-in');
+  check(await page.evaluate(() => $('#ch-in').value === '测试报错重试' && !$('#ch-send').disabled && /算法草稿/.test($('#cmp .catt').textContent) && !$('.ai-need-card') && !Chat.get()?.msgs.length), '设置返回后恢复可编辑的提问和附件，等待用户确认再发送');
+  await page.click('#ch-send');
   await page.waitForSelector('.am-err');
   const errUi = await page.evaluate(() => ({ code: $('.am-err-code')?.textContent || '', regen: !!$('.am-err [data-regen]'), cfg: !!$('.am-err [data-ai-cfg]') }));
   check(/HTTP 401/.test(errUi.code) && errUi.regen && errUi.cfg, `请求失败展示明确错误码与重试/配置按钮（${errUi.code}）`);
@@ -2252,6 +2264,11 @@ await run('QA 评审修复：AI 校验/报错重试、单题完成条件、KaTeX
     return { w: Math.round(r.width), labels };
   });
   check(dock.w === 72 && dock.labels.filter(Boolean).length === 5 && dock.labels.includes('学习情况') && dock.labels.includes('AI 助手'), `宽屏左侧导航保持 72px 且 5 项均显示文字标签（${dock.labels.join(' / ')}）`);
+  await page.click('.tabbar [data-tab="ai"]'); await page.waitForSelector('#ch-back');
+  await page.waitForFunction(() => $('.tabbar').getBoundingClientRect().right <= 0);
+  await page.click('#ch-back');
+  await page.waitForFunction(() => Math.abs($('.tabbar').getBoundingClientRect().left) < 1, null, { timeout: 1000 });
+  check(await page.isVisible('.tabbar [data-tab="library"]'), '从 AI 助手返回后，桌面侧栏在一秒内滑回原位');
 
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
@@ -2315,6 +2332,400 @@ await run('极简学习情况与采集记录：默认 0%、无手动标注、自
   await page.click('.sheet [data-close]');
 
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('课程 v3 · 质量检查、修复、知识导航与时间安排', async () => {
+  const { page, ctx, errors } = await newPage();
+  page.setDefaultTimeout(6000);
+  const ids = await page.evaluate(() => {
+    const text = '@course v3demo | 算法基础 | #3461f0 | 计算机\n@chapter v3c1 | 算法\n@section 算法的实现\n::kp 插入排序\n@id sort\n@type algorithm\n@requires seq\n@objective 会写出排序过程\n@minutes 4\n要点\n---\n排序的详解\n@section 基本概念\n::kp 顺序表\n@id seq\n@minutes 2\n存储结构\n@practice\n::tf\n下标从零开始。\n= 对\n@kp sort | seq\n?? 本例采用零基下标。';
+    const c = importPack(parseRemoteCoursePayload(text, 'demo'), 'demo', { silent: true });
+    coursePlan('learn').on = false; coursePlan(c.id).pace = 2; saveState();
+    go('course', { id: c.id });
+    return courseSecs(COURSES.get(c.id)).map(x => x.id);
+  });
+  await page.click('#cmore');
+  await page.getByText('课程质量检查', { exact: true }).click();
+  await page.waitForSelector('[data-fix]');
+  check(await page.locator('[data-fix]').count() === 1 && /缺少详解/.test(await page.locator('[data-fix]').innerText()), '结构检查覆盖跨节题目，只报告缺少的详解');
+  await shot(page, 'course-v3-audit');
+  await page.click('[data-fix]');
+  await page.fill('#ie-d', '顺序存储');
+  await page.click('.teach-fields summary');
+  await page.selectOption('[data-teach="difficulty"]', '3');
+  await page.fill('[data-teach="source"]', '第 9 页');
+  await page.selectOption('[data-add-ref="related"]', 'sort');
+  await page.waitForSelector('[data-remove-ref="related"]');
+  check(await page.evaluate(() => [...document.querySelectorAll('.sheet-b')].every(x => x.scrollWidth <= x.clientWidth + 2)), '教学编辑器与检查报告在手机宽度无横向溢出');
+  await page.click('.sheet [data-save]');
+  await page.getByText('本次检查未发现问题', { exact: true }).waitFor();
+  check(await page.evaluate(() => ITEMS.get('seq').meta.difficulty === 3 && ITEMS.get('seq').meta.source === '第 9 页' && ITEMS.get('seq').related[0] === 'sort'), '直接编辑并重新检查通过，教学字段和知识关系保存成功');
+  await page.click('.course-audit >> xpath=ancestor::section >> [data-close]');
+  await page.evaluate(() => Detail.open({ it: ITEMS.get('sort'), g: 3 }, 'd'));
+  await page.waitForSelector('.dtl [data-ref="seq"]');
+  check(await page.evaluate(() => $('#view').inert && $('.tabbar').inert && !$('.dtl').inert), '全屏讲解打开时暂停背景交互');
+  await page.locator('.dtl [data-ref="seq"]').first().click();
+  await page.waitForSelector('.rc-sheet');
+  check(/顺序表/.test(await page.locator('.rc-sheet').innerText()), '详细学习中可以直接查看前置知识');
+  await page.click('.sheet [data-close]');
+  check(await page.evaluate(() => !$('.dtl').inert && $('#view').inert), '关闭前置知识浮层后只恢复全屏讲解的交互');
+  await page.click('.dtl [data-d="back"]');
+  await page.waitForSelector('.dtl', { state: 'detached' });
+  check(await page.evaluate(() => !$('#view').inert && !$('.tabbar').inert && !$('[data-sheet-inert]')), '退出全屏讲解后恢复主页面和底栏交互');
+  const paused = await page.evaluate(sid => {
+    S().sec[sid] = 'skip';
+    const src = studyBlockInput(false), block = planStudyBlock(10, 'study', src.courses, src.reviews, [], src.limit);
+    delete S().sec[sid];
+    return block.blockedPrerequisites && !block.tasks.length;
+  }, ids[1]);
+  check(paused, '暂不学习的前置小节会暂缓后续新课，不跨越学习范围');
+  await page.evaluate(() => todaySheet());
+  await page.click('[data-study-block]');
+  await page.fill('#block-time', '5');
+  check(await page.locator('#block-content .rowi').count() === 1 && /顺序表/.test(await page.locator('#block-content .rowi .t').innerText()), '时间有限时优先安排前置知识');
+  await page.fill('#block-time', '6');
+  await shot(page, 'course-v3-plan');
+  await page.click('#block-start');
+  await page.waitForSelector('#feed .post');
+  check(await page.evaluate(() => Feed.queue.map(it => it.id).join(',') === 'seq,sort' && !getSt(ITEMS.get('seq'))), '按依赖顺序启动学习，预览和启动不篡改记忆数据');
+  await page.waitForTimeout(650);
+  await page.reload(); await page.waitForSelector('.dayband');
+  check(await page.evaluate(sids => SECS.get(sids[1]).items[0].meta.source === '第 9 页' && plan().block.minutes === 6, ids), '刷新后可读取教学信息和时间偏好');
+  check(!errors.length, '没有脚本错误 ' + errors.join(' | '));
+  await ctx.close();
+});
+
+await run('课程 v3 · 单节素材切换和 PDF 页码', async () => {
+  const { page, ctx, errors } = await newPage();
+  page.setDefaultTimeout(10000);
+  await page.evaluate(() => {
+    const box = h('<div></div>');
+    document.body.append(box);
+    AI.limits = { images: { maxCount: 2 } };
+    window.readMaterial = materialPicker(box);
+  });
+  const read = async () => page.evaluate(async () => {
+    try {
+      const m = await window.readMaterial();
+      return [m.text, m.images.length, m.source || ''];
+    } catch (e) { return ['blocked', e.message]; }
+  });
+  await page.fill('#mp-t', '手工粘贴内容');
+  await page.click('#mp-src [data-s="file"]');
+  check((await read())[0] === 'blocked', '未选择文件时不沿用粘贴的文字');
+  // 构造两页 ASCII 文字的 PDF，实际调用应用中的 PDF.js 提取与渲染。
+  const contents = text => {
+    const body = 'BT /F1 12 Tf 20 50 Td (' + text + ') Tj ET\n';
+    return '<< /Length ' + body.length + ' >>\nstream\n' + body + 'endstream';
+  };
+  const sheets = [5, 6].map(i => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 7 0 R >> >> /Contents ' + i + ' 0 R >>');
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    ...sheets, contents('FirstPage'), contents('SecondPage'), '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let pdf = '%PDF-1.4\n', xref = 'xref\n0 8\n0000000000 65535 f \n';
+  objs.forEach((obj, i) => {
+    xref += String(pdf.length).padStart(10, '0') + ' 00000 n \n';
+    pdf += (i + 1) + ' 0 obj\n' + obj + '\nendobj\n';
+  });
+  pdf += xref + 'trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n';
+  await page.setInputFiles('#mp-f', { name: 'two.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf) });
+  await page.click('#ptx');
+  await page.waitForFunction(() => $('#mp-msg').textContent.includes('已提取'));
+  const both = await read();
+  check(both[0].includes('FirstPage') && both[0].includes('SecondPage') && both[2] === '第 1–2 页', '实际提取两页 PDF 并附来源');
+  await page.fill('#pa', '2');
+  check((await read())[0] === 'blocked', '范围改变后清空旧内容');
+  await page.click('#ptx');
+  await page.waitForFunction(() => $('#mp-msg').textContent.includes('已提取'));
+  const second = await read();
+  check(!second[0].includes('FirstPage') && second[0].includes('SecondPage') && second[2] === '第 2 页', '重读时只保留第 2 页');
+  await page.click('#pim');
+  await page.waitForFunction(() => $('#mp-msg').textContent.includes('已把'));
+  check((await read()).join(',') === ',1,第 2 页', '同一页转图后不再发送提取文字');
+  await page.setInputFiles('#mp-f', { name: 'sample.md', mimeType: 'text/markdown', buffer: Buffer.from('新教材') });
+  await page.waitForFunction(() => $('#mp-msg').textContent.includes('已读取'));
+  check((await read()).join(',') === '新教材,0,', '文字文件替换 PDF 后不夹带页图和页码');
+  await page.click('#mp-src [data-s="text"]');
+  check((await read()).join(',') === '手工粘贴内容,0,', '切回粘贴来源时保留原文字');
+  check(!errors.length, '没有脚本错误 ' + errors.join(' | '));
+  await ctx.close();
+});
+
+await run('课程 v3 · AI 分批预览、暂停续传、确认草稿', async () => {
+  const { page, ctx, errors } = await newPage({ dark: true });
+  page.setDefaultTimeout(6000);
+  const sid = await page.evaluate(() => {
+    const c = createCourse({ title: '课程生成测试', chapters: [{ title: '第一章', sections: [{ title: '示例', points: Array.from({ length: 7 }, (_, i) => '要点' + i) }] }] });
+    const sec = courseSecs(c)[0];
+    AI.fn = async () => ({ text: '::kp 示例一\n知识点内容\n---\n详细讲解\n@practice\n::tf\n示例题\n= 对\n@kp 示例一\n?? 详解' });
+    genSheet({ sid: sec.id });
+    return sec.id;
+  });
+  check(await page.inputValue('#g-k') === '7', '7 个知识点的默认值正确');
+  await page.fill('#g-k', '1'); await page.fill('#g-q', '1');
+  await page.click('#g-go'); await page.waitForSelector('#g-save');
+  await page.uncheck('.gen-list [data-i="0"]');
+  check(await page.isDisabled('#g-save'), '取消被引用的知识点时阻止产生悬空关联');
+  await page.check('.gen-list [data-i="0"]');
+  await page.click('#g-save');
+  const result = await page.evaluate(async sid => {
+    const sec = SECS.get(sid), m = await ingestText('模拟教材', '首段。'.repeat(900) + '\n\n' + '末段。'.repeat(800));
+    const job = { id: 'testjob', mat: m.id, course: sec.course, preview: true, title: '模拟教材整理', density: 'std', steps: [{ sec: sid, a: 1, b: m.pages, st: 'wait' }], status: 'paused' };
+    saveJob(job);
+    let called = 0;
+    AI.fn = async () => {
+      if (++called === 2) { Runner.pause(); return { text: '未完成' }; }
+      return { text: '::kp 教材知识点' + called + '\n核心内容\n---\n详解' };
+    };
+    await Runner.run(job.id);
+    return [job.status, job.steps[0].parts.length, sec.items.length];
+  }, sid);
+  check(result.join(',') === 'paused,1,2', '中断时保留完整批次，未确认的卡片不写入小节');
+  await page.waitForTimeout(700); await page.reload(); await page.waitForSelector('.dayband');
+  const after = await page.evaluate(async sid => {
+    let calls = 0;
+    AI.fn = async () => ({ text: '::kp 后续内容' + (++calls) + '\n要点\n---\n讲解\n@requires 教材知识点1' });
+    await Runner.run('testjob');
+    const job = Store.get('job/testjob');
+    go('cmats', { id: job.course });
+    return [calls, job.status, SECS.get(sid).items.length, job.steps[0].draft.length];
+  }, sid);
+  check(after.join(',') === '1,review,2,2', '重新加载后仅请求剩余批次并生成待确认草稿');
+  await page.click('[data-jpreview]'); await page.click('[data-preview]');
+  await page.waitForSelector('#g-save:enabled');
+  await shot(page, 'course-v3-draft');
+  await page.click('#g-save');
+  check(await page.evaluate(sid => {
+    const items = SECS.get(sid).items;
+    return items.length === 4 && items[3].requires[0] === items[2].id && !!items[2].meta.source && Store.get('job/testjob').status === 'done';
+  }, sid), '确认后保存草稿，教材范围和跨批前置引用正确');
+  check(!errors.length, '没有脚本错误 ' + errors.join(' | '));
+  await ctx.close();
+});
+
+
+await run('课程 v3 · 实际导入样课、渲染全部图示、同时导入配图', async () => {
+  const { page, ctx, errors } = await newPage();
+  page.setDefaultTimeout(6000);
+  const source = fs.readFileSync(path.join(ROOT, 'examples/algorithms.renew.md'), 'utf8');
+  const book = await page.evaluate(async text => {
+    await importFiles([new File([text], 'algorithms.renew.md', { type: 'text/markdown' })]);
+    const secs = courseSecs(COURSES.get('renew_alg')), items = secs.flatMap(secItems);
+    const box = document.createElement('div');
+    box.innerHTML = items.filter(it => it.d).map(it => md(it.d)).join('');
+    return { issues: auditCourseSections(secs).issues.length, count: items.length,
+      figs: box.querySelectorAll('figure.viz svg.vz').length, bad: [...box.querySelectorAll('pre.fig')].map(x => x.textContent.slice(0, 80)) };
+  }, source);
+  check(book.issues === 0 && book.count === 360, '通过文件导入入口加载完整样课，课程质量检查无结构问题');
+  check(book.figs === 20 && !book.bad.length, '20 张示意图均生成 SVG，实际 ' + book.figs + '，报错 ' + book.bad.join(' | '));
+  await page.setViewportSize({ width: 320, height: 640 });
+  const layout = await page.evaluate(() => {
+    const items = courseSecs(COURSES.get('renew_alg')).flatMap(secKps);
+    const box = h('<div class="dtl-in" style="position:fixed;inset:0;visibility:hidden;overflow:auto"></div>');
+    box.innerHTML = items.map(it => '<div class="md dtl-md" data-card="' + it.id + '">' + md(it.d) + '</div>').join('');
+    document.body.append(box);
+    const result = {
+      tables: box.querySelectorAll('.tbl table').length,
+      overflow: [...box.children].filter(el => el.scrollWidth > el.clientWidth + 2).map(el => el.dataset.card)
+    };
+    box.remove();
+    return result;
+  });
+  check(layout.tables > 0 && !layout.overflow.length, '320px 检查 100 份详解（含 ' + layout.tables + ' 张表），超宽卡片 ' + (layout.overflow.join(',') || '无'));
+  await page.evaluate(() => Detail.open({ it: ITEMS.get('alg-001'), g: 3 }, 'd'));
+  await page.waitForSelector('.dtl figure.viz');
+  await page.waitForFunction(() => Math.abs($('.dtl').getBoundingClientRect().left) < 1);
+  await page.waitForSelector('.toast', { state: 'hidden' });
+  check(await page.evaluate(() => {
+    const panel = $('.dtl-in');
+    return (panel.innerText.match(/\d+ 分钟/g) || []).join() === '2 分钟' &&
+      $('.dtl-kpq', panel).getBoundingClientRect().bottom < innerHeight &&
+      $('.dtl-md', panel).getBoundingClientRect().bottom <= $('.teach-links', panel).getBoundingClientRect().top;
+  }), '作者给出的时间优先，首屏可见核心要点，后续知识排在正文之后');
+  check(await page.evaluate(() => ['.dtl', '.dtl-sc', '.dtl-in'].every(sel => $(sel).scrollWidth <= $(sel).clientWidth + 2)), '320px 详情页图示、教学目标和知识关系不溢出');
+  await shot(page, 'course-v3-book');
+  await page.click('.dtl [data-d="path"]');
+  await page.waitForSelector('.path-target[data-path-open="alg-001"]');
+  await page.fill('.course-path input', 'Kruskal');
+  await page.click('.course-path [data-path-id="alg-099"]');
+  const graph = await page.evaluate(() => ({
+    before: $$('.path-nodes button').map(b => b.dataset.pathId), related: $$('.course-path .chip').map(b => b.dataset.pathId),
+    fits: $$('.course-path, .course-path .path-chart, .sheet-b').every(el => el.scrollWidth <= el.clientWidth + 2)
+  }));
+  check(graph.fits && graph.before.join() === 'alg-097,alg-098' && graph.related.includes('alg-067'), '按标题定位目标，分开显示直接前置和相关知识，在小屏幕无溢出');
+  await page.click('.course-path [data-path-id="alg-097"]');
+  await page.waitForSelector('.path-target[data-path-open="alg-097"]');
+  check(await page.locator('.path-wires path').count() === 3, '点节点重绘上下游的三条依赖边');
+  await shot(page, 'course-v3-graph');
+  await page.click('[data-path-back]');
+  await page.click('[data-path-mode="route"]');
+  const order = await page.evaluate(() => $$('.course-path .rowi').map(b => b.dataset.pathOpen));
+  check(order.at(-1) === 'alg-099' && order.filter(x => x === 'alg-088').length === 1 && order.indexOf('alg-088') < order.indexOf('alg-098'), '前置路线去重并保持基础在前，目标在最后');
+  await page.waitForFunction(() => !$('.course-path .segthumb'));
+  await shot(page, 'course-v3-route');
+  await page.click('[data-path-plan]');
+  await page.fill('#block-time', '5');
+  check((await page.locator('#block-content .rowi .t').allTextContents()).join() === '顶点与边,连通分量', '5 分钟只安排路线内可完成的基础，不插入其他课程或无关章节');
+  await page.fill('#block-time', '21');
+  check((await page.locator('#block-content .rowi .t').allTextContents()).at(-1) === 'Kruskal 算法', '21 分钟足够到达路线目标');
+  await page.click('.block-plan >> xpath=ancestor::section >> [data-close]');
+  await page.click('[data-path-open="alg-098"]');
+  await page.waitForFunction(() => $('.dtl h2').textContent.includes('并查集') && !$('.course-path'));
+  check(await page.evaluate(() => !getSt(ITEMS.get('alg-098'))), '从路线查看讲解不自动写入学习进度');
+  await page.click('.dtl [data-d="back"]');
+  const media = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    const blob = await new Promise(resolve => canvas.toBlob(resolve));
+    const text = '@course withimg | 图解\n@chapter withimgc1 | 章\n@section 节\n::kp 原理\n@id pic-base\n要点\n---\n![图](figure.png)\n::kp 应用\n@id pic-app\n@requires pic-base\n练习要点';
+    await importFiles([new File([text], 'withimg.txt'), new File([blob], 'figure.png', { type: 'image/png' })]);
+    const c = COURSES.get('withimg'), items = courseSecs(c).flatMap(secItems);
+    return [items[0].id, items[1].requires[0], items[0].d.includes('asset:'), Object.keys(c.assets).length];
+  });
+  check(media.join(',') === 'pic-base,pic-base,true,1', '课程源码和本地图片同时导入，保留显式 ID 和引用');
+  await page.evaluate(() => {
+    coursePlan('renew_alg').pace = 2;
+    go('course', { id: 'renew_alg' });
+  });
+  await page.click('#cmore');
+  await page.getByText('知识关系图', { exact: true }).click();
+  await page.fill('.course-path input', 'alg-099');
+  await page.click('.course-path [data-path-id="alg-099"]');
+  await page.click('[data-path-mode="route"]');
+  await page.click('[data-path-plan]');
+  await page.fill('#block-time', '21');
+  await page.click('#block-start');
+  await page.waitForSelector('#feed .post');
+  check(await page.evaluate(() => Feed.queue.map(it => it.id).join() === 'alg-081,alg-088' && !openSheets.length), '课程菜单到路线学习遵循每日 2 项上限，启动后正常关闭弹层');
+  check(!errors.length, '没有脚本错误 ' + errors.join(' | '));
+  await ctx.close();
+});
+
+await run('课程 v3 · 从教材目录到分节草稿', async () => {
+  const { page, ctx, errors } = await newPage();
+  page.setDefaultTimeout(6000);
+  await page.evaluate(async () => {
+    const m = await ingestText('教材流程', '目录\n\n顺序存储结构和容量、下标与地址计算');
+    window.__prompts = [];
+    AI.fn = async prompt => {
+      window.__prompts.push(prompt);
+      return { text: '::kp 数组下标\n@type concept\n下标对应数组元素。\n---\n从 0 开始。\n@practice\n::tf\n数组从 0 编号。\n= 对\n@kp 数组下标\n?? 本课约定从 0 开始。' };
+    };
+    AI.fn.json = async () => ({ title: '教材流程', chapters: [{ title: '线性结构', sections: [
+      { title: '顺序存储结构', page: 1, points: ['下标'] }, { title: '链式存储结构', page: 1, points: ['指针'] }
+    ] }] });
+    organizeSheet(m);
+  });
+  await page.click('#og-go'); await page.waitForSelector('#o2-go');
+  check(await page.isChecked('#o2-preview'), '默认逐节核对教材草稿');
+  await page.uncheck('[data-on="1"]');
+  await page.click('.teach-fields summary');
+  await page.fill('[data-points="0"]', '数组下标\n容量');
+  await page.click('#o2-go'); await page.waitForSelector('.sheet .acts [data-v="1"]');
+  check(await page.evaluate(() => !window.__prompts.length && !jobs().length && document.body.textContent.includes('1 次内容生成请求')), '确认生成数量前未发送正文或创建任务');
+  await page.click('.sheet .acts [data-v="1"]');
+  await page.waitForSelector('[data-jpreview]');
+  check(await page.evaluate(() => {
+    const job = jobs()[0], secs = courseSecs(COURSES.get(job.course));
+    return window.__prompts.length === 1 && window.__prompts[0].includes('数组下标；容量') && job.status === 'review' &&
+      job.steps.length === 1 && job.steps[0].draft.length === 2 && secs.length === 2 && secs.flatMap(secItems).length === 0;
+  }), '只生成勾选小节，编辑过的清单进入请求，草稿没有混入学习队列');
+  await page.click('[data-jpreview]'); await page.click('[data-preview]');
+  await page.click('[data-edit-draft]');
+  const original = await page.inputValue('#draft-text');
+  await page.fill('#draft-text', '::kp 空内容');
+  await page.click('#draft-check');
+  check((await page.locator('#draft-errors').innerText()).includes('缺少要点'), '不可解析的修改保留在编辑器内，原草稿未变');
+  await page.fill('#draft-text', original.replace('::kp 数组下标', '::kp 下标与地址'));
+  await page.click('#draft-check');
+  await page.waitForSelector('#g-save:enabled');
+  check(await page.evaluate(() => {
+    const step = jobs()[0].steps[0];
+    return window.__prompts.length === 1 && step.draft[0].title === '下标与地址' && step.draft[1].kps[0] === step.draft[0].id &&
+      step.draft[0].meta.source && !SECS.get(step.sec).items.length;
+  }), '本地改名后保留题目关联与教材出处，无额外请求，仍待入库');
+  check(!errors.length, '没有脚本错误 ' + errors.join(' | '));
+  await ctx.close();
+});
+
+await run('课程 v3 · 教材跨节引用、按依赖确认和改名', async () => {
+  const { page, ctx, errors } = await newPage();
+  page.setDefaultTimeout(7000);
+  const generated = await page.evaluate(async () => {
+    const c = createCourse({ title: '数组入门', chapters: [{ title: '线性表', sections: [{ title: '数组' }, { title: '访问' }] }] });
+    const m = await ingestText('数组教材', '根据下标计算元素位置。');
+    const job = { id: 'linked', mat: m.id, course: c.id, preview: true, title: '跨节教材', density: 'std',
+      steps: courseSecs(c).map(sec => ({ sec: sec.id, a: 1, b: 1, st: 'wait' })), status: 'paused' };
+    saveJob(job);
+    window.__prompts = [];
+    AI.fn = async prompt => {
+      window.__prompts.push(prompt);
+      return { text: window.__prompts.length === 1
+        ? '::kp 数组下标\n位置从零编号。\n---\n前一节的私人批注。'
+        : '::kp 计算地址\n@requires 数组下标\n地址加上偏移量。\n---\n详解\n@practice\n::tf\n首项偏移量为零。\n= 对\n@kp 数组下标 | 计算地址\n?? 下标为零。' };
+    };
+    await Runner.run(job.id);
+    go('cmats', { id: c.id });
+    const [first, second] = job.steps;
+    return window.__prompts.length === 2 && window.__prompts[1].includes('数组下标') && !window.__prompts[1].includes('私人批注') &&
+      second.draft[0].requires[0] === first.draft[0].id && !courseSecs(c).flatMap(secItems).length;
+  });
+  check(generated, '只给后续小节提供同一任务的知识点标题，不发送前一节正文');
+  await page.click('[data-jpreview]'); await page.click('[data-preview="1"]');
+  check(await page.isDisabled('#g-save') && (await page.innerText('#g-audit')).includes('请先确认前面小节的知识点 · 数组下标'), '依赖待核对时指明知识点并阻止先保存后续小节');
+  await page.locator('.sheet-wrap [data-close]').last().click();
+  await page.waitForSelector('#g-save', { state: 'detached' });
+  await page.click('[data-preview="0"]'); await page.click('[data-edit-draft]');
+  const old = await page.inputValue('#draft-text');
+  await page.fill('#draft-text', old.replace('::kp 数组下标', '::kp 零基下标'));
+  await page.click('#draft-check'); await page.click('#g-save');
+  await page.waitForSelector('#g-save', { state: 'detached' });
+  await page.click('[data-preview="0"]'); await page.waitForSelector('#g-save:enabled');
+  await page.click('#g-save');
+  check(await page.evaluate(() => {
+    const job = Store.get('job/linked'), secs = courseSecs(COURSES.get(job.course));
+    const [first, next, q] = secs.flatMap(secItems);
+    const route = knowledgeRoute(knowledgeGraph([first, next]), next.id);
+    return first.title === '零基下标' && next.requires[0] === first.id && q.kps.join() === [first.id, next.id].join() &&
+      route.order.join() === q.kps.join() && job.status === 'done' && job.steps.every(s => !s.prior && !s.parts && !s.draft) &&
+      window.__prompts.length === 2 && !auditCourseSections(secs).issues.length;
+  }), '前置改名、依次确认后，跨节综合题和路线均保留，未产生额外请求');
+  check(!errors.length, '没有脚本错误 ' + errors.join(' | '));
+  await ctx.close();
+});
+
+await run('课程 v3 · 依据作答记录补弱和限制范围', async () => {
+  const { page, ctx, errors } = await newPage();
+  page.setDefaultTimeout(6000);
+  const signals = await page.evaluate(() => {
+    const text = '@course demo | 备考\n@chapter democ1 | 基础\n@section 一\n::kp 存储\n@id weak\n顺序存储\n---\n地址连续\n@practice\n::tf\n@id test1\n采用连续存储。\n= 对\n@kp weak\n?? 连续\n::tf\n@id test2\n存储地址可以不连续。\n= 错\n@kp weak\n?? 连续\n::qa\n@id test3\n@level L3\n下标为 1 的元素地址？\n---\n首地址加一个元素大小\n@kp weak\n?? 下标从 0 开始\n@chapter democ2 | 补充\n@section 二\n::kp 补充内容\n@id other\n要点\n---\n详解';
+    importPack(parseRemoteCoursePayload(text, 'demo'), 'demo', { silent: true });
+    coursePlan('learn').on = false; coursePlan('demo').pace = 1;
+    homeCfg().range.demo = ['democ1'];
+    const now = Date.now();
+    const state = { s: 50, d: 4, reps: 3, lapses: 0, last: now, lr: 4, ivl: 30, due: now + 30 * DAY };
+    setSt(ITEMS.get('weak'), { ...state });
+    for (const id of ['test1', 'test2']) {
+      const q = ITEMS.get(id);
+      setSt(q, { ...state, last: now - DAY, lr: 1 });
+      attAdd({ id, c: q.course, s: q.sec, t: now - DAY, m: 'practice', g: 1, ok: false, first: true });
+    }
+    const src = studyBlockInput(true);
+    const profile = kpReviewProfile(ITEMS.get('weak'));
+    todayStats().c.demo = 1;
+    const capped = studyBlockInput(true);
+    todayStats().c.demo = 0;
+    studyBlockSheet();
+    return [src.courses[0].fresh.length, profile.qAcc, src.practice.find(row => row.it.id === 'test3')?.weak,
+      planStudyBlock(20, 'gaps', capped.courses, [], capped.practice, 0).tasks.length];
+  });
+  check(signals.join(',') === '0,0,true,0', '仅考虑启用章节，记忆间隔长但应用错误时推荐新题，今日额度用尽则跳过新题');
+  await page.click('[data-mode="gaps"]');
+  check(await page.isDisabled('#block-start'), '关闭练习且今天刚复习时不强行插入新任务');
+  await page.check('#block-qs');
+  check((await page.locator('#block-content').innerText()).includes('用新题巩固低正确率知识点'), '展示基于低正确率的补弱原因');
+  await page.fill('#block-time', '0');
+  check(await page.isDisabled('#block-start'), '非法时间不能启动上一次的学习计划');
+  check(!errors.length, '没有脚本错误 ' + errors.join(' | '));
   await ctx.close();
 });
 

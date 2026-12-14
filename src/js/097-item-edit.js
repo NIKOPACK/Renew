@@ -7,6 +7,7 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null, kpId = '' }
   const f = it
     ? { t: it.t, title: it.title || '', q: it.q || '', d: it.d || '', o: [...(it.o || [])], ans: new Set([].concat(it.t === 'choice' || it.t === 'multi' ? it.a : [])), tf: it.t === 'tf' ? !!it.a : true, qa: it.t === 'qa' ? it.a || '' : '', steps: (it.st || []).join('\n'), concl: it.t === 'think' ? it.a || '' : '', x: it.x || '', sid: it.sec, imp: it.imp || 0, kps: new Set(kpsOf(it)) }
     : { t: EDIT_TYPES.includes(type) ? type : 'kp', title: '', q: '', d: '', o: ['', '', '', ''], ans: new Set(), tf: true, qa: '', steps: '', concl: '', x: '', sid: sec.id, imp: 0, kps: new Set(kpId ? [kpId] : []) };
+  const teaching = teachingEditor(c, it, f);
   if (f.o.length < 2) f.o = ['', ''];
   const body = h(`<div style="display:flex;flex-direction:column;gap:14px"></div>`);
   const ta = (id, label, val, rows, ph = '') => `<label class="field"><span>${label}</span><textarea class="inp" id="${id}" rows="${rows}" placeholder="${esc(ph)}">${esc(val)}</textarea></label>`;
@@ -26,6 +27,7 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null, kpId = '' }
       ${t === 'think' ? ta('ie-st', '提示（一行一步）', f.steps, 4) + ta('ie-c', '结论', f.concl, 3) : ''}
       ${t !== 'kp' ? ta('ie-x', '解析', f.x, 3) : ''}
       ${t !== 'kp' ? `<div class="field"><span>关联知识点${secKpList.length ? '（可多选）' : ''}</span>${secKpList.length ? `<div class="chips wrapc">${secKpList.map(k => `<button type="button" class="chip" data-ikp="${esc(k.id)}" aria-pressed="${f.kps.has(k.id)}">${esc(k.title || plain(k.q).slice(0, 16))}</button>`).join('')}</div>` : '<div class="small" style="margin:0">该小节暂无知识点卡</div>'}</div>` : (it ? `<div class="small" style="margin:0">${ico('link')}当前已关联 ${kpLinkedN} 道题目（在题目编辑或卡片菜单里可调整）</div>` : '')}
+      ${teaching.html()}
       <div class="ie-imgbar"><button class="btn sm soft" data-insimg>${ico('imgadd')}插入图片</button><span class="small" style="margin:0">插入到当前光标位置，支持图注</span></div>
       <label class="field"><span>所在小节</span><select class="inp" id="ie-sec" ${it?.builtin ? 'disabled' : ''}>${c.chapters.map(ch => `<optgroup label="${esc(ch.title)}">${ch.sections.map(s => `<option value="${s.id}" ${s.id === f.sid ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}</optgroup>`).join('')}</select></label>
       <div class="acts">${it ? `<button class="btn danger" data-del>${ico(it.builtin ? 'eyeoff' : 'trash')}${it.builtin ? '不再显示' : '删除'}</button>` : ''}<button class="btn pri" data-save>${ico('check')}保存</button></div>`;
@@ -72,6 +74,7 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null, kpId = '' }
   };
   const val = id => $('#' + id, body)?.value;
   const read = () => {
+    teaching.read(body);
     f.title = val('ie-title').trim(); f.q = val('ie-q'); f.sid = val('ie-sec') || f.sid;
     if ($('#ie-d', body)) f.d = val('ie-d'); if ($('#ie-a', body)) f.qa = val('ie-a'); if ($('#ie-x', body)) f.x = val('ie-x');
     if ($('#ie-st', body)) { f.steps = val('ie-st'); f.concl = val('ie-c'); }
@@ -104,8 +107,12 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null, kpId = '' }
     else if (t === 'qa') { out.a = f.qa.trim(); if (!out.a) return '写一下参考答案'; }
     else if (t === 'think') { out.st = f.steps.split('\n').map(x => x.trim()).filter(Boolean); out.a = f.concl.trim() || (bi ? '' : undefined); }
     if (t !== 'kp' && (f.kps.size || it?.kps?.length)) { out.kps = [...f.kps]; out.kpsBy = 'me'; }
-    return out;
+    const extra = teaching.build();
+    if (typeof extra === 'string') return extra;
+    if (t === 'kp' && it?.kps) out.kps = [];
+    return { ...out, ...extra };
   };
+  teaching.bind(body, () => { read(); draw(); });
   body.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.ty) { read(); const was = f.t; f.t = b.dataset.ty; if (was === 'choice' && f.t === 'multi' || was === 'multi' && f.t === 'choice') { if (f.t === 'choice' && f.ans.size > 1) f.ans = new Set([[...f.ans][0]]); } draw(); }
@@ -129,7 +136,7 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null, kpId = '' }
       if (!it) { const nid = `${f.sid}-m${Date.now().toString(36)}`; saveItems(f.sid, [{ id: nid, src: 'manual', ...fields }]); logEvent(`新建${TYPE_LABEL[fields.t]}：${plain(fields.title || fields.q).slice(0, 20)}`); }
       else if (it.builtin) patchItem(it, fields);
       else if (f.sid !== it.sec) { // 移到同一门课的其他小节：保留复习进度、笔记、收藏
-        const st = clone(getSt(it)), id = it.id; removeItem(it); saveItems(f.sid, [{ id, ...(it.src ? { src: it.src } : {}), ...fields }]);
+        const st = clone(getSt(it)), id = it.id; removeItem(it); saveItems(f.sid, [{ ...stripItem(it), id, ...(it._packId ? { _packId: it._packId } : {}), ...fields }]);
         if (st) { setSt(ITEMS.get(id), st); saveSrs(c.id); }
       } else saveItems(it.sec, [{ id: it.id, ...fields }]);
       Att.ver++; saveState(); s.close(); toast('已保存');
@@ -148,6 +155,7 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null, kpId = '' }
   draw();
   const s = sheet(it ? '编辑' + TYPE_LABEL[it.t] : '新建', body);
   if (!it) setTimeout(() => $('#ie-q', body)?.focus(), 300);
+  return s;
 }
 
 /* ============ 调整顺序：小节里的知识点和题目、课程「卡片」分支里的卡片 ============ */

@@ -25,7 +25,7 @@ async function fixItem(p) {
   };
 }
 function materialPicker(box) {
-  const st = { src: MATS.size ? 'lib' : 'text', text: '', images: [], pageImages: [], mat: [...MATS.values()].sort((a, b) => b.createdAt - a.createdAt)[0]?.id, a: 1, b: 5 };
+  const st = { src: MATS.size ? 'lib' : 'text', text: '', images: [], file: null, mat: [...MATS.values()].sort((a, b) => b.createdAt - a.createdAt)[0]?.id, a: 1, b: 5 };
   box.innerHTML = `<div class="field"><span>教材</span><div class="seg" id="mp-src">${MATS.size ? `<button data-s="lib" aria-pressed="true">资料库</button>` : ''}<button data-s="text" aria-pressed="${!MATS.size}">文字</button><button data-s="file" aria-pressed="false">文件</button><button data-s="img" aria-pressed="false">拍照</button><button data-s="none" aria-pressed="false">不提供</button></div></div><div id="mp-in"></div>`;
   const draw = () => {
     const el = $('#mp-in', box);
@@ -35,77 +35,226 @@ function materialPicker(box) {
       $('#mp-m', el).onchange = e => { st.mat = e.target.value; draw(); }; $('#mp-a', el).onchange = e => st.a = Math.max(1, +e.target.value || 1); $('#mp-b', el).onchange = e => st.b = Math.max(1, +e.target.value || 1);
     }
     if (st.src === 'text') { el.innerHTML = `<textarea class="inp" id="mp-t" placeholder="粘贴教材内容">${esc(st.text)}</textarea>`; $('#mp-t', el).oninput = e => st.text = e.target.value; }
-    if (st.src === 'file') { el.innerHTML = `<input type="file" accept=".pdf,.txt,.md,text/plain,application/pdf" class="inp" id="mp-f"><div id="mp-pdf"></div><div class="small" id="mp-msg">${st.text ? `已读取 ${st.text.length} 字` : ''}</div>`; $('#mp-f', el).onchange = e => readFile(e.target.files[0], st, el); }
-    if (st.src === 'img') { const lim = AI.limits?.images; el.innerHTML = lim ? `<input type="file" accept="${lim.mediaTypes.join(',')}" multiple class="inp" id="mp-i"><div class="thumbs" id="mp-th"></div><div class="small">最多 ${lim.maxCount} 张</div>` : `<p class="small" style="margin:0">${AI.ok ? '当前模型不支持图片，请改用文字或 PDF，或在设置里换成支持图片的模型。' : esc(AI.need)}</p>`; const fi = $('#mp-i', el); if (fi) fi.onchange = e => { st.images = [...e.target.files].slice(0, lim.maxCount); $('#mp-th', el).innerHTML = st.images.map(f => `<img alt="" src="${URL.createObjectURL(f)}">`).join(''); }; }
+    if (st.src === 'file') {
+      st.file = null;
+      el.innerHTML = '<input type="file" accept=".pdf,.txt,.md,text/plain,application/pdf" class="inp" id="mp-f"><div id="mp-selection"></div>';
+      $('#mp-f', el).onchange = e => {
+        // 更换文件后，旧的异步读取只更新已移除的预览，不能覆盖新选择。
+        const region = h('<div><div id="mp-pdf"></div><div class="small" role="status" id="mp-msg"></div></div>');
+        $('#mp-selection', el).replaceChildren(region);
+        st.file = {};
+        readFile(e.target.files[0], st.file, region);
+      };
+    }
+    if (st.src === 'img') {
+      st.images = [];
+      const lim = AI.limits?.images;
+      el.innerHTML = lim ? `<input type="file" accept="${lim.mediaTypes.join(',')}" multiple class="inp" id="mp-i"><div class="thumbs" id="mp-th"></div><div class="small">最多 ${lim.maxCount} 张</div>` : `<p class="small" style="margin:0">${AI.ok ? '当前模型不支持图片，请改用文字或 PDF，或在设置里换成支持图片的模型。' : esc(AI.need)}</p>`;
+      const fi = $('#mp-i', el);
+      if (fi) fi.onchange = e => {
+        const picked = [...e.target.files];
+        st.images = picked.length <= lim.maxCount ? picked : [];
+        if (!st.images.length && picked.length) toast(`最多选择 ${lim.maxCount} 张，请重新选择`);
+        $('#mp-th', el).replaceChildren(...st.images.map(f => {
+          const img = new Image();
+          img.onload = img.onerror = () => URL.revokeObjectURL(img.src);
+          img.src = URL.createObjectURL(f); img.alt = ''; return img;
+        }));
+      };
+    }
     if (st.src === 'none') el.innerHTML = '';
   };
   $$('#mp-src button', box).forEach(b => b.onclick = () => { st.src = b.dataset.s; $$('#mp-src button', box).forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); });
   draw();
   return async () => {
     if (st.src === 'lib') {
-      const m = MATS.get(st.mat); if (!m) return { text: '', images: [] };
-      const a = Math.min(st.a, st.b), b = Math.max(st.a, st.b), pages = await matPages(m), sl = pages.slice(a - 1, b);
-      if (sl.join('').trim().length > 80) return { text: sl.map((t, i) => `【第${a + i}页】\n${t}`).join('\n\n').slice(0, 60000), images: [] };
-      return { text: '', images: await matPageImages(m, a, b, AI.limits?.images?.maxCount || 5) };
+      const m = MATS.get(st.mat); if (!m) throw new Error('所选资料不存在');
+      const a = +$('#mp-a', box).value, b = +$('#mp-b', box).value;
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b > m.pages || b < a) throw new Error('请检查资料范围');
+      const sl = (await matPages(m)).slice(a - 1, b);
+      if (sl.length !== b - a + 1) throw new Error('本机缺少资料正文，请重新导入');
+      const unit = m.kind === 'text' ? '段' : '页', source = `第 ${a}${b === a ? '' : '–' + b} ${unit}`;
+      if (!sl.some(t => needsPageImage(m, t))) return { text: sl.map((t, i) => `【第${a + i}${unit}】\n${t}`).join('\n\n'), images: [], source };
+      const max = AI.limits?.images?.maxCount || 0;
+      if (!max || sl.length > max) throw new Error('范围内有扫描页，请先识别文字，或在资料库用支持图片的模型分批整理');
+      const images = await matPageImages(m, a, b, max);
+      if (images.length !== sl.length) throw new Error('扫描页读取不完整，请检查资料');
+      return { text: '', images, source };
     }
-    return { text: ['text', 'file'].includes(st.src) ? st.text.slice(0, 60000) : '', images: st.src === 'img' ? st.images : st.src === 'file' ? st.pageImages : [] };
+    if (st.src === 'file') {
+      if (!st.file?.data) throw new Error('请先读取文件内容，PDF 需提取文字或转成图片');
+      return st.file.data;
+    }
+    if (st.src === 'img' && !st.images.length) throw new Error('请先选择图片');
+    return { text: st.src === 'text' ? st.text : '', images: st.src === 'img' ? st.images : [] };
   };
 }
-async function readFile(file, st, el) {
-  if (!file) return; const msg = $('#mp-msg', el);
-  if (!/\.pdf$/i.test(file.name)) { st.text = await file.text(); msg.textContent = `已读取 ${st.text.length} 字`; return; }
-  msg.textContent = '正在加载 PDF 解析器…';
+async function readFile(file, selection, el) {
+  if (!file) return;
+  const msg = $('#mp-msg', el);
   try {
+    if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+      msg.textContent = '正在读取…';
+      const text = await file.text();
+      if (!text.trim()) throw new Error('文件中没有文字');
+      selection.data = { text, images: [] };
+      msg.textContent = `已读取 ${text.length} 字`;
+      return;
+    }
+    msg.textContent = '正在加载 PDF 解析器…';
     await ensurePdfJs();
     const pdf = await pdfDoc(await file.arrayBuffer()), n = pdf.numPages;
     $('#mp-pdf', el).innerHTML = `<div class="row" style="margin-top:10px"><label class="field grow"><span>起始页</span><input class="inp" id="pa" inputmode="numeric" value="1"></label><label class="field grow"><span>结束页</span><input class="inp" id="pb" inputmode="numeric" value="${Math.min(n, 5)}"></label></div><div class="acts" style="margin-top:10px"><button class="btn sm" id="ptx">提取文字</button><button class="btn sm" id="pim">转成图片</button></div>`;
-    msg.textContent = `共 ${n} 页`;
-    const range = () => { const a = Math.max(1, +$('#pa', el).value || 1); return [a, Math.min(n, Math.max(a, +$('#pb', el).value || a))]; };
-    $('#ptx', el).onclick = async () => { const [a, b] = range(); let t = ''; msg.textContent = '正在提取…'; for (let i = a; i <= b; i++) { const tc = await (await pdf.getPage(i)).getTextContent(); t += tc.items.map(x => x.str + (x.hasEOL ? '\n' : '')).join('') + '\n\n'; } st.text = t.trim(); st.pageImages = []; msg.textContent = st.text.replace(/\s/g, '').length > 50 ? `已提取第 ${a}-${b} 页，共 ${st.text.length} 字` : '几乎没有提取到文字，可能是扫描版，请用「转成图片」。'; };
-    $('#pim', el).onclick = async () => {
-      const lim = AI.limits?.images; if (!lim) { msg.textContent = '当前环境不能发送图片。'; return; }
-      let [a, b] = range(); b = Math.min(b, a + lim.maxCount - 1); msg.textContent = '正在渲染页面…'; st.pageImages = []; st.text = '';
-      for (let i = a; i <= b; i++) { const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 1 }), v2 = pg.getViewport({ scale: Math.min(2, 1400 / vp.width) }); const cv = document.createElement('canvas'); cv.width = v2.width; cv.height = v2.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: v2 }).promise; st.pageImages.push(await new Promise(r => cv.toBlob(r, 'image/jpeg', .85))); }
-      msg.textContent = `已把第 ${a}-${b} 页转成 ${st.pageImages.length} 张图片，生成时一起发给 AI。`;
+    const first = $('#pa', el), last = $('#pb', el);
+    let version = 0;
+    const invalidate = () => {
+      selection.data = null;
+      msg.textContent = `共 ${n} 页，请选择范围后提取文字或转成图片`;
+      return ++version;
     };
-  } catch (e) { msg.textContent = 'PDF 无法解析：' + (e.message || e); }
+    first.oninput = last.oninput = invalidate;
+    invalidate();
+    const prepare = async asImages => {
+      const current = invalidate(), a = +first.value, b = +last.value;
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b > n || a > b) {
+        msg.textContent = `请填写 1 到 ${n} 之间的有效页码范围`;
+        return;
+      }
+      const max = AI.limits?.images?.maxCount || 0;
+      if (asImages && b - a + 1 > max) {
+        msg.textContent = max ? `单次最多 ${max} 张，请缩小范围或在资料库分批整理。` : '当前模型不支持图片。';
+        return;
+      }
+      const images = [], pages = [], source = `第 ${a}${a === b ? '' : '–' + b} 页`;
+      msg.textContent = asImages ? '正在渲染页面…' : '正在提取…';
+      try {
+        for (let i = a; i <= b; i++) {
+          if (asImages) {
+            const image = await renderPdfPage(pdf, i);
+            if (!image) throw new Error(`第 ${i} 页无法转成图片`);
+            images.push(image);
+          } else {
+            const content = await (await pdf.getPage(i)).getTextContent();
+            const text = content.items.map(x => x.str + (x.hasEOL ? '\n' : '')).join('').trim();
+            if (!text) throw new Error(`第 ${i} 页未提取到文字，请缩小范围或转成图片`);
+            pages.push(`【第${i}页】\n${text}`);
+          }
+          if (current !== version || !el.isConnected) return;
+        }
+        const text = pages.join('\n\n');
+        selection.data = { text, images, source };
+        msg.textContent = asImages ? `已把${source}转成 ${images.length} 张图片，生成时一起发给 AI。` : `已提取${source}，共 ${text.length} 字`;
+      } catch (e) {
+        if (current === version) msg.textContent = '处理失败 · ' + (e.message || e);
+      }
+    };
+    $('#ptx', el).onclick = () => prepare(false);
+    $('#pim', el).onclick = () => prepare(true);
+  } catch (e) { msg.textContent = '文件无法读取 · ' + (e.message || e); }
 }
 /** @param {{ sid: string, kpN?: number, qN?: number, focus?: string, weak?: boolean }} o */
 function genSheet({ sid, kpN, qN, focus = '', weak = false }) {
   const sec = SECS.get(sid), c = COURSES.get(sec.course), ch = CHAPS.get(sec.chap), empty = !secItems(sec).length;
-  kpN ??= empty ? Math.max(3, Math.min(8, sec.points.length || 4)) : 2; qN ??= empty ? 4 : 3;
+  kpN ??= empty ? sec.points?.length || undefined : 2;
+  qN ??= empty ? undefined : 3;
+  const number = (id, label, n) => `<label class="field grow"><span>${label}</span><input class="inp" id="${id}" type="number" min="0" step="1" inputmode="numeric" placeholder="自动" value="${n ?? ''}"></label>`;
   const body = h(`<div style="display:flex;flex-direction:column;gap:14px">
-    <div class="small" style="margin:0">${esc(c.title)} · ${esc(ch.title)} · <b style="color:var(--ink)">${esc(sec.title)}</b></div>
+    <div class="small" style="margin:0">${esc(c.title)} · ${esc(ch.title)} · ${esc(sec.title)}</div>
     <div id="g-mat"></div>
-    <div class="row"><label class="field grow"><span>知识点卡</span><select class="inp" id="g-k">${[0, 2, 3, 4, 5, 6, 8, 10].map(n => `<option ${n === kpN ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label class="field grow"><span>练习题</span><select class="inp" id="g-q">${[0, 2, 3, 4, 5, 6, 8, 10].map(n => `<option ${n === qN ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+    <div class="row">${number('g-k', '知识点卡', kpN)}${number('g-q', '练习题', qN)}</div>
+    <div class="small" style="margin:0">留空按大纲和资料长度估算，填 0 跳过该类。长内容分批生成，保存前可预览。</div>
     <label class="field"><span>侧重</span><input class="inp" id="g-f" value="${esc(focus)}" placeholder="如：多出辨析题"></label>
     <div class="acts"><button class="btn pri" id="g-go">${ico('wand')}${AI.ok ? '生成' : '复制提示词'}</button><button class="btn" id="g-stop" hidden>${ico('stop', '', 'fill')}停止</button></div><div id="g-out"></div></div>`);
   const s = sheet(empty ? '生成本节内容' : 'AI 补充内容', body), getMat = materialPicker($('#g-mat', body));
-  let ctl = null; s.onclose = () => ctl?.abort(); $('#g-stop', body).onclick = () => ctl?.abort();
-  $('#g-go', body).onclick = async () => {
-    let m; try { m = await getMat(); } catch (e) { return toast(e.message || '资料读取失败'); }
-    const existing = secItems(sec).map(x => x.title || plain(x.q).slice(0, 18)).join('；');
-    const weakTxt = weak ? secItems(sec).filter(x => getSt(x)?.lapses).slice(0, 10).map(itemToDSL).join('\n\n') : '';
-    const prompt = genPrompt({ course: c, chap: ch, sec, kpN: +$('#g-k', body).value, qN: +$('#g-q', body).value, focus: $('#g-f', body).value.trim(), material: m.text, existing, weak: weakTxt, hasImages: m.images.length > 0 });
-    if (!AI.ok) return copyText(prompt, '提示词已复制，把 AI 的回复粘贴到「导入卡片文本」即可。');
-    const out = $('#g-out', body), go = $('#g-go', body), stop = $('#g-stop', body);
-    out.innerHTML = `<div class="prog"><span class="spin"></span>AI 正在阅读资料并编写…（通常 30 秒到 2 分钟）</div>`; go.disabled = true; stop.hidden = false; ctl = new AbortController();
+  const out = $('#g-out', body), go = $('#g-go', body), stop = $('#g-stop', body);
+  let ctl;
+  s.onclose = () => ctl?.abort(); stop.onclick = () => ctl?.abort();
+  go.onclick = async () => {
+    const readN = id => {
+      const field = $('#' + id, body);
+      if (!field.validity.valid) throw new Error('请输入非负整数');
+      return field.value === '' ? null : +field.value;
+    };
+    const texts = [];
+    let batches = [];
+    go.disabled = true;
     try {
-      const { text, truncated } = await AI.fn(prompt, { signal: ctl.signal, ...(m.images.length ? { images: m.images } : {}), cache: false, onText: ({ text }) => { $('.prog', out) && ($('.prog', out).innerHTML = `<span class="spin"></span>已写好 ${(text.match(/^::/gm) || []).length} 张…`); } });
-      showGenerated(out, parseDSL(text, sid, 'g', { extraKps: secKps(sec) }), sec, truncated, s);
-    } catch (e) { out.innerHTML = `<p class="small" style="color:var(--bad)">${esc(AI.err(e))}</p>`; if (e?.text) { const r = parseDSL(e.text, sid, 'g', { extraKps: secKps(sec) }); if (r.items.length) showGenerated(out, r, sec, true, s); } }
-    go.disabled = false; stop.hidden = true;
+      const m = await getMat();
+      batches = generationBatches({ kpN: readN('g-k'), qN: readN('g-q'), points: sec.points, material: m.text, images: m.images, source: m.source });
+      const options = { focus: $('#g-f', body).value.trim(), weak: weak ? secItems(sec).filter(x => getSt(x)?.lapses).slice(0, 10).map(itemToDSL).join('\n\n') : '' };
+      if (!AI.ok) {
+        const existing = secItems(sec).map(x => x.title || plain(x.q).slice(0, 18)).join('；');
+        const prompts = batches.map((batch, i) => generationPrompt(sec, batch, i, batches.length, existing, options));
+        return copyText(prompts.join('\n\n========== 下一批 ==========\n\n'), prompts.length > 1 ? `已复制 ${prompts.length} 批提示词，请分批使用` : '提示词已复制，把 AI 的回复粘贴到「导入卡片文本」即可。');
+      }
+      if (batches.length > 1 && !await confirmBox('分批生成', `预计向当前 AI 服务发送 ${batches.length} 次请求，按服务商规则计费。每批完成后继续下一批。`, '开始生成')) return;
+      if (s.closing) return;
+      stop.hidden = false; ctl = new AbortController();
+      const res = await generateCardBatches(sec, batches, { ...options, texts, signal: ctl.signal,
+        onProgress: (i, n, count) => { out.innerHTML = `<div class="prog"><span class="spin"></span>第 ${i + 1}/${n} 批 · 已写 ${count} 张</div>`; }
+      });
+      if (!s.closing) showGenerated(out, res, sec, false, s);
+    } catch (e) {
+      const message = e?.code ? AI.err(e) : e.message || '生成失败';
+      if (e?.text) texts.push(e.text);
+      if (texts.length) showGenerated(out, generatedCards(sec, texts, batches), sec, true, s);
+      else out.innerHTML = '';
+      out.insertAdjacentHTML('afterbegin', `<p class="small" style="color:var(--bad)">${esc(message)}</p>`);
+    } finally { go.disabled = false; stop.hidden = true; }
   };
 }
-function showGenerated(out, res, sec, truncated, s) {
+function editGeneratedText(sec, items, onEdited, pending = []) {
+  const refs = courseKpRefMap(COURSES.get(sec.course));
+  for (const it of items) if (it.t === 'kp') refs.set(it.id, it.id);
+  const sh = sheet('修改草稿', `<label class="field"><span>已解析的卡片文本</span>
+    <textarea class="inp" id="draft-text" rows="14" spellcheck="false"></textarea></label>
+    <p class="small">可以修改内容或引用，保留 @id 便于关联。检查后会重新勾选全部卡片，无需请求 AI。</p>
+    <div class="small" role="alert" id="draft-errors"></div>
+    <button class="btn pri block" id="draft-check">更新草稿并检查</button>`);
+  const field = $('#draft-text', sh.body);
+  field.value = sectionDSL({ items }, refs);
+  $('#draft-check', sh.body).onclick = () => {
+    if (SECS.get(sec.id) !== sec) return toast('课程已变化，请重新预览');
+    const changed = generatedCards(sec, [field.value], [], 'edit', { editing: items, prior: pending });
+    if (!changed.items.length || changed.errors.length) {
+      $('#draft-errors', sh.body).textContent = changed.errors.slice(0, 3).join(' · ') || '没有解析出内容，原草稿已保留';
+      return;
+    }
+    onEdited(changed); sh.close();
+  };
+}
+function showGenerated(out, res, sec, truncated, s, onSaved = null, onEdited = null, pending = []) {
   if (!res.items.length) { out.innerHTML = `<p class="small" style="color:var(--bad)">没有解析出内容。${res.errors.slice(0, 3).map(esc).join('；')}</p>`; return; }
-  const kp = res.items.filter(x => x.t === 'kp').length;
-  out.innerHTML = `<div class="row" style="margin-bottom:8px"><b class="grow">生成了 ${kp} 个知识点、${res.items.length - kp} 道练习</b></div>${truncated ? '<p class="small">回复被截断，最后一张可能不完整。</p>' : ''}${res.errors.length ? `<p class="small">有 ${res.errors.length} 张格式不对，已跳过。</p>` : ''}
-  <div class="gen-list">${res.items.map((it, i) => `<label class="gen-item"><input type="checkbox" checked data-i="${i}"><div class="grow"><div class="ptype ${isQ(it) ? 'q' : ''}" style="margin:0 0 4px">${TYPE_LABEL[it.t]}</div><div class="md">${it.title ? `<strong>${esc(it.title)}</strong>` : ''}${md(it.q.length > 300 ? it.q.slice(0, 300) + '…' : it.q)}</div>${it.d || it.x ? `<div class="small" style="margin-top:4px">含${it.d ? '详解' : '解答'} · ${(it.d || it.x).length} 字</div>` : ''}</div></label>`).join('')}</div>
-  <button class="btn pri block" id="g-save" style="margin-top:12px">${ico('check')}保存到「${esc(sec.title)}」</button>`;
+  const names = new Map([...pending, ...res.items.filter(it => it.t === 'kp')].map(it => [it.id, it.title]));
+  const relations = it => Object.keys(REL_LABELS).filter(k => it[k]?.length).map(k =>
+    `<div class="small">${REL_LABELS[k]} · ${esc(it[k].map(id => names.get(id) || ITEMS.get(id)?.title || id).join('、'))}</div>`).join('');
+  out.innerHTML = `<div class="row"><b class="grow">预览与检查</b>${res.items.every(it => it.src === 'ai') ? '<button class="btn sm" data-edit-draft>修改草稿</button>' : ''}</div>
+    ${truncated ? '<p class="small">生成未完成，请核对以下内容。</p>' : ''}${res.errors.length ? `<p class="small">格式提示 · ${res.errors.slice(0, 3).map(esc).join('；')}</p>` : ''}
+    <div id="g-audit" class="small" role="status"></div>
+    <div class="gen-list">${res.items.map((it, i) => `<div>
+      <label class="gen-item"><input type="checkbox" checked data-i="${i}"><div class="grow"><div class="ptype ${isQ(it) ? 'q' : ''}" style="margin:0 0 4px">${TYPE_LABEL[it.t]}</div><div class="md">${it.title ? `<strong>${esc(it.title)}</strong>` : ''}${md(it.q.length > 300 ? it.q.slice(0, 300) + '…' : it.q)}</div></div></label>
+      <details class="gen-more"><summary>查看${isQ(it) ? '题目与解答' : '完整内容'}</summary>${teachingInfo(it)}${relations(it)}<div class="md">${md(itemMD(it, i + 1))}</div></details>
+    </div>`).join('')}</div>
+    <button class="btn pri block" id="g-save" style="margin-top:12px">${ico('check')}保存到「${esc(sec.title)}」</button>`;
+  const selected = () => $$('input[data-i]:checked', out).map(x => res.items[+x.dataset.i]);
+  const update = () => {
+    const picked = selected(), a = selectedCardAudit(sec, picked, pending);
+    const messages = [...new Set(a.issues.map(x => x.message))];
+    $('#g-audit', out).innerHTML = `${esc(auditSummary(a))}${messages.length ? `<details><summary>${a.issues.length} 项需核对</summary>${a.issues.map(x => `<p>${esc(plain(x.item.title || x.item.q).slice(0, 28))} · ${esc(x.message)}</p>`).join('')}</details>` : ''}`;
+    $('#g-save', out).disabled = !picked.length || a.issues.some(x => x.severity === 'error');
+    const waiting = a.issues.find(x => x.code === 'pending');
+    if (a.issues.some(x => x.severity === 'error')) $('#g-audit', out).insertAdjacentHTML('beforeend', `<div style="color:var(--bad)">${waiting ? esc(waiting.message) : '存在无效引用、循环或卡片错误，请调整勾选或修正后重新解析。'}</div>`);
+  };
+  $('.gen-list', out).onchange = update; update();
+  $('[data-edit-draft]', out)?.addEventListener('click', () => editGeneratedText(sec, res.items, changed => {
+    onEdited?.(changed.items);
+    showGenerated(out, changed, sec, false, s, onSaved, onEdited, pending);
+  }, pending));
   $('#g-save', out).onclick = () => {
-    const picked = $$('input[data-i]:checked', out).map(x => res.items[+x.dataset.i]); if (!picked.length) return toast('没有勾选内容');
-    saveItems(sec.id, picked); s.close(); toast(`已保存 ${picked.length} 个`); logEvent(`生成 ${picked.length} 个内容到 ${sec.title}`); saveState(); refresh();
+    const picked = selected(); if (!picked.length) return toast('没有勾选内容');
+    if (SECS.get(sec.id) !== sec || picked.some(it => ITEMS.has(it.id))) return toast('课程已变化，请重新预览');
+    if (selectedCardAudit(sec, picked).issues.some(x => x.severity === 'error')) return update();
+    saveItems(sec.id, picked); onSaved?.(picked); s.close(); toast(`已保存 ${picked.length} 个`); logEvent(`生成 ${picked.length} 个内容到 ${sec.title}`); saveState(); refresh();
   };
 }
 function importSheet(sid) {
@@ -113,11 +262,11 @@ function importSheet(sid) {
   const sec = SECS.get(sid);
   const s = sheet('导入到「' + sec.title + '」', body);
   $('#im-spec', body).onclick = () => copyText(DSL_SPEC, '格式说明已复制');
-  $('#im-go', body).onclick = () => showGenerated($('#im-out', body), parseDSL($('#im-t', body).value, sid, 'i', { extraKps: secKps(sec) }), sec, false, s);
+  $('#im-go', body).onclick = () => showGenerated($('#im-out', body), parseSectionDSL($('#im-t', body).value, sec, 'i'), sec, false, s);
 }
 function batchGenSheet(c) {
   const empties = courseSecs(c).filter(s => secStatus(s) === 'empty');
-  const body = h(`<div style="display:flex;flex-direction:column;gap:12px"><p class="small" style="margin:0">${empties.length} 个空小节，每节约 1 分钟，可随时停止。</p><div class="menu" id="bg-list">${empties.map(s => `<button data-s="${s.id}" disabled><span class="sti" data-s="empty"></span><span class="grow">${esc(s.title)}<small>等待</small></span></button>`).join('')}</div><div class="acts"><button class="btn pri" id="bg-go">${ico('wand')}开始生成</button><button class="btn" id="bg-stop" hidden>${ico('stop', '', 'fill')}停止</button></div></div>`);
+  const body = h(`<div style="display:flex;flex-direction:column;gap:12px"><p class="small" style="margin:0">${empties.length} 个空小节，预计 ${empties.reduce((n, s) => n + generationBatches({ points: s.points }).length, 0)} 次 AI 请求。通过结构检查后自动保存，可随时停止。</p><div class="menu" id="bg-list">${empties.map(s => `<button data-s="${s.id}" disabled><span class="sti" data-s="empty"></span><span class="grow">${esc(s.title)}<small>等待</small></span></button>`).join('')}</div><div class="acts"><button class="btn pri" id="bg-go">${ico('wand')}开始生成</button><button class="btn" id="bg-stop" hidden>${ico('stop', '', 'fill')}停止</button></div></div>`);
   const s = sheet('AI 生成「' + c.title + '」', body); let ctl = null, stopped = false;
   s.onclose = () => { stopped = true; ctl?.abort(); refresh(); };
   $('#bg-stop', body).onclick = () => { stopped = true; ctl?.abort(); };
@@ -128,9 +277,15 @@ function batchGenSheet(c) {
       if (stopped) break; const row = $(`[data-s="${sec.id}"] small`, body); if (secItems(sec).length) { row.textContent = '已有内容'; continue; }
       row.innerHTML = '<span class="spin" style="width:14px;height:14px;border-width:2px"></span> 生成中'; ctl = new AbortController();
       try {
-        const { text } = await AI.fn(genPrompt({ course: c, chap: CHAPS.get(sec.chap), sec, kpN: Math.max(3, Math.min(8, sec.points.length || 4)), qN: 4 }), { signal: ctl.signal, cache: false });
-        const r = parseDSL(text, sec.id, 'g', { extraKps: secKps(sec) }); if (r.items.length) { saveItems(sec.id, r.items); row.textContent = `完成：${r.items.length} 个`; $(`[data-s="${sec.id}"] .sti`, body).dataset.s = 'todo'; } else row.textContent = '没有解析出内容';
-      } catch (e) { row.textContent = AI.err(e); if (e?.code === 'cancelled' || e?.code === 'not_granted') break; if (e?.code === 'rate_limited') await sleep(8000); }
+        const batches = generationBatches({ points: sec.points });
+        const r = await generateCardBatches(sec, batches, { signal: ctl.signal, strict: true,
+          onProgress: (i, n) => { row.textContent = `生成第 ${i + 1}/${n} 批`; } });
+        if (stopped || SECS.get(sec.id) !== sec || secItems(sec).length) continue;
+        const audit = selectedCardAudit(sec, r.items);
+        if (audit.issues.some(x => x.severity === 'error')) { row.textContent = '关联有误，请单节生成并检查'; continue; }
+        saveItems(sec.id, r.items); row.textContent = auditSummary(audit);
+        $(`[data-s="${sec.id}"] .sti`, body).dataset.s = 'todo';
+      } catch (e) { row.textContent = e?.code ? AI.err(e) : e.message; if (e?.code === 'cancelled' || e?.code === 'not_granted') break; if (e?.code === 'rate_limited') await sleep(8000); }
     }
     $('#bg-stop', body).hidden = true; toast('批量生成结束'); logEvent('批量生成 ' + c.title);
   };

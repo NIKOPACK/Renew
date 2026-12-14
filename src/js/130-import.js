@@ -3,7 +3,17 @@
 const isCoursePack = d => ['renew-course', 'xueliu-course'].includes(d?.format) && !!d.course;
 const isBackup = d => ['renew', 'xueliu'].includes(d?.app) && !!d.docs;
 /* 过滤外部课程包里结构残缺的卡片，避免损坏或恶意 JSON 导致渲染崩溃 */
-const validPackItem = it => isPlainObj(it) && TYPES.includes(it.t) && ((it.t !== 'choice' && it.t !== 'multi') || (Array.isArray(it.o) && it.o.length >= 2));
+const packStrings = v => Array.isArray(v) && v.every(x => typeof x === 'string');
+function validPackItem(it) {
+  if (!isPlainObj(it) || !TYPES.includes(it.t)) return false;
+  if (!['q', 'd', 'x', 'title'].every(k => it[k] == null || typeof it[k] === 'string')) return false;
+  // 早期的知识点包允许只有标题和详解。
+  if (!it.q?.trim() && !(it.t === 'kp' && (it.title?.trim() || it.d?.trim()))) return false;
+  if (!['o', 'st', 'kps', 'requires', 'related'].every(k => it[k] == null || packStrings(it[k]))) return false;
+  if (it.unresolved != null && (!isPlainObj(it.unresolved) || !['kps', 'requires', 'related'].every(k => it.unresolved[k] == null || packStrings(it.unresolved[k])))) return false;
+  if (it.meta != null && (!isPlainObj(it.meta) || (it.meta.objectives != null && !packStrings(it.meta.objectives)))) return false;
+  return auditAnswer(it);
+}
 
 const COURSE_ASSET_SCAN_RE = /asset:([a-zA-Z0-9._-]{1,80})/g;
 function scanCourseAssetKeys(c, includeCover = true) {
@@ -11,7 +21,7 @@ function scanCourseAssetKeys(c, includeCover = true) {
   const scan = s => { for (const m of String(s || '').matchAll(COURSE_ASSET_SCAN_RE)) keys.add(m[1]); };
   if (includeCover && c?.cover) scan(c.cover);
   for (const ch of c?.chapters || []) if (ch) for (const s of ch.sections || []) if (s) for (const it of s.items || []) {
-    if (!it || typeof it !== 'object') continue;
+    if (!validPackItem(it)) continue;
     scan(it.q); scan(it.d); scan(it.x);
     if (typeof it.a === 'string') scan(it.a);
     for (const o of it.o || []) scan(o);
@@ -96,11 +106,17 @@ async function persistPackAssets(cid, pending) {
 function remapImportedLinks(secBuckets, idMap, validIds, kpIds) {
   for (const { items } of secBuckets) {
     for (const it of items) {
-      if (Array.isArray(it.kps)) {
-        const next = [...new Set(it.kps.map(k => idMap[k] || k).filter(k => kpIds.has(k)))];
-        if (next.length) it.kps = next;
-        else delete it.kps;
+      const missing = {};
+      for (const key of it.t === 'kp' ? ['requires', 'related'] : ['kps']) {
+        const ids = new Set(), refs = cardRefs(it.unresolved?.[key]);
+        for (const ref of cardRefs(it[key])) {
+          const id = idMap[ref] || ref;
+          if (kpIds.has(id)) ids.add(id); else refs.push(ref);
+        }
+        if (ids.size) it[key] = [...ids]; else delete it[key];
+        if (refs.length) missing[key] = cardRefs(refs);
       }
+      if (Object.keys(missing).length) it.unresolved = missing; else delete it.unresolved;
       if (it.of) {
         const nof = idMap[it.of] || it.of;
         if (validIds.has(nof)) it.of = nof;
@@ -110,8 +126,49 @@ function remapImportedLinks(secBuckets, idMap, validIds, kpIds) {
   }
 }
 
+// 在替换任何旧内容前拒绝有歧义的主键，避免把进度和题目分配给错误的卡片。
+function packProblem(src, replacing = null) {
+  if (!Array.isArray(src?.chapters)) return '课程包内容不完整';
+  const ids = new Set();
+  let valid = 0, skipped = 0;
+  for (const ch of src.chapters) {
+    if (!Array.isArray(ch?.sections)) return '章节结构不完整';
+    for (const sec of ch.sections) {
+      if (!isPlainObj(sec) || (sec.items != null && !Array.isArray(sec.items))) return '小节结构不完整';
+      for (const it of sec.items || []) {
+        if (!validPackItem(it)) { skipped++; continue; }
+        valid++;
+        if (!it.id) continue;
+        if (ids.has(it.id)) return '卡片 ID 重复：' + String(it.id);
+        ids.add(it.id);
+      }
+    }
+  }
+  // 允许旧包夹带不支持的额外卡片，但不能用不完整的包删掉已导入的卡片。
+  if (replacing && (!valid || skipped)) {
+    for (const sec of courseSecs(replacing)) for (const it of sec.items) {
+      if (!valid) return '课程包内没有有效卡片，已保留原课程';
+      if (!isLocalUserItem(it, sec.id) && !ids.has(it._packId || it.id)) return '课程包有残缺卡片，已保留原课程';
+    }
+  }
+  return '';
+}
+function importedCard(it, sid, cid, rekey, used, idMap, previous = null) {
+  const raw = cardKey(it.id), fixed = raw && (!rekey || it._sourceId === raw);
+  let id = fixed && (previous?.get(raw) || raw);
+  if (id && used.has(id)) {
+    // 同名外部课程或另存副本：用课程与源 ID 派生，不依赖标题和章节顺序。
+    const base = 'ref-' + h36(cid) + '-' + h36(raw);
+    id = base;
+    for (let i = 2; used.has(id); i++) id = base + '-' + i;
+  }
+  if (id) used.add(id); else id = stableCardId(sid, it, used);
+  if (it.id) idMap[it.id] = id;
+  return { ...stripItem(it), id, ...(fixed && id !== raw ? { _packId: raw } : {}) };
+}
 function importPack(pack, name, opt = {}) {
-  const src = pack.course; if (!src?.chapters) { if (!opt.silent) toast('课程包内容不完整'); return null; }
+  const src = pack.course, problem = packProblem(src);
+  if (problem) { if (!opt.silent) toast(problem); return null; }
   const srcId = safeId(src.id);
   const old = srcId && COURSES.get(srcId);
   if (old && !old.builtin && !pack._copy) {
@@ -122,7 +179,7 @@ function importPack(pack, name, opt = {}) {
     ]);
     return null;
   }
-  const exists = !!(srcId && COURSES.has(srcId)), cid = exists || !srcId ? newId('u') : srcId, idMap = {}, used = new Set(ITEMS.keys());
+  const exists = !!(srcId && COURSES.has(srcId)), cid = exists || !srcId ? newId('u') : srcId, idMap = Object.create(null), used = new Set(ITEMS.keys());
   const rekey = !!(pack._rekey || src._rekey);
   const title = String(src.title || name || '导入的课程');
   const { assets, pending } = stagePackAssets(pack.assets, opt.baseUrl);
@@ -143,12 +200,10 @@ function importPack(pack, name, opt = {}) {
     const chId = `${cid}c${ci + 1}`, chap = { id: chId, title: String(ch.title || `第${ci + 1}章`), sections: [] };
     (ch.sections || []).forEach((s, si) => { const sid = `${chId}s${si + 1}`; chap.sections.push({ id: sid, title: String(s.title || `第${si + 1}节`), points: Array.isArray(s.points) ? s.points.map(String) : [] });
       const items = (s.items || []).filter(validPackItem).map(it => {
-        const rawId = safeId(it.id);
-        const nid = !rekey && !exists && rawId && !used.has(rawId) ? (used.add(rawId), rawId) : stableCardId(sid, it, used);
-        if (it.id) idMap[it.id] = nid;
-        validIds.add(nid);
-        if (it.t === 'kp') kpIds.add(nid);
-        return { ...stripItem(it), id: nid };
+        const item = importedCard(it, sid, cid, rekey, used, idMap);
+        validIds.add(item.id);
+        if (it.t === 'kp') kpIds.add(item.id);
+        return item;
       });
       if (items.length) secBuckets.push({ sid, items }); });
     course.chapters.push(chap);
@@ -177,22 +232,27 @@ function isLocalUserItem(it, sid) {
 }
 /* 用课程包更新已有课程：卡片 id 不变，学习记录（按卡片 id 保存）、笔记、收藏与自建/AI/录题卡片自然保留 */
 function updateFromPack(old, src, opt = {}) {
-  const cid = old.id, keep = new Set();
+  const problem = packProblem(src, old) || src._errors?.[0] || (!src.chapters.some(ch => ch.sections.length) && '课程包缺少小节');
+  if (problem) { if (!opt.silent) toast('未更新：' + problem); return null; }
+  const cid = old.id, keep = new Set(), previous = new Map();
+  const incoming = new Set(src.chapters.flatMap(ch => ch.sections.flatMap(s => (s.items || []).filter(validPackItem).map(it => it.id))));
   const prevSecDocs = new Map();
-  for (const k of Store.keys('sec/' + cid + 'c')) prevSecDocs.set(k.slice(4), Store.get(k));
   for (const sec of courseSecs(old)) {
-    if (!prevSecDocs.has(sec.id) && Store.get('sec/' + sec.id)) prevSecDocs.set(sec.id, Store.get('sec/' + sec.id));
-    for (const it of sec.items) ITEMS.delete(it.id);
+    if (Store.get('sec/' + sec.id)) prevSecDocs.set(sec.id, Store.get('sec/' + sec.id));
+    for (const it of sec.items) {
+      if (it._packId) previous.set(it._packId, it.id);
+      ITEMS.delete(it.id);
+    }
     SECS.delete(sec.id);
   }
   old.chapters.forEach(ch => CHAPS.delete(ch.id)); COURSES.delete(cid);
   const userItemsBySec = new Map(), prevOrderBySec = new Map(), preservedItems = [];
   for (const [sid, doc] of prevSecDocs) {
     if (Array.isArray(doc?.order) && doc.order.length) prevOrderBySec.set(sid, doc.order);
-    const local = (doc?.items || []).filter(it => isLocalUserItem(it, sid));
+    const local = (doc?.items || []).filter(it => isLocalUserItem(it, sid) && !incoming.has(it._packId || it.id));
     if (local.length) { userItemsBySec.set(sid, local); preservedItems.push(...local); }
   }
-  const used = new Set(ITEMS.keys()), idMap = {}, rekey = !!src._rekey;
+  const used = new Set(ITEMS.keys()), idMap = Object.create(null), rekey = !!src._rekey;
   for (const it of preservedItems) if (it.id) used.add(it.id);
   const prevDoc = Store.get('course/' + cid) || {};
   const { assets, pending } = stagePackAssets(opt.packAssets, opt.baseUrl);
@@ -241,12 +301,10 @@ function updateFromPack(old, src, opt = {}) {
     const chId = `${cid}c${ci + 1}`, chap = { id: chId, title: String(ch.title || `第${ci + 1}章`), sections: [] };
     (ch.sections || []).forEach((s, si) => { const sid = `${chId}s${si + 1}`; chap.sections.push({ id: sid, title: String(s.title || `第${si + 1}节`), points: Array.isArray(s.points) ? s.points.map(String) : [] }); keep.add('sec/' + sid);
       const items = (s.items || []).filter(validPackItem).map(it => {
-        const rawId = safeId(it.id);
-        const nid = !rekey && rawId && !used.has(rawId) ? (used.add(rawId), rawId) : stableCardId(sid, it, used);
-        if (it.id) idMap[it.id] = nid;
-        validIds.add(nid);
-        if (it.t === 'kp') kpIds.add(nid);
-        return { ...stripItem(it), id: nid };
+        const item = importedCard(it, sid, cid, rekey, used, idMap, previous);
+        validIds.add(item.id);
+        if (it.t === 'kp') kpIds.add(item.id);
+        return item;
       });
       const local = userItemsBySec.get(sid);
       if (local?.length) {
@@ -267,7 +325,7 @@ function updateFromPack(old, src, opt = {}) {
     if (b.items.length || b.order?.length) Store.put('sec/' + b.sid, { items: b.items, ...(b.order?.length ? { order: b.order } : {}) });
     else Store.drop('sec/' + b.sid);
   }
-  for (const k of Store.keys('sec/' + cid + 'c')) if (!keep.has(k)) Store.drop(k);
+  for (const sid of prevSecDocs.keys()) if (!keep.has('sec/' + sid)) Store.drop('sec/' + sid);
   Store.put('course/' + cid, course); addCourse(course, false);
   for (const ch of course.chapters) for (const s of ch.sections) {
     const sec = SECS.get(s.id);
@@ -276,6 +334,7 @@ function updateFromPack(old, src, opt = {}) {
   }
   if (typeof resetFeedState === 'function') resetFeedState();
   const _assetsReady = persistPackAssets(cid, pending);
+  if (typeof Att !== 'undefined') { Att.ver++; Att.ev = null; }
   logEvent('更新课程 ' + course.title); saveState();
   if (!opt.silent) {
     toast(`已更新「${course.title}」，学习进度已保留`); Nav.tab = 'library'; Nav.stack = [{ view: 'library' }, { view: 'course', params: { id: cid } }]; render(true);
@@ -299,7 +358,10 @@ function parseFrontmatter(lines) {
     const m = /^([a-zA-Z_][a-zA-Z0-9_-]*)\s*:\s*(.*)$/.exec(ln);
     if (!m) continue;
     let k = m[1].toLowerCase(), v = m[2].trim();
-    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    // 两端的导出器都用 JSON 字符串转义双引号、反斜线和换行。
+    if (v.startsWith('"') && v.endsWith('"')) {
+      try { v = JSON.parse(v); } catch { v = v.slice(1, -1); }
+    } else if (v.startsWith("'") && v.endsWith("'")) v = v.slice(1, -1);
     if (k === 'category') k = 'cat';
     if (k === 'description') k = 'desc';
     meta[k] = v;
@@ -424,9 +486,18 @@ function parseCourseDSL(text) {
     buf.push(l);
   }
   flush();
-  const allKps = [];
-  for (const c2 of course.chapters) for (const s2 of c2.sections) for (const it of s2.items) if (it.t === 'kp') allKps.push(it);
-  for (const c2 of course.chapters) for (const s2 of c2.sections) resolveKpRefs(s2.items, allKps);
+  // 先分配整课 ID，再建一次索引。跨节向前引用不受前一节清理别名影响。
+  const used = new Set(), allKps = [];
+  for (const chapter of course.chapters) chapter.sections.forEach((section, i) => {
+    const sid = (chapter.id || 'c' + course.chapters.indexOf(chapter)) + 's' + (i + 1);
+    for (const it of section.items) {
+      if (it._sourceId) { it.id = it._sourceId; used.add(it.id); }
+      else it.id = stableCardId(sid, it, used);
+      if (it.t === 'kp') allKps.push(it);
+    }
+  });
+  const lookup = buildKpIndex(allKps);
+  for (const chapter of course.chapters) for (const section of chapter.sections) resolveKpRefs(section.items, [], lookup);
   Object.defineProperty(course, '_errors', { value: errors, enumerable: false });
   return course;
 }
@@ -438,11 +509,11 @@ function importCardText(text, name) {
     c.chapters.forEach(ch => ch.sections.forEach(s => { total += s.items.length; }));
     if (!total && !c.chapters.length) return toast(errs.length ? `导入失败：${errs[0]}` : '没有解析出课程内容');
     c._rekey = 1;
-    importPack({ course: c }, name);
-    if (errs.length) setTimeout(() => toast(`已跳过 ${errs.length} 张格式有误的卡片：${errs[0]}`), 400);
+    const res = importPack({ course: c }, name);
+    if (res && errs.length) setTimeout(() => toast(`课程格式提示：${errs[0]}`), 400);
     return;
   }
-  pickSection('导入到哪一节？', sid => { const sec = SECS.get(sid), s = sheet('导入到「' + sec.title + '」', `<div id="ic-out"></div>`); showGenerated($('#ic-out', s.body), parseDSL(text, sid, 'i', { extraKps: secKps(sec) }), sec, false, s); });
+  pickSection('导入到哪一节？', sid => { const sec = SECS.get(sid), s = sheet('导入到「' + sec.title + '」', `<div id="ic-out"></div>`); showGenerated($('#ic-out', s.body), parseSectionDSL(text, sec, 'i'), sec, false, s); });
 }
 function csvImportSheet(text, name) {
   const sep = text.includes('\t') ? '\t' : ',', rows = [];
@@ -557,7 +628,7 @@ async function parseZipCourse(buffer, fallbackName = '导入的课程') {
     try {
       const d = JSON.parse(readTxt(jsonPath));
       if (isCoursePack(d)) jsonPack = d;
-      else if (isPlainObj(d) && Array.isArray(d.chapters) && d.title) jsonPack = { format: 'renew-course', v: 2, course: d };
+      else if (isPlainObj(d) && Array.isArray(d.chapters) && d.title) jsonPack = { format: 'renew-course', v: courseFormatVersion(d), course: d };
     } catch {}
   }
   const mainMd = files.has('course.md') ? mdTexts.find(x => x.path === 'course.md') : null;
@@ -645,7 +716,7 @@ async function parseZipCourse(buffer, fallbackName = '导入的课程') {
   c.chapters.forEach(ch => ch.sections.forEach(s => { total += s.items.length; }));
   if (!total && !c.chapters.length) throw new Error(errs[0] || '没有解析出课程内容');
   c._rekey = 1;
-  return { format: 'renew-course', v: 2, course: c, ...(Object.keys(assets).length ? { assets } : {}), _errors: errs };
+  return { format: 'renew-course', v: courseFormatVersion(c), course: c, ...(Object.keys(assets).length ? { assets } : {}), _errors: errs };
 }
 
 /* 解析单份课程文本（.renew.json / 裸课程 JSON / 课程 Markdown / 课程 DSL .txt），返回标准化课程包 */
@@ -655,7 +726,7 @@ function parseRemoteCoursePayload(text, fallbackName, baseUrl = '') {
   if (raw[0] === '{') {
     let d; try { d = JSON.parse(raw); } catch { throw new Error('JSON 格式有误'); }
     if (isCoursePack(d)) return d;
-    if (isPlainObj(d) && Array.isArray(d.chapters) && d.title) return { format: 'renew-course', v: 1, course: d };
+    if (isPlainObj(d) && Array.isArray(d.chapters) && d.title) return { format: 'renew-course', v: courseFormatVersion(d, 1), course: d };
     throw new Error('该 JSON 不是温新课程包');
   }
   if (isCourseDSLText(raw)) {
@@ -666,7 +737,7 @@ function parseRemoteCoursePayload(text, fallbackName, baseUrl = '') {
     c.chapters.forEach(ch => ch.sections.forEach(s => { total += s.items.length; }));
     if (!total && !c.chapters.length) throw new Error(errs[0] || '没有解析出课程内容');
     c._rekey = 1;
-    return { format: 'renew-course', v: 2, course: c, _errors: errs };
+    return { format: 'renew-course', v: courseFormatVersion(c), course: c, _errors: errs };
   }
   throw new Error('文件内容不是温新课程（.renew.json、.md 或课程 .txt）');
 }
@@ -894,7 +965,7 @@ async function importRemoteItem(item, sourceUrl, signal) {
   }
   const remote = { url: item.url, source: sourceUrl, at: Date.now() };
   const res = importPack(pack, item.title, { silent: true, remote, baseUrl: item.url });
-  if (!res) throw new Error('课程内容不完整');
+  if (!res) throw new Error(packProblem(pack.course) || pack._errors?.[0] || '课程内容不完整');
   if (res._assetsReady) await res._assetsReady;
   return { ...res, warnCount: (pack._errors || []).length };
 }
@@ -1038,7 +1109,7 @@ async function updateRemoteCourse(c) {
     b.s.close();
     const res = updateFromPack(c, pack.course, { remote: { ...c.remote, at: Date.now() }, packAssets: pack.assets, baseUrl: url });
     if (res?._assetsReady) await res._assetsReady;
-    if (pack._errors?.length) setTimeout(() => toast(`已跳过 ${pack._errors.length} 张格式有误的卡片`), 500);
+    if (res && pack._errors?.length) setTimeout(() => toast(`课程格式提示：${pack._errors[0]}`), 500);
   } catch (e) {
     b.s.close();
     toast('更新失败：' + (e?.message || '请检查网络'));

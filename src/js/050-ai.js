@@ -14,6 +14,9 @@ const AI = {
   pick(images) { if (!images || !this.an || this.anLimits?.images) return { fn: this.A, lim: this.an ? this.anLimits : this.limits }; return { fn: this.fn, lim: this.limits }; },
   async reload() { this.ready = false; await this.init(); },
   get ok() { return !!this.fn; },
+  chatProblem() {
+    return this.ok ? aiConfigProblem(this.fn?.cfg) : aiConfigProblem(AI_CFG) || { code: 'no_key', msg: Platform.aiNeed };
+  },
   get need() { return Platform.aiNeed; },
   /* 需要 AI 时调用：可用返回 true；否则引导用户去配置（App）或给出提示（网页） */
   require() { if (this.fn) return true; if (Platform.aiConfigurable && typeof openAiSettings === 'function') openAiSettings(true); else toast(Platform.aiNeed); return false; },
@@ -94,6 +97,8 @@ const DSL_SPEC = `输出格式（纯文本，不要 JSON，不要用代码块包
 ::qa                  问答题：问题；单独一行 "---"；答案；"?? 补充解答"
 ::cloze               填空题：正文中用 {{答案}} 挖空；"?? 详细解答"
 ::think 标题           思考/计算题：题目；每行 ">> 第 n 步提示"；一行 "= 结论"；"?? 详细解答"
+知识点可用单独一行 @type concept（概念）/ formula（公式）/ algorithm（算法）/ mechanism（机制）/ contrast（对比）/ theorem（定理）/ structure（结构），只填一个英文值。可用 @difficulty 1 到 5 的整数，@minutes 预计分钟数，@objective 学习目标。题目可标 @level L1（记忆）到 L5（综合）。不要生成 @id。
+确有先后依赖时，在知识点卡内写一行 @requires 前置知识点标题。可对照学习的知识点用 @related 相关知识点标题。只能引用已提供或本批较早出现的准确知识点标题，多个用 | 分隔。没有依据就省略，不能指向自己。
 任何练习题在 ?? 解析前可用 "@kp 知识点标题"（多个用 "|" 分隔）显式关联本节或本课的知识点卡（如 "@kp 顺序表的特点"）。
 详解里可以使用提示块（每行以 > 开头），类型：analogy 打个比方、example 例题、warn 易错、exam 怎么考、tip 记忆口诀、why 为什么、key 重点。例如：
 > [!analogy] 打个比方
@@ -113,6 +118,8 @@ B. $O(n)$
 C. $O(\\log n)$
 D. $O(n^2)$
 = A
+@kp 顺序表的特点
+@level L2
 ?? **答案 A。** 顺序表可以通过首地址和序号直接计算出元素地址……（逐个说明干扰项错在哪里）`;
 /** @param {{ course: any, chap: any, sec: any, kpN: number, qN: number, focus?: string, material?: string, existing?: any, weak?: any, hasImages?: boolean }} o */
 function genPrompt({ course, chap, sec, kpN, qN, focus, material, existing, weak, hasImages }) {
@@ -124,7 +131,7 @@ ${sec.points?.length ? '本节计划覆盖的知识点：' + sec.points.join('�
 0. 图优先：能用图讲清楚的（结构、过程、步骤、状态变化、对比），在详解里画图代替大段文字，图后只写一两句提示。
 1. 知识点卡（kp）每张讲一个主题。「要点」是必须记住的结论，3~6 行，分点；「详解」要生动、完整：先用 > [!analogy] 打比方或直观解释，再讲清原理和推导，配一个 > [!example] 例子；数据结构、流程、曲线等适合看图的内容用作图代码块（plot / graph / tree / cells）画出来，最后用 > [!warn] 写易错点、> [!exam] 写常见考法，有好记的口诀就加 > [!tip]。
 2. 练习题以理解和记忆为主。每道题都要在 ?? 后写出详细解答：先给答案，再逐步说明理由；选择题要说明每个干扰项错在哪里。计算量大的题改写为 think 类型，用 2~4 步 ">>" 提示思路。
-3. 编排：知识点卡按讲解顺序排列，每 1~2 张知识点卡后紧跟 1 道随堂小测（简单的选择、判断或填空）；然后单独一行 @practice，后面是本节练习。知识点卡约 ${kpN} 张，本节练习约 ${qN} 道，题型多样，覆盖本节所有考点。@practice 里的练习题尽量用 "@kp 知识点标题" 标出考查的知识点，方便学完知识点后练习和错题回想。
+3. 本批生成 ${kpN} 张知识点卡、${qN} 道题（含随堂题）。${!kpN ? '只出题，不生成知识点。' : '每张知识点注明 @type 和 @objective，公式讲适用条件与推导，算法给出步骤和复杂度，概念给出反例，对比类列出关键差异。'}${!qN ? '只生成知识点，不出题。' : '每题标 @level，随堂题紧跟对应知识点，课后题之前写 @practice。每题用 @kp 标明实际考查的知识点标题，多个标题用 | 分隔，只能使用本批或已有的准确标题，尽量覆盖全部知识点。若没有给出可关联的知识点则省略 @kp。'}
 4. 公式用 LaTeX（行内 $...$，独立一行 $$...$$）；可以用 **加粗**、列表、表格（不超过 4 列）；代码用 \`\`\` 包裹并尽量简短。
 5. ${material || hasImages
     ? '贴合原教材并合理扩展：主干内容严格遵循所给教材的章节逻辑、术语口径、符号记法、核心定义/定理与例题（原书例题优先改编为随堂小测、think 或练习）；在此基础上合理补充直观类比、矢量/交互图示、略去步骤的推导、反例与易错辨析及变式练习；超出原书的延伸背景用 > [!note] 或 > [!why] 标注「拓展」，绝不冒充原书结论，也不编造原书没有的定理编号或引文；用自己的话凝练表述，不大段照抄原文。'

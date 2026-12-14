@@ -245,7 +245,7 @@ async function aiSend(text, att = [], opt = {}) {
   const guard = AgentGuard.check(text, Date.now(), { regen: !!opt.ask, hasAtt: att.length > 0, fresh: !curChat || !curChat.msgs.length });
   if (!guard.ok) { toast(guard.msg); return; }
   if (!AI.ready) await AI.init();
-  const prob = !AI.ok ? (aiConfigProblem(AI_CFG) || { code: 'no_key', msg: Platform.aiNeed }) : aiConfigProblem(AI.fn?.cfg);
+  const prob = AI.chatProblem();
   if (prob) {
     if (Platform.aiConfigurable) {
       if ($('#cm') || Nav.stack[Nav.stack.length - 1]?.view === 'ai') showAiSetupNotice(prob.msg);

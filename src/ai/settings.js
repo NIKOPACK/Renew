@@ -21,6 +21,7 @@ function bindAiSettingsGroup(v) {
 }
 /* 从其它页面进入 AI 设置：先关掉打开的弹层，跳到设置页的 AI 分组；openService 为真时再打开 AI 服务面板（还没配置 AI 时） */
 function openAiSettings(openService) {
+  rememberChatDraft();
   $$('.sheet-wrap [data-close]').forEach(b => b.click());
   if (Nav.stack[Nav.stack.length - 1]?.view !== 'settings') go('settings');
   setTimeout(() => { const g = $('#s-aig'); if (g) scrollTo({ top: g.getBoundingClientRect().top + scrollY - 76, behavior: 'smooth' }); }, 60); // 留出顶部悬浮按钮的高度

@@ -99,7 +99,7 @@ async function ocrSheet(m) {
 }
 
 /* ---- AI 自动整理：分析目录 → 对应页码 → 逐节生成 ---- */
-const DENSITY = { lite: { label: '精简', kp: 3, q: 2 }, std: { label: '标准', kp: 5, q: 4 }, full: { label: '详尽', kp: 8, q: 6 } };
+const DENSITY = { lite: { label: '精简', kp: 3, q: 2, chars: 900 }, std: { label: '标准', kp: 5, q: 5, chars: 550 }, full: { label: '详尽', kp: 6, q: 8, chars: 350 } };
 const normT = s => String(s || '').replace(/[\s　·•.,，、:：;；()（）《》<>\[\]【】"'“”‘’\-—_*#|]/g, '').toLowerCase();
 function locateSections(list, pages, tocEnd) {
   const np = pages.map(normT); let from = Math.min(tocEnd, Math.max(0, np.length - 1)); const found = [];
@@ -111,24 +111,30 @@ function locateSections(list, pages, tocEnd) {
   }
   const diffs = list.map((s, i) => found[i] >= 0 && +s.page ? found[i] + 1 - +s.page : null).filter(x => x != null).sort((a, b) => a - b);
   const offset = diffs.length ? diffs[Math.floor(diffs.length / 2)] : 0;
-  const starts = []; let prev = tocEnd + 1;
+  const starts = []; let prev = Math.min(pages.length, tocEnd + 1);
   list.forEach((s, i) => { let st = found[i] >= 0 ? found[i] + 1 : +s.page ? +s.page + offset : prev; st = Math.max(1, Math.min(pages.length, st)); if (st < prev && found[i] < 0) st = prev; starts.push(st); prev = st; });
-  const ends = starts.map((st, i) => { const nx = starts.slice(i + 1).find(x => x > st); return Math.max(st, Math.min(pages.length, nx ? nx : st + 12)); });
+  const ends = starts.map((st, i) => starts.slice(i + 1).find(x => x > st) || pages.length);
   return { starts, ends, offset, hits: found.filter(x => x >= 0).length };
 }
-function tocMaterial(pages, a, b) { return pages.slice(a - 1, b).map((t, i) => `【第${a + i}页】\n${t}`).join('\n\n').slice(0, 30000); }
+function tocMaterial(pages, a, b) { return pages.slice(a - 1, b).map((t, i) => `【第${a + i}页】\n${t}`).join('\n\n'); }
+const needsPageImage = (m, text) => m.kind !== 'text' && (!text.trim() || (m.scanned && text.trim().length < 40));
 function organizeSheet(m, preset = {}) {
   if (!m.pages) return toast('资料是空的');
   const body = h(`<div style="display:flex;flex-direction:column;gap:14px"></div>`); const s = sheet('AI 整理资料', body); let ctl; s.onclose = () => ctl?.abort();
-  const st = { mode: preset.course ? 'fill' : 'new', course: preset.course || shownCourses()[0]?.id, density: 'std', tocA: 1, tocB: Math.min(m.pages, m.kind === 'text' ? 6 : 16) };
+  const st = {
+    mode: /** @type {CourseGenerationJob['mode']} */ (preset.course ? 'fill' : 'new'),
+    density: /** @type {CourseGenerationJob['density']} */ ('std'),
+    course: preset.course || shownCourses()[0]?.id, tocA: 1, tocB: Math.min(m.pages, m.kind === 'text' ? 6 : 16)
+  };
   const step1 = () => {
+    body.onchange = null;
     body.innerHTML = `<div class="card card-in" style="display:flex;gap:12px;align-items:center;box-shadow:none;background:var(--surface-2)">${ico(matIcon(m))}<div class="grow"><b>${esc(m.name)}</b><div class="small">${esc(matMeta(m))}${m.scanned ? ' · 扫描版' : ''}</div></div></div>
     <div class="field"><span>整理成</span><div class="seg" id="og-mode"><button data-v="new" aria-pressed="${st.mode === 'new'}">新课程</button><button data-v="fill" aria-pressed="${st.mode === 'fill'}">补充到已有课程</button></div></div>
     ${st.mode === 'new' ? `<div class="row"><label class="field grow"><span>课程名（可空，AI 会起名）</span><input class="inp" id="og-t" value="${esc(st.title || '')}"></label><label class="field grow"><span>分类</span><input class="inp" id="og-c" value="${esc(st.cat || '')}" list="og-cats"><datalist id="og-cats">${[...new Set(shownCourses().map(c => c.cat))].map(c => `<option value="${esc(c)}">`).join('')}</datalist></label></div>`
       : `<label class="field"><span>补充到</span><select class="inp" id="og-course">${shownCourses().map(c => `<option value="${c.id}" ${c.id === st.course ? 'selected' : ''}>${esc(c.title)}</option>`).join('')}</select></label>`}
     <div class="row"><label class="field grow"><span>目录在第几页起</span><input class="inp" id="og-a" inputmode="numeric" value="${st.tocA}"></label><label class="field grow"><span>到第几页</span><input class="inp" id="og-b" inputmode="numeric" value="${st.tocB}"></label></div>
 
-    <div class="field"><span>每节内容量</span><div class="seg" id="og-d">${Object.entries(DENSITY).map(([k, d]) => `<button data-v="${k}" aria-pressed="${st.density === k}">${d.label}<span class="n">${d.kp}+${d.q}</span></button>`).join('')}</div></div>
+    <div class="field"><span>内容密度（随资料长度增加）</span><div class="seg" id="og-d">${Object.entries(DENSITY).map(([k, d]) => `<button data-v="${k}" aria-pressed="${st.density === k}">${d.label}<span class="n">约 ${d.chars} 字/点</span></button>`).join('')}</div></div>
     <button class="btn pri block" id="og-go">${ico('wand')}分析目录并对应页码</button><div id="og-out"></div>`;
     $$('#og-mode button', body).forEach(b => b.onclick = () => { keep(); st.mode = b.dataset.v; step1(); });
     $$('#og-d button', body).forEach(b => b.onclick = () => { st.density = b.dataset.v; $$('#og-d button', body).forEach(x => x.setAttribute('aria-pressed', x === b)); });
@@ -137,15 +143,20 @@ function organizeSheet(m, preset = {}) {
   const keep = () => { st.title = $('#og-t', body)?.value.trim() ?? st.title; st.cat = $('#og-c', body)?.value.trim() ?? st.cat; st.course = $('#og-course', body)?.value || st.course; st.tocA = Math.max(1, +$('#og-a', body).value || 1); st.tocB = Math.min(m.pages, Math.max(st.tocA, +$('#og-b', body).value || st.tocA)); };
   const analyze = async () => {
     keep(); if (!AI.require()) return;
+    if (!Number.isInteger(st.tocA) || !Number.isInteger(st.tocB) || st.tocA > m.pages) return toast('请检查目录范围');
     const out = $('#og-out', body); out.innerHTML = '<div class="prog"><span class="spin"></span>AI 正在阅读目录…</div>'; $('#og-go', body).disabled = true;
     try {
       const pages = await matPages(m), toc = tocMaterial(pages, st.tocA, st.tocB);
       const useImg = m.scanned && toc.replace(/【第\d+页】|\s/g, '').length < 200;
+      if (useImg && st.tocB - st.tocA + 1 > (AI.limits?.images?.maxCount || 0)) throw new Error('目录图片超过模型上限，请缩小目录范围或先识别文字');
+      if (!useImg && toc.length > 30000) throw new Error('目录范围超过 3 万字，请缩小目录页范围后再分析');
       const images = useImg ? await matPageImages(m, st.tocA, st.tocB, AI.limits?.images?.maxCount || 5) : [];
+      if (useImg && images.length !== st.tocB - st.tocA + 1) throw new Error('目录图片读取不完整，请检查资料');
+      if (s.closing) return;
       const src = useImg ? '目录页见附带图片。' : `资料共 ${pages.length} 页（PDF 页码）。以下是第 ${st.tocA}-${st.tocB} 页的文字：\n"""\n${toc}\n"""`;
       ctl = new AbortController();
       if (st.mode === 'new') {
-        const r = await AI.fn.json(`你在为手机刷卡学习 App 规划课程。根据下面资料的目录（或开头内容），尽量忠实沿用原书的章节顺序、编号和术语列出章和节。每节粒度适合 10~25 分钟学完（仅在原书子节过于琐碎时适度合并，或单节过长时合理拆分，并保留原书节号便于对照）；每节列出 2~6 个核心知识点；"page" 填目录上印的该节起始页码（数字，看不到就填 null）。
+        const r = await AI.fn.json(`你在为手机刷卡学习 App 规划课程。根据下面资料的目录（或开头内容），尽量忠实沿用原书的章节顺序、编号和术语列出章和节。每节粒度适合 10~25 分钟学完（仅在原书子节过于琐碎时适度合并，或单节过长时合理拆分，并保留原书节号便于对照）；每节按目录实际内容列出独立知识点，不限制固定数量；没有足够依据的留空；"page" 填目录上印的该节起始页码（数字，看不到就填 null）。
 只输出 JSON：{"title":"课程名","cat":"分类","desc":"一句话简介","chapters":[{"title":"第1章 xxx","sections":[{"title":"1.1 xxx","page":12,"points":["…"]}]}]}
 用户给的课程名：${st.title || '无'}；分类：${st.cat || '无'}
 ${src}`, { signal: ctl.signal, cache: false, ...(images.length ? { images } : {}) });
@@ -162,27 +173,38 @@ ${src}`, { signal: ctl.signal, cache: false, ...(images.length ? { images } : {}
 ${secs.map(x => `${x.id} ${CHAPS.get(x.chap).title} / ${x.title}`).join('\n')}
 ${src}`, { signal: ctl.signal, cache: false, ...(images.length ? { images } : {}) });
         const map = new Map((r?.map || []).filter(x => SECS.has(x.sec)).map(x => [x.sec, x.page]));
-        const flat = secs.map(x => ({ sec: x.id, title: x.title, page: map.get(x.id) ?? null, ch: CHAPS.get(x.chap).title }));
+        const flat = secs.map(x => ({ sec: x.id, title: x.title, points: x.points, page: map.get(x.id) ?? null, ch: CHAPS.get(x.chap).title }));
         const loc = locateSections(flat, pages, st.tocB);
         flat.forEach((x, i) => { x.a = loc.starts[i]; x.b = loc.ends[i]; x.on = map.has(x.sec); });
         st.outline = { flat, offset: loc.offset, hits: loc.hits };
       }
-      step2();
+      sourcePages = pages; step2();
     } catch (e) { out.innerHTML = `<p class="small" style="color:var(--bad)">${esc(e?.code ? AI.err(e) : e.message || e)}</p>`; $('#og-go', body).disabled = false; }
   };
+  let sourcePages = [], preview = true;
   const step2 = () => {
     const o = st.outline, n = () => o.flat.filter(x => x.on).length;
     body.innerHTML = `${st.mode === 'new' ? `<div class="row"><label class="field grow"><span>课程名</span><input class="inp" id="o2-t" value="${esc(o.title)}"></label><label class="field grow"><span>分类</span><input class="inp" id="o2-c" value="${esc(o.cat)}"></label></div>` : `<b>补充到「${esc(COURSES.get(st.course).title)}」</b>`}
     <div class="card card-in" style="box-shadow:none;background:var(--surface-2);display:flex;flex-direction:column;gap:8px"><div class="small" style="margin:0">已定位 ${o.hits}/${o.flat.length} 节 · 页码偏移 ${o.offset}</div><div class="row"><span class="small grow" style="margin:0">整体平移页码</span><button class="btn sm" data-shift="-1">−1</button><button class="btn sm" data-shift="1">＋1</button></div></div>
     <div class="menu" id="o2-list" style="max-height:none">${o.flat.map((x, i) => `${st.mode === 'new' && (i === 0 || o.flat[i - 1].ci !== x.ci) ? `<div class="eyebrow" style="padding:10px 14px 4px">${esc(o.chapters[x.ci])}</div>` : st.mode === 'fill' && (i === 0 || o.flat[i - 1].ch !== x.ch) ? `<div class="eyebrow" style="padding:10px 14px 4px">${esc(x.ch)}</div>` : ''}<label style="display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--line)"><input type="checkbox" data-on="${i}" ${x.on ? 'checked' : ''} style="accent-color:var(--accent)"><span class="grow" style="font-size:14px;font-weight:600;min-width:0">${esc(x.title)}</span><input class="inp num" data-a="${i}" value="${x.a}" inputmode="numeric" style="width:58px;min-height:36px;padding:4px 6px;text-align:center"><span class="muted">–</span><input class="inp num" data-b="${i}" value="${x.b}" inputmode="numeric" style="width:58px;min-height:36px;padding:4px 6px;text-align:center"></label>`).join('')}</div>
-    <p class="small" style="margin:0">每节约 1 分钟，整理时保持页面打开。</p>
+    ${st.mode === 'new' ? `<details class="teach-fields"><summary>编辑知识点清单</summary><div class="teach-body">${o.flat.map((x, i) => `<label class="field"><span>${esc(x.title)}</span><textarea class="inp" rows="3" data-points="${i}" placeholder="每行一个知识点">${esc(x.points.join('\n'))}</textarea></label>`).join('')}</div></details>` : ''}
+    <label class="row"><input type="checkbox" id="o2-preview" ${preview ? 'checked' : ''}>先保存草稿，逐节核对后加入学习</label>
+    <p class="small" style="margin:0">长章节会分批整理。每批完成后保存进度，可随时暂停。</p>
     <div class="acts"><button class="btn" id="o2-back">返回</button><button class="btn pri" id="o2-go">${ico('wand')}开始整理 <span id="o2-n">${n()}</span> 节</button></div>`;
-    const sync = () => { $$('[data-on]', body).forEach(c => o.flat[+c.dataset.on].on = c.checked); $$('[data-a]', body).forEach(c => o.flat[+c.dataset.a].a = Math.max(1, +c.value || 1)); $$('[data-b]', body).forEach(c => o.flat[+c.dataset.b].b = Math.max(1, +c.value || 1)); $('#o2-n', body).textContent = n(); if (st.mode === 'new') { o.title = $('#o2-t', body).value.trim() || o.title; o.cat = $('#o2-c', body).value.trim() || o.cat; } };
-    body.addEventListener('change', sync);
+    const sync = () => { preview = $('#o2-preview', body).checked; $$('[data-points]', body).forEach(el => o.flat[+el.dataset.points].points = cardRefs(el.value.split('\n'))); $$('[data-on]', body).forEach(c => o.flat[+c.dataset.on].on = c.checked); $$('[data-a]', body).forEach(c => o.flat[+c.dataset.a].a = Math.max(1, +c.value || 1)); $$('[data-b]', body).forEach(c => o.flat[+c.dataset.b].b = Math.max(1, +c.value || 1)); $('#o2-n', body).textContent = n(); if (st.mode === 'new') { o.title = $('#o2-t', body).value.trim() || o.title; o.cat = $('#o2-c', body).value.trim() || o.cat; } };
+    body.onchange = sync;
     $$('[data-shift]', body).forEach(b => b.onclick = () => { sync(); o.flat.forEach(x => { x.a = Math.max(1, Math.min(m.pages, x.a + +b.dataset.shift)); x.b = Math.max(x.a, Math.min(m.pages, x.b + +b.dataset.shift)); }); o.offset += +b.dataset.shift; step2(); });
     $('#o2-back', body).onclick = step1;
-    $('#o2-go', body).onclick = () => {
+    $('#o2-go', body).onclick = async () => {
       sync(); if (!n()) return toast('至少选择一个小节');
+      const selected = o.flat.filter(x => x.on);
+      if (Runner.job) return toast('请先完成或暂停当前整理任务');
+      let count = 0;
+      try {
+        for (const x of selected) count += bookBatches(m, sourcePages, x, st.density, AI.limits?.images?.maxCount || 0).length;
+      } catch (e) { return toast(e.message); }
+      if (!await confirmBox('确认整理范围', `已选 ${n()} 节，预计向 AI 服务发送 ${count} 次内容生成请求，按服务商规则计费。${n() > 1 ? '为关联前后小节，每节会附上本任务前面最多 36 个知识点标题。' : ''}整理期间请保持页面打开。`, '开始整理')) return;
+      if (s.closing || Runner.job) return;
       let cid = st.course, steps = [];
       if (st.mode === 'new') {
         cid = newId('u'); const chapters = o.chapters.map((t, ci) => ({ id: `${cid}c${ci + 1}`, title: t, sections: [] }));
@@ -190,50 +212,193 @@ ${src}`, { signal: ctl.signal, cache: false, ...(images.length ? { images } : {}
         const course = { id: cid, title: o.title, cat: o.cat, desc: o.desc || `由资料「${m.name}」整理`, color: PALETTE[COURSES.size % PALETTE.length], chapters: chapters.filter(c => c.sections.length), src: m.id };
         Store.put('course/' + cid, course); addCourse(course, false); coursePlan(cid);
       }
-      steps = o.flat.filter(x => x.on).map(x => ({ sec: x.sec, a: Math.min(x.a, x.b), b: Math.max(x.a, x.b), st: 'wait' }));
+      steps = selected.map(x => ({ sec: x.sec, a: x.a, b: x.b, points: x.points || [], st: 'wait' }));
       m.course = cid; saveMat(m);
-      const job = { id: newId('j'), mat: m.id, course: cid, mode: st.mode, density: st.density, title: `${m.name} → ${COURSES.get(cid).title}`, steps, status: 'paused', createdAt: Date.now() };
+      /** @type {CourseGenerationJob} */
+      const job = { id: newId('j'), mat: m.id, course: cid, mode: st.mode, preview, density: st.density, title: `${m.name} → ${COURSES.get(cid).title}`, steps, status: 'paused', createdAt: Date.now() };
       Store.put('job/' + job.id, job); logEvent('创建整理任务 ' + job.title); saveState(); s.close();
       Nav.tab = 'library'; Nav.stack = [{ view: 'library' }, { view: 'course', params: { id: cid } }, { view: 'cmats', params: { id: cid } }]; render(true); Runner.run(job.id);
     };
   };
   step1();
 }
-const jobs = () => Store.keys('job/').map(k => Store.get(k)).filter(Boolean).sort((a, b) => b.createdAt - a.createdAt);
+/** @returns {CourseGenerationJob[]} */
+const jobs = () => Store.keys('job/').map(k => Store.get(k)).filter(j => Array.isArray(j?.steps)).sort((a, b) => b.createdAt - a.createdAt);
 const saveJob = j => Store.put('job/' + j.id, j);
+// 教材按连续的正文或扫描页分组。批次只存文本响应，不把照片或原书再复制进任务文档。
+function bookBatches(m, pages, step, density, maxImages) {
+  const a = step.a, b = step.b, spans = [], batches = [];
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < a || b > m.pages) throw new Error('资料页码范围无效，请检查目录');
+  for (let p = a; p <= b; p++) {
+    const text = String(pages[p - 1] || '');
+    const scan = needsPageImage(m, text);
+    const last = spans.at(-1);
+    if (last && last.scan === scan && (!scan || p - last.a < maxImages)) last.b = p;
+    else spans.push({ scan, a: p, b: p });
+  }
+  const base = Object.hasOwn(DENSITY, density) ? DENSITY[density] : DENSITY.std;
+  const unit = m.kind === 'text' ? '段' : '页';
+  const source = (first, last) => `第 ${first}${first === last ? '' : '–' + last} ${unit}`;
+  const points = cardRefs(step.points);
+  for (const span of spans) {
+    const start = Math.floor(points.length * (span.a - a) / (b - a + 1));
+    const end = Math.floor(points.length * (span.b - a + 1) / (b - a + 1));
+    const outline = points.slice(start, end);
+    const pageEnds = [];
+    let material = '';
+    if (span.scan) {
+      if (!maxImages) throw new Error('该范围包含扫描页，请先识别文字或换用支持图片的模型');
+    } else {
+      const slice = pages.slice(span.a - 1, span.b);
+      if (!slice.join('').trim()) throw new Error('所选资料没有可用的正文');
+      for (const [i, text] of slice.entries()) {
+        material += `【第${span.a + i}${unit}】\n${text}` + (i < slice.length - 1 ? '\n\n' : '');
+        pageEnds.push(material.length);
+      }
+    }
+    const kpN = Math.max(base.kp, outline.length, Math.ceil(material.length / base.chars));
+    const qN = Math.ceil(kpN * base.q / base.kp);
+    let pos = 0, page = 0;
+    for (const batch of generationBatches({ points: outline, material, kpN, qN })) {
+      if (span.scan) {
+        batches.push({ ...batch, scan: span, source: source(span.a, span.b) });
+      } else {
+        // 文本分批可以在页中断开。按实际覆盖的字符区间标出页码，避免每批都写整节范围。
+        while (pageEnds[page] <= pos) page++;
+        const first = span.a + page;
+        pos += batch.material.length;
+        while (pageEnds[page] < pos) page++;
+        batches.push({ ...batch, source: source(first, span.a + page) });
+      }
+    }
+  }
+  return batches;
+}
+function jobStatus(job) {
+  return job.steps.some(s => !['done', 'skip', 'draft'].includes(s.st)) ? 'paused'
+    : job.steps.some(s => s.st === 'draft') ? 'review' : 'done';
+}
+// 仅使用本任务在前面小节生成的知识点。发送时排除重名和不便精确引用的长标题。
+function earlierBookKps(job, step, draftsOnly = false) {
+  const list = [], counts = new Map();
+  for (const prev of job.steps) {
+    if (prev === step) break;
+    if (SECS.get(prev.sec)?.course !== job.course) continue;
+    const items = prev.st === 'draft' ? prev.draft || [] : !draftsOnly && prev.st === 'done'
+      ? (prev.kpIds || []).map(id => ITEMS.get(id)).filter(kp => kp?.sec === prev.sec && visible(kp)) : [];
+    for (const it of items) if (it.t === 'kp' && it.title) {
+      const key = normKpRef(it.title);
+      counts.set(key, (counts.get(key) || 0) + 1);
+      list.push({ id: it.id, title: it.title });
+    }
+  }
+  if (draftsOnly) return list;
+  return list.filter(kp => counts.get(normKpRef(kp.title)) === 1 && /^[^\n\r|｜；]{1,48}$/u.test(kp.title)).slice(-36);
+}
+function finishBookStep(step, picked) {
+  step.st = 'done'; step.n = picked.length;
+  step.kpIds = picked.filter(it => it.t === 'kp').map(it => it.id);
+  delete step.draft; delete step.parts; delete step.signature; delete step.prior;
+}
+/** @param {CourseGenerationJob} job @param {CourseGenerationStep} step */
+async function generateBookStep(job, step, m, sec, signal) {
+  const pages = await matPages(m);
+  const batches = bookBatches(m, pages, step, job.density, AI.limits?.images?.maxCount || 0);
+  const signature = h36(JSON.stringify(batches));
+  if (step.signature !== signature) {
+    step.signature = signature;
+    step.parts = [];
+    delete step.prior;
+  }
+  // 续传时沿用首批看到的标题与 ID，即使用户已在另一份草稿里改过标题。
+  step.prior ??= earlierBookKps(job, step);
+  step.total = batches.length;
+  const result = await generateCardBatches(sec, batches, {
+    signal, texts: step.parts, prior: step.prior, strict: true, focus: '按所给页段的定义、符号和典型例题编写。不要猜测资料未提供的内容。',
+    getImages: async batch => {
+      const { a, b } = batch.scan;
+      const imgs = await matPageImages(m, a, b, b - a + 1);
+      if (imgs.length !== b - a + 1) throw new Error('扫描页读取不完整，请检查资料');
+      return imgs;
+    },
+    checkpoint: () => { if (Store.get('job/' + job.id)) saveJob(job); jobUI(); }
+  });
+  if (signal.aborted || SECS.get(sec.id) !== sec || !MATS.has(m.id)) throw { code: 'cancelled' };
+  const audit = selectedCardAudit(sec, result.items);
+  if (step.draft || job.preview || audit.issues.some(x => x.severity === 'error')) {
+    step.st = 'draft';
+    step.draft = result.items;
+    step.msg = auditSummary(audit);
+  } else {
+    saveItems(sec.id, result.items);
+    finishBookStep(step, result.items);
+  }
+  delete step.parts; delete step.signature; delete step.prior;
+}
+function previewBookJob(job) {
+  const body = h('<div></div>'), s = sheet('核对教材草稿', body);
+  const save = () => { job.status = jobStatus(job); saveJob(job); jobUI(); };
+  function list() {
+    const drafts = job.steps.filter(x => x.st === 'draft');
+    if (!drafts.length) return s.close();
+    body.innerHTML = `<p class="small">草稿保存在本机，确认后才会加入学习。重新生成会替换该节草稿。</p><div class="menu">${drafts.map((step, i) =>
+      `<button data-preview="${i}"><span class="grow">${esc(SECS.get(step.sec)?.title || '小节已删除')}<small>${esc(step.msg)}</small></span>${ico('chev', 'chev')}</button>`).join('')}</div>`;
+    $$('[data-preview]', body).forEach(b => b.onclick = () => {
+      const step = drafts[+b.dataset.preview], sec = SECS.get(step.sec);
+      if (!sec || sec.course !== job.course) return toast('小节已删除');
+      const pending = earlierBookKps(job, step, true);
+      const detail = sheet(sec.title, '<div id="draft-out"></div><button class="btn block" data-retry>重新生成本节</button>');
+      showGenerated($('#draft-out', detail.body), { items: step.draft, errors: [] }, sec, false, detail, picked => {
+        finishBookStep(step, picked); save();
+      }, items => {
+        step.draft = items; step.msg = auditSummary(selectedCardAudit(sec, items)); save();
+      }, pending);
+      detail.onclose = list;
+      $('[data-retry]', detail.body).onclick = async () => {
+        if (!await confirmBox('重新生成本节', '使用当前 AI 服务重新整理这一节，成功后替换草稿。', '重新生成')) return;
+        if (Runner.job || !AI.require()) return;
+        detail.close(); s.close();
+        Runner.run(job.id, step);
+      };
+    });
+  }
+  list();
+}
 const Runner = {
   job: null, ctl: null, stop: false,
-  async run(id) {
+  async run(id, only = null) {
     if (this.job) return toast('已有整理任务在进行，请等它完成或暂停');
     if (!AI.require()) return;
-    const job = Store.get('job/' + id); if (!job) return; const m = MATS.get(job.mat), c = COURSES.get(job.course);
+    const job = Store.get('job/' + id); if (!job) return;
+    const m = MATS.get(job.mat), c = COURSES.get(job.course);
     if (!m || !c) return toast('资料或课程已被删除');
     this.job = job; this.stop = false; job.status = 'running'; saveJob(job); jobUI();
-    const dens = DENSITY[job.density] || DENSITY.std;
-    for (const step of job.steps) {
-      if (this.stop) break; if (['done', 'skip'].includes(step.st)) continue;
-      const sec = SECS.get(step.sec); if (!sec) { step.st = 'skip'; continue; }
-      step.st = 'run'; step.msg = ''; jobUI();
-      try {
-        const pages = await matPages(m), slice = pages.slice(step.a - 1, step.b);
-        let material = slice.join('').trim().length > 80 ? slice.map((t, i) => `【第${step.a + i}页】\n${t}`).join('\n\n').slice(0, 30000) : '', images = [];
-        if (!material) images = await matPageImages(m, step.a, step.b, AI.limits?.images?.maxCount || 5);
-        if (!material && !images.length) throw new Error('这几页没有可用的文字或图片');
-        const existing = secItems(sec).map(x => x.title || plain(x.q).slice(0, 18)).join('；');
-        this.ctl = new AbortController();
-        const { text } = await AI.fn(genPrompt({ course: c, chap: CHAPS.get(sec.chap), sec, kpN: dens.kp, qN: dens.q, material, existing, hasImages: images.length > 0, focus: '忠实贴合所给教材本节的脉络、定义口径、符号记法与核心例题；在此基础上合理扩展直观类比、图示、略去步骤的推导、易错辨析与变式练习；超出原书的延伸用 [!note] 标注' }), { signal: this.ctl.signal, cache: false, ...(images.length ? { images } : {}) });
-        const r = parseDSL(text, sec.id, 'g', { extraKps: secKps(sec) }); if (!r.items.length) throw new Error('没有解析出内容');
-        saveItems(sec.id, r.items); step.st = 'done'; step.n = r.items.length;
-      } catch (e) {
-        step.st = e?.code === 'cancelled' ? 'wait' : 'err'; step.msg = e?.code ? AI.err(e) : String(e?.message || e);
-        if (['not_granted', 'sampling_disabled', 'session_expired', 'not_declared'].includes(e?.code)) this.stop = true;
-        if (e?.code === 'rate_limited') { step.st = 'wait'; await sleep(20000); }
+    try {
+      for (const step of job.steps) {
+        if (this.stop) break;
+        if (only ? step !== only : ['done', 'skip', 'draft'].includes(step.st)) continue;
+        const sec = SECS.get(step.sec);
+        if (!sec || sec.course !== c.id) { step.st = 'skip'; continue; }
+        step.st = 'run'; step.msg = ''; this.ctl = new AbortController(); jobUI();
+        try {
+          await generateBookStep(job, step, m, sec, this.ctl.signal);
+        } catch (e) {
+          step.st = step.draft ? 'draft' : e?.code === 'cancelled' ? 'wait' : 'err';
+          step.msg = e?.code ? AI.err(e) : String(e?.message || e);
+          if (['auth', 'quota', 'not_granted', 'sampling_disabled', 'session_expired', 'not_declared', 'rate_limited'].includes(e?.code)) this.stop = true;
+        }
+        if (!Store.get('job/' + id)) break;
+        saveJob(job); jobUI();
       }
-      saveJob(job); jobUI();
+    } finally {
+      job.status = jobStatus(job);
+      this.job = null; this.ctl = null;
+      if (Store.get('job/' + id)) saveJob(job);
+      jobUI();
     }
-    job.status = job.steps.every(x => ['done', 'skip'].includes(x.st)) ? 'done' : 'paused';
-    saveJob(job); this.job = null; this.ctl = null; jobUI();
+    if (!Store.get('job/' + id)) return;
     if (job.status === 'done') { toast('整理完成：' + c.title); logEvent('整理完成 ' + job.title); saveState(); }
+    else if (job.status === 'review') toast('请在整理任务中核对草稿');
   },
   pause() { this.stop = true; this.ctl?.abort(); }
 };
@@ -252,10 +417,11 @@ function updatePill() {
 
 /* ---- 资料页 ---- */
 function bindJobButtons(v) {
+  $$('[data-jpreview]', v).forEach(b => b.onclick = () => previewBookJob(Store.get('job/' + b.dataset.jpreview)));
   $$('[data-jrun]', v).forEach(b => b.onclick = () => Runner.run(b.dataset.jrun));
   $$('[data-jpause]', v).forEach(b => b.onclick = () => Runner.pause());
   $$('[data-jcourse]', v).forEach(b => b.onclick = () => { Nav.tab = 'library'; Nav.stack = [{ view: 'library' }, { view: 'course', params: { id: b.dataset.jcourse } }]; render(true); });
-  $$('[data-jdel]', v).forEach(b => b.onclick = async () => { if (await confirmBox('删除任务', '只删除任务记录，已生成的内容会保留。', '删除', true)) { Store.drop('job/' + b.dataset.jdel); refresh(); } });
+  $$('[data-jdel]', v).forEach(b => b.onclick = async () => { if (await confirmBox('删除任务', '任务进度和未确认的草稿会删除，已保存到课程的内容会保留。', '删除', true)) { Store.drop('job/' + b.dataset.jdel); refresh(); } });
 }
 function pasteSheet(course) {
   const body = h(`<div style="display:flex;flex-direction:column;gap:12px"><label class="field"><span>名称</span><input class="inp" id="ps-n" placeholder="如：第三章课堂笔记"></label><label class="field"><span>内容</span><textarea class="inp" id="ps-t" style="min-height:240px" placeholder="粘贴内容"></textarea></label><button class="btn pri" id="ps-ok">保存为资料</button></div>`);
@@ -281,7 +447,7 @@ async function importFiles(files, opt = {}) {
         const pack = await parseZipCourse(await f.arrayBuffer(), baseName);
         const res = importPack(pack, baseName);
         if (res?._assetsReady) await res._assetsReady;
-        if (pack._errors?.length) setTimeout(() => toast(`已跳过 ${pack._errors.length} 张格式有误的卡片：${pack._errors[0]}`), 400);
+        if (res && pack._errors?.length) setTimeout(() => toast(`课程格式提示：${pack._errors[0]}`), 400);
         continue;
       }
       if (ext === 'json') {
@@ -351,11 +517,12 @@ async function importFiles(files, opt = {}) {
         for (const im of pend) await ensurePackAsset(im);
         mapCourseMedia(c, raw => { const im = matchFile(raw); return im && im._assetKey ? 'asset:' + im._assetKey : raw; });
         let total = 0;
-        c.chapters.forEach(ch => ch.sections.forEach(s => { total += s.items.length; s.items.forEach(it => delete it.id); }));
+        c.chapters.forEach(ch => ch.sections.forEach(s => { total += s.items.length; }));
         if (!total && !c.chapters.length) { toast(errs[0] || '没有解析出课程内容'); continue; }
-        const res = importPack({ format: 'renew-course', v: 2, course: c, assets: matchedAssets }, g.name);
+        c._rekey = 1;
+        const res = importPack({ format: 'renew-course', v: courseFormatVersion(c), course: c, assets: matchedAssets }, g.name);
         if (res?._assetsReady) await res._assetsReady;
-        if (errs.length) setTimeout(() => toast(`已跳过 ${errs.length} 张格式有误的卡片：${errs[0]}`), 400);
+        if (res && errs.length) setTimeout(() => toast(`课程格式提示：${errs[0]}`), 400);
       }
       courseTexts.length = 0;
       looseImgs = imgs.filter(im => !usedImgs.has(im));

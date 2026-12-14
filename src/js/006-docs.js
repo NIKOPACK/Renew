@@ -7,7 +7,11 @@ const idStr = v => typeof v === 'string' && v !== '' && !ID_BAD.test(v);
 const idOk = v => v == null || v === '' || idStr(v);
 const arrOk = (a, ok) => a == null || (Array.isArray(a) && a.every(ok));
 const kindOf = v => Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v;
-const itemOk = it => isPlainObj(it) && idStr(it.id);
+const itemOk = it => isPlainObj(it) && idStr(it.id) && idOk(it._packId)
+  && ['kps', 'requires', 'related'].every(k => arrOk(it[k], idStr));
+const jobStepOk = step => isPlainObj(step) && idStr(step.sec)
+  && arrOk(step.kpIds, idStr) && arrOk(step.prior, kp => isPlainObj(kp) && idStr(kp.id) && typeof kp.title === 'string')
+  && arrOk(step.parts, p => typeof p === 'string') && arrOk(step.draft, itemOk);
 /* 作答 / 提问记录：c 是课程 id；对话里提问、没归到小节时存的是对话关联的课程列表 */
 const recOk = r => isPlainObj(r) && idOk(r.id) && idOk(r.s) && (Array.isArray(r.c) ? r.c.every(idOk) : idOk(r.c)) && idOk(r.item);
 /** @param {string} path @param {any} doc @returns {string} */
@@ -23,7 +27,8 @@ function docProblem(path, doc) {
     case 'sec': return arrOk(doc.items, itemOk) && arrOk(doc.order, idStr) ? '' : '小节内容不对';
     case 'srs': return doc.c == null || (isPlainObj(doc.c) && Object.entries(doc.c).every(([k, v]) => idStr(k) && isPlainObj(v))) ? '' : '复习记录不对';
     case 'note': return doc.id === id && idOk(doc.course) && idOk(doc.sec) && (doc.imgs == null || isPlainObj(doc.imgs)) ? '' : '笔记结构不对';
-    case 'mat': case 'job': return doc.id === id && idOk(doc.course) ? '' : '资料结构不对';
+    case 'mat': return doc.id === id && idOk(doc.course) ? '' : '资料结构不对';
+    case 'job': return doc.id === id && idOk(doc.course) && idOk(doc.mat) && arrOk(doc.steps, jobStepOk) ? '' : '整理任务结构不对';
     case 'att': case 'ask': return arrOk(doc.a, recOk) ? '' : '记录结构不对';
   }
   return '';
