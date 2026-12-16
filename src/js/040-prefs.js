@@ -11,6 +11,7 @@ function applyPrefs() {
   st.setProperty('--fs', p.fs + 'px'); st.setProperty('--lh', cssVal(p.lh)); st.setProperty('--math', cssVal(p.math)); st.setProperty('--code', cssVal(p.code));
   st.setProperty('--tbl', cssVal(p.tbl)); st.setProperty('--pgap', p.pgap + 'em'); st.setProperty('--pad', p.pad + 'px');
   const f = FONTS[p.font] || FONTS.system; st.setProperty('--font-body', f.css);
+  st.setProperty('--book-font', f === FONTS.system ? null : f.css);
   if (f.href && !document.querySelector(`link[href="${f.href}"]`)) document.head.append(h(`<link rel="stylesheet" href="${f.href}">`));
   if (p.theme === 'auto') delete r.dataset.skin; else r.dataset.skin = p.theme;
   r.classList.toggle('nomotion', p.motion === false);

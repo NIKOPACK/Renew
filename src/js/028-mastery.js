@@ -725,7 +725,12 @@ function kpProgress(it) {
 
   const pct = Math.round(Math.max(0, Math.min(1, score)) * 100);
   const tone = pct === 0 ? 'zero' : pct < 50 ? 'low' : pct < 80 ? 'mid' : 'high';
-  return { pct, tone, st, m, meta, primarySrc: srcs.primary, sources: srcs };
+  // 仅按参与估算的证据判断；提问、历史日志和外部完成标记本身不构成评估。
+  const assessed = !!(st || hasEv || meta?.level);
+  return { pct, assessed, tone, st, m, meta, primarySrc: srcs.primary, sources: srcs };
+}
+function kpProgressLabel(prog) {
+  return prog.assessed ? `掌握度 ${prog.pct}%` : '未评估';
 }
 function pctTier(p) {
   const v = Number(p) || 0;
@@ -768,68 +773,6 @@ function courseKpCoverage(c) {
   const total = kps.length;
   const pct = total ? Math.round(sum / total) : 0;
   return { c, total, covered, pct, tier: pctTier(pct), kps, chapters };
-}
-function summarizeCourseStatus(cov) {
-  const counts = { high: 0, mid: 0, low: 0, zero: 0 };
-  const sourceCounts = { manual: 0, ai: 0, upload: 0, app: 0 };
-  if (!cov || !cov.kps) return { counts, sourceCounts, focus: [], hasRecs: false, nextKp: null, ctaLabel: '开始学习', ctaMode: 'learn' };
-  for (const x of cov.kps) {
-    counts[x.tone] = (counts[x.tone] || 0) + 1;
-    const s = x.sources || kpEvidenceSources(x.it);
-    if (s.ai) sourceCounts.ai++;
-    if (s.upload) sourceCounts.upload++;
-    if (s.app) sourceCounts.app++;
-  }
-  const recs = typeof recommendReviewKps === 'function' ? recommendReviewKps({ course: cov.c.id, limit: 3 }) : [];
-  const kpById = new Map(cov.kps.map(x => [x.it.id, x]));
-  const focus = recs.map(({ kp, profile }) => {
-    const hit = kpById.get(kp.id);
-    const kpProg = hit || kpProgress(kp);
-    return {
-      it: kp,
-      sec: hit?.sec || SECS.get(kp.sec),
-      pct: kpProg.pct,
-      tone: kpProg.tone,
-      level: profile.level,
-      reasons: profile.reasons || [],
-    };
-  });
-  const lowKps = cov.kps.filter(x => x.tone === 'low').sort((a, b) => a.pct - b.pct);
-  for (const x of lowKps) {
-    if (focus.length >= 3) break;
-    if (focus.some(f => f.it.id === x.it.id)) continue;
-    const prof = typeof kpReviewProfile === 'function' ? kpReviewProfile(x.it) : { level: 'recommend', reasons: [] };
-    focus.push({
-      it: x.it,
-      sec: x.sec,
-      pct: x.pct,
-      tone: x.tone,
-      level: prof.level === 'urgent' ? 'urgent' : 'recommend',
-      reasons: prof.reasons || [],
-    });
-  }
-  const firstUnlearned = cov.kps.find(x => x.tone === 'zero') || null;
-  let nextKp = null, ctaLabel = '开始学习', ctaMode = 'learn';
-  if (!cov.total) {
-    nextKp = null;
-  } else if (cov.covered === 0) {
-    nextKp = firstUnlearned || cov.kps[0] || null;
-    ctaLabel = '开始学习';
-    ctaMode = 'learn';
-  } else if (focus.length) {
-    nextKp = focus[0];
-    ctaLabel = '巩固薄弱';
-    ctaMode = 'weak';
-  } else if (firstUnlearned) {
-    nextKp = firstUnlearned;
-    ctaLabel = '继续学习';
-    ctaMode = 'learn';
-  } else {
-    nextKp = [...cov.kps].sort((a, b) => a.pct - b.pct)[0] || null;
-    ctaLabel = '自由复习';
-    ctaMode = 'review';
-  }
-  return { counts, sourceCounts, focus, hasRecs: recs.length > 0, nextKp, ctaLabel, ctaMode };
 }
 function kpRecords(kpIt) {
   if (!kpIt) return { studyCount: 0, reviewCount: 0, qTotal: 0, qOk: 0, qAcc: null, paperTotal: 0, paperOk: 0, askCount: 0, meta: null, sources: kpEvidenceSources(null), mats: [], cardNote: '', events: [], questions: [] };

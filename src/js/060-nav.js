@@ -1,6 +1,5 @@
 /* ============ 导航 ============ */
 const Nav = { stack: [], tab: 'today' };
-/* AI 放在中间、做成圆形按钮：它从底部整屏升起（和其它标签的左右切换不同），更像一个「动作」而不是并列的页面 */
 const TAB_META = { today: ['home', '今日'], library: ['book', '课程'], ai: ['spark', 'AI 助手'], notebook: ['notebook', '笔记'], review: ['insight', '学习情况'] };
 function renderTabbar(anim) {
   $$('.tabbar button').forEach(b => {
@@ -8,13 +7,12 @@ function renderTabbar(anim) {
     const wasOn = b.hasAttribute('aria-current');
     if (b.firstElementChild && on === wasOn) return;
     const [i, l] = TAB_META[b.dataset.tab];
-    b.innerHTML = b.dataset.tab === 'ai' ? `<span class="aic">${ico(i, '', 'fill')}</span><span class="tl">${l}</span>` : `${ico(i, '', on ? 'fill' : '')}<span>${l}</span>`;
+    b.innerHTML = `${ico(i, '', on ? 'fill' : '')}<span>${l}</span>`;
     b.dataset.tip = l;
     b.setAttribute('aria-label', l);
     on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
     if (anim && on && !wasOn) {
-      const target = b.dataset.tab === 'ai' ? $('.aic', b) : $('.ic', b);
-      Motion.anim(target, [{ transform: 'scale(.82)' }, { transform: 'scale(1.08)', offset: .45 }, { transform: 'none' }], { duration: 240, easing: Motion.SNAP });
+      Motion.anim($('.ic', b), [{ transform: 'scale(.82)' }, { transform: 'scale(1.08)', offset: .45 }, { transform: 'none' }], { duration: 240, easing: Motion.SNAP });
     }
   });
 }

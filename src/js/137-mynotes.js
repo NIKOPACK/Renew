@@ -112,6 +112,22 @@ function noteCard(n, showCourse) {
   const title = tt || L[0]?.slice(0, 40) || '无标题笔记', sn = (tt ? L : L.slice(1)).join(' ').slice(0, 90);
   return `<button class="ncard" data-note="${n.id}"><span class="grow"><b>${esc(title)}</b>${sn ? `<p>${esc(sn)}</p>` : ''}<span class="m">${c ? esc(c.title) + ' · ' : ''}${sec ? esc(sec.title) + ' · ' : ''}${fmtWhen(n.updated)}</span></span>${k ? `<span class="nth"><img data-nimg="${esc(k)}" alt=""></span>` : ''}</button>`;
 }
+function emptyNotebook() {
+  return `<div class="empty notebook-empty">
+    <svg viewBox="0 0 120 94" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M29 20 84 13 89 80 29 85Z" fill="var(--surface-2)"/>
+      <g transform="rotate(6 55 50)">
+        <path d="M22 15Q22 11 26 11H78V71L69 81H26Q22 81 22 77Z" fill="var(--surface)"/>
+        <path d="M78 71H69V81M30 12V80"/>
+        <path d="M39 30H64M39 39H66M39 48H54" opacity=".55"/>
+      </g>
+      <path d="M62 57 93 10Q94 8 97 10L101 13Q103 14 102 16L71 63 60 69Z" fill="var(--surface)"/>
+      <path d="M63 57 71 63 98 22 89 16Z" fill="var(--accent-soft)"/>
+      <path d="M66.5 60 93.5 19M61 64 64 67 60 69Z"/>
+    </svg>
+    <b>还没有笔记</b>
+  </div>`;
+}
 function viewMyNotes({ course, sec }) {
   const v = $('#view'), c = COURSES.get(course), s = sec && SECS.get(sec); if (!c) return back();
   Notes.all().filter(x => Notes.empty(x) && Date.now() - x.created > 3000).forEach(x => Notes.del(x)); // 清理新建后没写内容的笔记
@@ -119,8 +135,8 @@ function viewMyNotes({ course, sec }) {
   v.innerHTML = appbar('', `<button class="ibtn" id="mn-more" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap"><div class="stack" style="padding-top:6px">
   <header style="padding:4px 2px"><span class="eyebrow" style="color:${c.color}">${esc(c.title)}${s ? ' · ' + esc(CHAPS.get(s.chap).title) : ''}</span><h1 class="phead">${esc(s ? s.title : '课程笔记')}</h1></header>
   ${noteTabs(c, s, 'mine')}
-  <div class="mn-cta"><button class="btn pri" id="mn-new">${ico('edit')}写笔记</button><button class="btn soft" id="mn-ai">${ico('spark')}AI 帮我写</button></div>
-  ${list.length ? `<div class="nlist">${list.map(noteCard).join('')}</div>` : cards.length ? '' : `<div class="empty">${tileIco('notebook')}<b>还没有笔记</b></div>`}
+  <div class="mn-cta"><button class="btn soft" id="mn-new">${ico('edit')}写笔记</button><button class="btn" id="mn-ai">${ico('spark')}AI 帮我写</button></div>
+  ${list.length ? `<div class="nlist">${list.map(noteCard).join('')}</div>` : cards.length ? '' : emptyNotebook()}
   ${cards.length ? `<div class="gh"><b>卡片笔记</b><span>${cards.length}</span></div><div class="group">${cards.map(it => `<button class="rowi" data-cnote="${it.id}"><span class="grow"><div class="t">${esc(plain(it.title || it.q).slice(0, 40))}</div><div class="m">${esc(plain(S().notes[it.id]).slice(0, 60))}</div></span>${ico('chev', 'chev')}</button>`).join('')}</div>` : ''}
   </div></div>`;
   $('[data-back]', v).onclick = back; bindNoteTabs(v);
@@ -174,12 +190,12 @@ function viewNotebook() {
   const list = all.filter(n => !nbCourse ? true : nbCourse === '__free__' ? !n.course : n.course === nbCourse);
   const cards = nbCourse === '__free__' ? [] : (nbCourse ? [COURSES.get(nbCourse)] : withN).flatMap(c => cardNotes(c));
   const tabs = [['', '全部'], ...(freeN.length ? [['__free__', '独立笔记']] : []), ...withN.map(c => [c.id, c.title])];
-  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><h1>笔记</h1></div><button class="round acc" id="nb-new" aria-label="写笔记">${ico('edit')}</button></header>
+  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><h1>笔记</h1></div><button class="ibtn page-action" id="nb-new">${ico('edit')}写笔记</button></header>
   <div class="stack">
   ${tabs.length > 2 ? `<div class="chips">${tabs.map(([id, l]) => `<button class="chip" data-nbc="${id}" aria-pressed="${nbCourse === id}">${esc(l)}</button>`).join('')}</div>` : ''}
   ${list.length ? `<div class="nlist">${list.map(n => noteCard(n, !nbCourse)).join('')}</div>` : ''}
   ${cards.length ? `<div class="gh"><b>卡片笔记</b><span>${cards.length}</span></div><div class="group">${cards.map(it => `<button class="rowi" data-cnote="${it.id}"><span class="grow"><div class="t">${esc(plain(it.title || it.q).slice(0, 40))}</div><div class="m">${esc(COURSES.get(it.course).title)} · ${esc(plain(S().notes[it.id]).slice(0, 50))}</div></span>${ico('chev', 'chev')}</button>`).join('')}</div>` : ''}
-  ${!list.length && !cards.length ? `<div class="empty">${tileIco('notebook')}<b>还没有笔记</b></div>` : ''}
+  ${!list.length && !cards.length ? emptyNotebook() : ''}
   </div></div>`;
   $('#nb-new').onclick = () => newNote();
   $$('[data-nbc]', v).forEach(b => b.onclick = () => { nbCourse = b.dataset.nbc; refresh(); Motion.rise($$('#view .nlist .ncard, #view .empty').slice(0, 12), { y: 8, d: 260, step: 24 }); });

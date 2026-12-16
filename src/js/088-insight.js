@@ -178,7 +178,7 @@ function itemDiagSheet(it) {
     </div>
     <div class="small" style="margin:0;color:var(--ink-2)">当前状态：<b>${statusLab}</b>${qs.wrong ? ` · 累计答错 ${qs.wrong} 次` : ''}${stabTxt}</div>
     ${chart}
-    ${kps.length ? `<div class="kptags" style="margin-top:2px">${kps.map(k => `<button class="kptag" data-dkp="${esc(k.id)}">${ico('bulb')}${esc(k.title || '知识点')} · ${kpProgress(k).pct}%</button>`).join('')}</div>` : ''}
+    ${kps.length ? `<div class="kptags" style="margin-top:2px">${kps.map(k => `<button class="kptag" data-dkp="${esc(k.id)}">${ico('bulb')}${esc(k.title || '知识点')} · ${kpProgressLabel(kpProgress(k))}</button>`).join('')}</div>` : ''}
     ${atts.length ? `<div class="kpr-list">${atts.slice().reverse().slice(0, 10).map(r => {
       const ok = r.ok !== undefined ? !!r.ok : r.g >= 3;
       const cz = !ok && r.cause && CAUSE[r.cause] ? ` · ${CAUSE[r.cause].l}` : '';

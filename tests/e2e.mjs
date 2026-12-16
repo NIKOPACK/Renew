@@ -493,7 +493,7 @@ await run('笔记：阅读进度与书签；课程资料页；复习间隔显示
   check(await page.evaluate(() => Nav.stack.at(-1).view) === 'cmats' && await page.locator('#view .empty').count() === 1, '课程资料页：没有资料时为空');
   await page.evaluate(() => go('section', { id: 'learn1s2' })); await page.waitForTimeout(500); await page.click('#start'); await page.waitForSelector('.post [data-act="rate"]');
   const labels = await page.evaluate(() => $$('.post .kp-foot button').map(x => x.textContent.trim()));
-  check(labels.includes('详细学习') && labels.includes('已掌握'), '知识点学习卡底栏操作精简清晰：' + labels.join(' / '));
+  check(labels.includes('读详解') && labels.includes('我已理解'), '知识点学习卡底栏操作精简清晰：' + labels.join(' / '));
   await page.evaluate(() => planSheet()); await page.waitForSelector('.pstep'); await page.waitForTimeout(400); await shot(page, 'plan');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
@@ -518,6 +518,7 @@ await run('学习记录：按天查看与学习历史', async () => {
   await page.click('.tabbar [data-tab="review"]'); await page.waitForSelector('#rv-seg [data-rt="records"]');
   await page.click('#rv-seg [data-rt="records"]'); await page.waitForTimeout(400);
   check(await page.evaluate(() => $('.lt h1').textContent === '学习情况' && !!$('.group.hist [data-day]')), '学习情况页（学习记录分页）：标题与学习历史');
+  check(await page.evaluate(() => $('.trend-summary').innerText.includes('1 天') && !$('.trend')), '只有一天记录时显示近 30 天摘要，不画单根柱子');
   await shot(page, 'records');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
@@ -613,6 +614,54 @@ await run('模型配置与我的笔记', async () => {
   const lastA = reqs.filter(x => x.url.includes('anthropic') && x.body?.messages).at(-1)?.body;
   check(lastA?.model === 'claude-sonnet-5-5' && lastA?.output_config?.effort === 'xhigh', '请求使用所选模型和思考强度（output_config.effort）');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await ctx.close();
+});
+
+await run('纸本阅读：窄屏页眉、主导航与书架', async () => {
+  const { page, ctx, errors } = await newPage();
+  await page.setViewportSize({ width: 320, height: 670 });
+  await page.waitForSelector('.today-head');
+  const fits = await page.evaluate(() => {
+    const head = $('.today-head'), title = $('h1', head), date = $('.date', head);
+    return title.offsetHeight < 40 && date.offsetHeight < 24 && date.scrollWidth <= date.clientWidth &&
+      $$('button', head).every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44 && b.getBoundingClientRect().right <= innerWidth);
+  });
+  check(fits, '320px 下标题、日期不换行，四个入口保留至少 44px 点按区');
+  check(await page.evaluate(() => $$('.tabbar button span').filter(x => x.offsetWidth > 0).map(x => x.innerText).join('/') === '今日/课程/AI 助手/笔记/学习情况'), '手机底部五项均显示文字标签');
+  await page.click('[data-tab="library"]'); await page.waitForSelector('.shelf .cover');
+  check(await page.evaluate(() => !!$('.shelf .art svg') && $('.shelf .cover').offsetWidth > 100 && !$('.cover.new') && $('#newc').innerText.includes('新建课程')), '书架使用主题线图，新建课程保留页眉入口');
+  await page.click('#newc'); await page.waitForSelector('.ncs-o');
+  check(!errors.length, '没有脚本错误' + errors.join(' | '));
+  await ctx.close();
+});
+
+await run('教材阅读：详解增量内容与跨页掌握度', async () => {
+  const { page, ctx, errors } = await newPage();
+  const card = page.locator('#feed .post:has(.kp-pin)').first();
+  const id = await card.evaluate(el => Feed.posts.get(el.dataset.pk).it.id);
+  const open = () => card.locator('[data-act="detail"]').click();
+  await open();
+  check(await page.locator('[data-mastery]').innerText() === '未评估', '首次进入详解不显示虚假的零分');
+  await page.click('.teach-meta summary');
+  check(/难度[\s\S]*学习目标/.test(await page.locator('.teach-meta').innerText()), '展开学习信息可查看难度与学习目标');
+  await page.click('.teach-meta summary');
+  const recap = page.locator('.dtl-kpq');
+  check(await page.evaluate(() => $('.dtl-md').textContent.includes('沙滩上的脚印') && $('.dtl-md').getBoundingClientRect().top < innerHeight / 2 && !$('.dtl-kpq').open), '遗忘曲线的类比在首屏，重复要点默认折叠');
+  await recap.locator('summary').click();
+  check(await recap.locator('.md').innerText() === await card.locator('.keypts').innerText(), '展开后能回看原卡完整要点');
+  await page.click('.dtl-rate [data-g="1"]');
+  const pct = await page.evaluate(id => kpProgress(ITEMS.get(id)).pct + '%', id);
+  check(await page.locator('[data-mastery]').innerText() === `掌握度 ${pct}` && await page.locator('.dtl-done.rec').isVisible(), '评分后详解立即更新掌握度和巩固反馈');
+  await page.click('.dtl [data-d="back"]');
+  await page.waitForSelector('.dtl', { state: 'detached' });
+  check((await card.locator('.kp-st').innerText()).endsWith(`掌握度 ${pct}`), '今日卡片反映同一掌握度');
+  await open();
+  check(await page.locator('[data-mastery]').innerText() === `掌握度 ${pct}`, '重新进入详解保持掌握度');
+  await page.click('.dtl [data-d="back"]');
+  await page.waitForSelector('.dtl', { state: 'detached' });
+  await page.click('.tabbar [data-tab="review"]');
+  check(await page.locator(`[data-kp-tile="${id}"] .mt-pct`).innerText() === pct, '学习情况与今日卡片一致');
+  check(!errors.length, '没有脚本错误');
   await ctx.close();
 });
 
@@ -1641,7 +1690,7 @@ await run('智能复习中心与学习情况页', async () => {
   await page.evaluate(() => go('review', { tab: 'records' }, { tab: true })); await page.waitForTimeout(1000);
   const r = await page.evaluate(() => ({ stats: [...document.querySelectorAll('.rstats span')].map(s => s.textContent).join('/'), vals: [...document.querySelectorAll('.rstats b')].map(b => +b.textContent), hero: !!document.querySelector('.dueh,#rv-go,[data-rc]'), heads: [...document.querySelectorAll('#view .gh b')].map(b => b.textContent) }));
   check(!r.hero && r.stats === '已记录/熟练/活跃天数' && r.vals[0] >= 4 && r.vals[2] === 3, `学习记录分页开头是学习统计（${r.stats}：${r.vals.join('/')}）`);
-  check(r.heads[0] === '学习历史' && r.heads.includes('近 30 天') && r.heads.at(-1) === '学习日历', '学习记录分页依次展示学习历史、近 30 天趋势与学习日历');
+  check(r.heads[0] === '学习历史' && r.heads.includes('近 30 天') && await page.locator('.trend .c').count() === 30 && r.heads.at(-1) === '学习日历', '学习记录分页依次展示学习历史、近 30 天趋势与学习日历');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
@@ -2260,7 +2309,7 @@ await run('QA 评审修复：AI 校验/报错重试、单题完成条件、KaTeX
   await page.setViewportSize({ width: 1280, height: 800 }); await page.waitForTimeout(150);
   const dock = await page.evaluate(() => {
     const r = $('.tabbar').getBoundingClientRect();
-    const labels = $$('.tabbar button').map(b => { const sp = b.querySelector('span:not(.badge):not(.aic)'); return sp && getComputedStyle(sp).display !== 'none' ? sp.textContent.trim() : ''; });
+    const labels = $$('.tabbar button').map(b => { const sp = b.querySelector('span:not(.badge)'); return sp && getComputedStyle(sp).display !== 'none' ? sp.textContent.trim() : ''; });
     return { w: Math.round(r.width), labels };
   });
   check(dock.w === 72 && dock.labels.filter(Boolean).length === 5 && dock.labels.includes('学习情况') && dock.labels.includes('AI 助手'), `宽屏左侧导航保持 72px 且 5 项均显示文字标签（${dock.labels.join(' / ')}）`);
@@ -2274,7 +2323,7 @@ await run('QA 评审修复：AI 校验/报错重试、单题完成条件、KaTeX
   await ctx.close();
 });
 
-await run('极简学习情况与采集记录：默认 0%、无手动标注、自动同步采集记录', async () => {
+await run('掌握目录与采集记录：默认未评估、无手动标注、自动同步采集记录', async () => {
   const { page, ctx, errors } = await newPage();
   await page.click('.tabbar [data-tab="review"]');
   await page.waitForSelector('.cov-hero');
@@ -2282,29 +2331,28 @@ await run('极简学习情况与采集记录：默认 0%、无手动标注、自
     const txt = $('#view').textContent || '';
     const tiles = $$('#view [data-kp-tile]');
     return {
-      heroPct: $('.cov-hero .cov-pct')?.textContent?.trim(),
+      summary: $('.cov-hero').textContent.includes(`已评估 0 / ${tiles.length} 个知识点`) && !$('.cov-hero [role="progressbar"]'),
       tileCount: tiles.length,
-      allZero: tiles.length > 0 && tiles.every(b => $('.mt-pct', b)?.textContent?.trim() === '0%'),
+      unassessed: tiles.every(b => !$('.mt-pct', b) && b.getAttribute('aria-label').includes('未评估') && b.closest('.cov-chapter') && b.getBoundingClientRect().height >= 44),
       noNoise: !/待采集|未采集|配套\s*\d+\s*题|未录作业|未诊断|手动标注/.test(txt),
     };
   });
-  check(init.heroPct === '0%' && init.tileCount >= 8 && init.allZero && init.noNoise, `掌握概览默认全部 0%（${init.tileCount} 个知识点），无待采集/未采集与冗余文案`);
+  check(init.summary && init.tileCount >= 8 && init.unassessed && init.noNoise, `掌握目录默认全部未评估（${init.tileCount} 个知识点），无待采集/未采集与冗余文案`);
 
-  // 点击未学习知识点：弹窗仅显示 0% 掌握度与「暂无采集记录」，无手动标注或多余操作按钮
   const firstKpId = await page.locator('#view [data-kp-tile]').first().getAttribute('data-kp-tile');
   await page.locator('#view [data-kp-tile]').first().click();
   await page.waitForSelector('.sheet .kpr-card');
   const emptySheet = await page.evaluate(() => {
     const txt = $('.sheet .kpr-wrap')?.textContent || '';
     return {
-      pct: $('.sheet .kpr-pct')?.textContent?.trim(),
+      unassessed: txt.includes('未评估') && !$('.sheet .kpr-pct, .sheet .kpr-pbar'),
       hasHeader: /采集记录/.test($('.sheet .kpr-gh')?.textContent || ''),
       hasEmpty: /暂无采集记录/.test($('.sheet .kpr-empty')?.textContent || ''),
       noButtons: $$('.sheet .kpr-wrap button').length === 0,
       noNoise: !/待采集|未采集|配套|未录作业|未诊断|手动/.test(txt),
     };
   });
-  check(emptySheet.pct === '0%' && emptySheet.hasHeader && emptySheet.hasEmpty && emptySheet.noButtons && emptySheet.noNoise, '未采集知识点弹窗仅展示 0% 进度与「采集记录（暂无采集记录）」，无手动标注与多余按钮');
+  check(emptySheet.unassessed && emptySheet.hasHeader && emptySheet.hasEmpty && emptySheet.noButtons && emptySheet.noNoise, '知识点弹窗仅展示未评估与「采集记录（暂无采集记录）」，无手动标注与多余按钮');
   await page.click('.sheet [data-close]');
   await page.waitForTimeout(250);
 

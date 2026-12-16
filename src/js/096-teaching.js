@@ -77,13 +77,18 @@ function teachingEditor(course, it, form) {
   return { html, read, bind, build };
 }
 
-function teachingInfo(it, tags = []) {
+function teachingInfo(it, reading = null) {
   const meta = it.meta || {}, goals = cardRefs(meta.objectives);
+  const duration = meta.estimatedMinutes ? `预计 ${meta.estimatedMinutes} 分钟` : reading?.readTime;
   const info = [Object.hasOwn(KP_KINDS, meta.type) && KP_KINDS[meta.type],
     Object.hasOwn(QUESTION_LEVELS, meta.level) && QUESTION_LEVELS[meta.level],
-    meta.difficulty && '难度 ' + meta.difficulty + '/5', meta.estimatedMinutes && '预计 ' + meta.estimatedMinutes + ' 分钟', ...tags, meta.source];
-  return `${info.some(Boolean) ? `<p class="small teach-info">${esc(info.filter(Boolean).join(' · '))}</p>` : ''}
-    ${goals.length ? `<div class="teach-info"><b>学习目标</b><ul>${goals.map(goal => `<li>${esc(goal)}</li>`).join('')}</ul></div>` : ''}`;
+    meta.difficulty && '难度 ' + meta.difficulty + '/5', ...(reading?.tags || []), meta.source].filter(Boolean);
+  const objectives = goals.length ? `<div class="teach-info"><b>学习目标</b><ul>${goals.map(goal => `<li>${esc(goal)}</li>`).join('')}</ul></div>` : '';
+  if (reading && (info.length || goals.length)) {
+    return `<details class="teach-info teach-meta"><summary>${esc(duration)} · 学习信息</summary>${esc(info.join(' · '))}${objectives}</details>`;
+  }
+  const summary = [duration, ...info].filter(Boolean).join(' · ');
+  return (summary ? `<p class="small teach-info">${esc(summary)}</p>` : '') + objectives;
 }
 function teachingLinks(it, course) {
   const g = knowledgeGraph(courseSecs(course).flatMap(secKps));

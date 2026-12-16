@@ -111,7 +111,7 @@ function makeEnv() {
   return { g, viewNode, getLastSheet: () => lastSheet };
 }
 
-describe('Minimalist Objective Learning Status (Default 0% & Collection Records Only)', () => {
+describe('Mastery overview and collection records', () => {
   it('strictly rejects manual annotation and ignores legacy manual/note metadata', () => {
     const { g } = makeEnv();
     const c = g.createCourse({
@@ -137,12 +137,13 @@ describe('Minimalist Objective Learning Status (Default 0% & Collection Records 
     };
     const p2 = g.kpProgress(g.ITEMS.get('kp_2'));
     assert.equal(p2.pct, 0);
+    assert.equal(p2.assessed, false);
     assert.equal(p2.sources.manual, false);
     assert.equal(g.kpRecords(g.ITEMS.get('kp_2')).events.length, 0);
   });
 
-  it('renders clean minimalist course overview defaulting to 0% without 未采集/待采集 or cluttered action subcards', () => {
-    const { g, viewNode } = makeEnv();
+  it('distinguishes unassessed knowledge points from real zero scores and averages all visible points', () => {
+    const { g, viewNode, getLastSheet } = makeEnv();
     const c = g.createCourse({
       title: '学习的科学',
       chapters: [{
@@ -161,12 +162,42 @@ describe('Minimalist Objective Learning Status (Default 0% & Collection Records 
     assert.match(html, /id="rv-seg"/);
     assert.match(html, /掌握概览/);
     assert.match(html, /学习记录/);
-    assert.match(html, /<b class="cov-pct num" data-count>0%<\/b>/);
-    assert.match(html, /<b class="mt-pct num">0%<\/b>/, 'defaults unrecorded tiles cleanly to 0%');
+    assert.match(html, /已评估 0 \/ 2 个知识点/);
+    assert.match(html, /艾宾浩斯与遗忘曲线，未评估/);
+    assert.doesNotMatch(html, /mt-pct|cov-pct|progressbar|0%/);
+    const kp = g.ITEMS.get('kp_1');
+    g.askAdd({ id: 'a1', t: Date.now() - 1000, src: 'chat', q: '什么是遗忘曲线？', c: c.id, s: sid, kps: [kp.id] });
+    assert.equal(g.kpProgress(kp).assessed, false);
+    g.kpRecordSheet(kp);
+    assert.match(getLastSheet().html, /未评估/);
+    assert.match(getLastSheet().html, /class="kpr-ev"/);
+    g.recordKpStatus(kp, { src: 'ai', pct: 0 });
+    assert.equal(g.kpProgress(kp).assessed, true);
+    g.viewReview({ tab: 'status', course: c.id });
+    assert.match(viewNode.innerHTML, /已评估 1 \/ 2 个知识点/);
+    assert.match(viewNode.innerHTML, /class="mt-pct num">0%/);
+    assert.match(viewNode.innerHTML, /class="cov-pct num">0%/);
+    assert.match(viewNode.innerHTML, /<h2>.*>0%<\/span><\/h2>/);
+    g.kpRecordSheet(kp);
+    assert.match(getLastSheet().html, /aria-valuenow="0"/);
+    assert.match(getLastSheet().html, /薄弱/);
+    g.recordKpStatus(kp, { src: 'ai', level: 'clear' });
+    assert.equal(g.kpProgress(kp).assessed, false);
+    g.recordKpStatus('kp_2', { src: 'upload', pct: 70 });
+    g.viewReview({ tab: 'status', course: c.id });
+    assert.match(viewNode.innerHTML, /class="cov-pct num">35%/);
+    assert.match(viewNode.innerHTML, /未评估按 0 计/);
+    g.S().hidden[kp.id] = true;
+    g.viewReview({ tab: 'status', course: c.id });
+    assert.match(viewNode.innerHTML, /已评估 1 \/ 1 个知识点/);
+    assert.match(viewNode.innerHTML, /class="cov-pct num">70%/);
+    g.S().sec[sid] = 'skip';
+    g.viewReview({ tab: 'status', course: c.id });
+    assert.match(viewNode.innerHTML, /当前范围内没有知识点/);
     assert.doesNotMatch(html, /未采集|待采集|自动采集|cov-actions|cov-dist-bar|批量标进度/, 'keeps overview card minimalist and native');
   });
 
-  it('renders kpRecordSheet with default 0% and 采集记录 only, without 配套题/未录作业/未诊断 or action clutter', () => {
+  it('renders kpRecordSheet with 未评估 and 采集记录 only, without 配套题/未录作业/未诊断 or action clutter', () => {
     const { g, getLastSheet } = makeEnv();
     const c = g.createCourse({
       title: '学习的科学',
@@ -180,11 +211,11 @@ describe('Minimalist Objective Learning Status (Default 0% & Collection Records 
     ]);
     const kp = g.ITEMS.get('kp_ebb');
 
-    // Before any collection records: shows 0% and 采集记录 empty state
     g.kpRecordSheet(kp);
     const sh0 = getLastSheet();
     assert.equal(sh0.title, '艾宾浩斯与遗忘曲线');
-    assert.match(sh0.html, />0%<\/b>/, 'defaults to 0% instead of — or 待采集');
+    assert.match(sh0.html, /未评估/);
+    assert.doesNotMatch(sh0.html, /0%|progressbar/);
     assert.match(sh0.html, /采集记录/, 'always renders 采集记录 section');
     assert.match(sh0.html, /暂无采集记录/);
     assert.doesNotMatch(sh0.html, /配套|练习检验|未录作业|未诊断|未采集|待采集|自动评估|data-kpr-lv|data-kpr-prac|data-kpr-ai|data-kpr-ext/, 'contains only mastery summary and collection records');

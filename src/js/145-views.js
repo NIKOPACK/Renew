@@ -1,5 +1,5 @@
 /* ============ 界面（v4：iOS 风格） ============ */
-/* 课程封面：按课程名、分类中的关键词选学科图标（课程可用 icon 字段指定），渐变底 + 白色双色图标 */
+/* 课程封面：按课程名、分类中的关键词选学科图标（课程可用 icon 字段指定），书封使用线框版 */
 /** @type {[RegExp, string][]} */
 const TOPIC_ICONS = [
   [/数据结构|算法|algorithm|data struct|leetcode/i, 'tree'], [/组成原理|计算机组成|体系结构|硬件|芯片|cpu|电路|单片机/i, 'cpu'],
@@ -13,34 +13,57 @@ const TOPIC_ICONS = [
   [/考研|考试|备考|exam/i, 'student']
 ];
 const courseIcon = c => c.icon && IC[c.icon] ? c.icon : (TOPIC_ICONS.find(([re]) => re.test(`${c.title} ${c.cat || ''}`)) || ['', 'bookopen'])[1];
-const courseMark = (c, cls = 'tico') => `<span class="${cls}" style="--c:${c.color}">${tileIco(courseIcon(c))}</span>`;
+const courseMark = (c, cls = 'tico') => `<span class="${cls}" style="--c:${safeColor(c.color)}">${tileIco(courseIcon(c))}</span>`;
 const coverTitleHTML = t => {
   const m = String(t || '').match(/^(.+?)([（(][^（）()]{1,14}[）)])$/);
-  return m ? `${esc(m[1])}<span class="cov-sub">${esc(m[2])}</span>` : esc(t);
+  return m ? `${esc(m[1])}<span class="book-sub">${esc(m[2])}</span>` : esc(t);
 };
-const coverHTML = (c, extra = '') => `<div class="cover${c.cover ? ' has-cov' : ''}" style="--c:${c.color}">${c.cover ? `<img class="cov-img" data-cover-c="${esc(c.id)}" alt="" decoding="async">` : ''}<span class="cat">${esc(c.cat)}</span><b>${coverTitleHTML(c.title)}</b><span class="art">${tileIco(courseIcon(c))}</span>${extra}</div>`;
+const memoryCurve = `<svg viewBox="0 0 140 98" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+  <path d="M4 90H137M6 3V90" stroke-width=".7"/>
+  <path d="M6 6Q10 64 35 71T132 82" stroke-dasharray="2 3"/>
+  <path d="M6 6Q10 57 23 62V6Q30 46 60 55V6Q82 41 132 42"/>
+  <path d="M23 62V90M60 55V90" stroke-width=".7" stroke-dasharray="2 3"/>
+  <g fill="currentColor"><circle cx="6" cy="6" r="2.5"/><circle cx="23" cy="6" r="2.5"/><circle cx="60" cy="6" r="2.5"/></g>
+</svg>`;
+function coverHTML(c, done = false) {
+  const sample = c.builtin && c.id === 'learn';
+  return `<div class="cover${c.cover ? ' has-cov' : ''}" style="--c:${safeColor(c.color)}">
+    ${c.cover ? `<img class="cov-img" data-cover-c="${esc(c.id)}" alt="" decoding="async">` : ''}
+    <span class="cat">${sample ? '记忆与学习' : esc(c.cat)}</span>
+    <b>${coverTitleHTML(c.title)}</b>
+    <span class="art">${sample ? memoryCurve : ico(courseIcon(c))}</span>
+    ${done ? `<span class="done">${ico('check')}</span>` : ''}
+  </div>`;
+}
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
-
-/* ---- 今日 ---- */
 
 /* ---- 课程书架 ---- */
 let libCat = '全部';
+function studyEmpty(icon, title, hint) {
+  return `<div class="empty">${tileIco(icon)}<b>${esc(title)}</b><span>${esc(hint)}</span></div>`;
+}
+function courseProgress(c, s) {
+  const p = pct(s.learned, s.items);
+  const label = !s.items ? (s.secs ? '待生成' : '空课程') : s.learned ? `已学 ${s.learned}/${s.items} 张` : '未开始';
+  return { label, bar: `<div class="pbar"><i style="width:${p}%;background:${safeColor(c.color)}"></i></div>` };
+}
 function viewLibrary() {
   const v = $('#view'), all = shownCourses(), cats = ['全部', ...new Set(all.map(c => c.cat))];
   if (!cats.includes(libCat)) libCat = '全部';
-  const groups = {}; all.filter(c => libCat === '全部' || c.cat === libCat).forEach(c => (groups[c.cat] ||= []).push(c));
-  const tile = c => { const s = courseStats(c), p = pct(s.learned, s.items), done = s.items && !s.remain && s.learned;
-    return `<button class="tile press" data-course="${esc(c.id)}">${coverHTML(c, done ? `<span class="done">${ico('check')}</span>` : '')}<div class="tm"><b>${s.items ? (s.learned ? p + '%' : '未开始') : s.secs ? '待生成' : '空课程'}</b><span>${s.secs} 节</span></div><div class="pbar"><i style="width:${p}%;background:${c.color}"></i></div></button>`; };
-  const newTile = `<button class="tile press" id="newc2"><div class="cover new"><span class="pl">${ico('plus')}</span>新建课程</div></button>`;
-  v.innerHTML = `<div class="wrap wide"><header class="lt"><div class="t"><h1>课程</h1></div><button class="round acc" id="newc" aria-label="新建课程">${ico('plus')}</button></header>
+  const groups = Object.create(null); all.filter(c => libCat === '全部' || c.cat === libCat).forEach(c => (groups[c.cat] ||= []).push(c));
+  const tile = c => {
+    const s = courseStats(c), progress = courseProgress(c, s);
+    return `<button class="tile press" data-course="${esc(c.id)}">${coverHTML(c, s.learned > 0 && !s.remain)}<div class="tm"><b>${progress.label}</b><span>${s.secs} 节</span></div>${progress.bar}</button>`;
+  };
+  v.innerHTML = `<div class="wrap wide"><header class="lt"><div class="t"><h1>课程</h1></div><button class="ibtn page-action" id="newc">${ico('plus')}新建课程</button></header>
   <div class="stack"><button class="search-field" data-go="search">${ico('search')}搜索知识点、题目</button>
   ${cats.length > 2 ? `<div class="chips">${cats.map(c => `<button class="chip" data-cat="${esc(c)}" aria-pressed="${c === libCat}">${esc(c)}</button>`).join('')}</div>` : ''}
-  ${(ents => (ents.length ? ents : [['', []]]).map(([cat, cs], i, a) => `${cat ? `<div class="gh"><b>${esc(cat)}</b><span>${cs.length} 门</span></div>` : ''}<div class="shelf">${cs.map(tile).join('')}${i === a.length - 1 ? newTile : ''}</div>`).join(''))(Object.entries(groups))}
+  ${!all.length ? studyEmpty('book', '书架还是空的', '新建课程或导入已有教材') : Object.entries(groups).map(([cat, cs]) => `${cat ? `<div class="gh"><b>${esc(cat)}</b><span>${cs.length} 门</span></div>` : ''}<div class="shelf">${cs.map(tile).join('')}</div>`).join('')}
   ${MATS.size ? `<div class="group icons"><button class="rowi" data-go="materials"><span class="tico" style="--c:#6e7582">${tileIco('folder')}</span><span class="grow"><div class="t">全部资料</div><div class="m">${MATS.size} 份${(n => n ? ` · ${n} 份未归类` : '')([...MATS.values()].filter(m => !m.course || !COURSES.has(m.course)).length)}</div></span>${ico('chev', 'chev')}</button></div>` : ''}
   </div></div>`;
   $$('[data-cat]', v).forEach(b => b.onclick = () => { libCat = b.dataset.cat; refresh(); Motion.rise($$('#view .shelf .tile'), { y: 8, scale: .97, d: 210, step: 16, max: 150 }); });
   $$('[data-course]', v).forEach(b => b.onclick = () => go('course', { id: b.dataset.course }));
-  $('#newc').onclick = $('#newc2').onclick = newCourseSheet;
+  $('#newc').onclick = newCourseSheet;
 }
 
 /* ---- 课程详情 ---- */
@@ -48,12 +71,12 @@ function viewLibrary() {
 const STI_LABEL = { done: '已学完', learning: '学习中', todo: '未开始' };
 function viewCourse({ id }) {
   const c = COURSES.get(id), v = $('#view'); if (!c) return back();
-  const s = courseStats(c), cp = coursePlan(id), next = nextSection(c);
+  const s = courseStats(c), progress = courseProgress(c, s), cp = coursePlan(id), next = nextSection(c);
   const secRow = sec => { const st = secStatus(sec), p = secProg(sec), all = p.kp + p.q, d = p.kpd + p.qd;
     const right = next && next.id === sec.id ? '<span class="pill acc">下一节</span>' : st === 'empty' ? '<span class="pill">待生成</span>' : st === 'external' ? '<span class="pill warn">标记已学</span>' : st === 'skip' ? '<span class="pill">暂不学</span>' : st === 'learning' ? `<span class="r num">${d}/${all}</span>` : st === 'done' ? '' : `<span class="r num">${all}</span>`;
     return `<button class="rowi" data-sec="${sec.id}"><span class="sti" data-s="${st}" style="--p:${pct(d, all)}%" ${STI_LABEL[st] ? `role="img" aria-label="${STI_LABEL[st]}"` : 'aria-hidden="true"'}>${st === 'done' ? ico('check') : st === 'external' ? ico('sync') : ''}</span><span class="grow"><div class="t">${esc(sec.title)}</div></span>${secMastery(sec).st === 'weak' ? '<span class="wdot" title="薄弱" role="img" aria-label="薄弱"></span>' : ''}${right}${ico('chev', 'chev')}</button>`; };
   v.innerHTML = appbar('', `<button class="ibtn" id="cmore" aria-label="更多">${ico('more')}</button>`) + `<div class="wrap wide"><div class="stack">
-  <div class="chead">${coverHTML(c)}<div class="grow"><h1>${esc(c.title)}</h1><div class="m cmeta"><span>${ico('list')}${s.secs}</span>${s.due ? `<span class="due">${ico('review')}${s.due}</span>` : ''}<span class="pc">${pct(s.learned, s.items)}%</span>${(() => { const w = courseInsight(c).weak.length; return w ? `<button class="cm-weak" id="cins" aria-label="薄弱知识点 ${w} 个">${ico('alert')}${w}</button>` : ''; })()}</div><div class="pbar" style="margin-top:8px"><i style="width:${pct(s.learned, s.items)}%;background:${c.color}"></i></div></div></div>
+  <div class="chead">${coverHTML(c)}<div class="grow"><h1>${esc(c.title)}</h1><div class="m cmeta"><span>${ico('list')}${s.secs} 节</span>${s.due ? `<span class="due">${ico('review')}${s.due}</span>` : ''}<span class="pc">${progress.label}</span>${(() => { const w = courseInsight(c).weak.length; return w ? `<button class="cm-weak" id="cins" aria-label="薄弱知识点 ${w} 个">${ico('alert')}${w}</button>` : ''; })()}</div>${progress.bar}</div></div>
   ${c.desc || c.author || c.source ? `<p class="cdesc">${[c.desc, c.source ? `来源：${c.source}` : '', c.author ? `整理：${c.author}` : ''].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
   ${next ? `<button class="btn pri block" id="cont">${ico('play', '', 'fill')}${secStatus(next) === 'learning' ? '继续' : '开始'}：${esc(next.title)}</button>` : `<button class="btn soft block" data-review-course="${esc(c.id)}">${ico('review')}复习这门课</button>`}
   <div class="qa4"><button id="cnotes"><span class="ib">${tileIco('doc')}</span>讲义</button><button id="cmat"><span class="ib">${tileIco('folder')}</span>资料</button><button id="cprac"><span class="ib">${tileIco('pen')}</span>练习</button>${next ? `<button id="crev"><span class="ib">${tileIco('review')}</span>复习</button>` : ''}<button id="cinsb"><span class="ib">${tileIco('insight')}</span>学习情况</button></div>
@@ -146,19 +169,19 @@ function sessionBar(pr) {
   const doneAll = Feed.queue.length > 0 && Feed.rendered >= Feed.queue.length && done >= Feed.queue.length;
   if (pr.kind === 'section') {
     const sec = SECS.get(pr.sid), c = COURSES.get(sec.course), p = secProg(sec);
-    dot = `<i class="cdot" style="--c:${c.color}"></i>`;
+    dot = `<i class="cdot" style="--c:${safeColor(c.color)}"></i>`;
     crumb = `${c.title} · ${sec.title}`;
     steps = `<div class="fpill ssteps">${[['learn', '学习', p.l && p.ld === p.l], ['practice', '练习', p.p && p.pd === p.p], ['summary', '小结', false]].map(([k, l, d]) => `<button data-step="${k}" aria-pressed="${pr.step === k}">${d && pr.step !== k ? ico('check') : ''}${l}</button>`).join('')}</div>`;
   } else if (pr.kpFlow && pr.kpId) {
     const kp = ITEMS.get(pr.kpId), sec = kp && SECS.get(kp.sec), c = kp && COURSES.get(kp.course);
-    if (c) dot = `<i class="cdot" style="--c:${c.color}"></i>`;
+    if (c) dot = `<i class="cdot" style="--c:${safeColor(c.color)}"></i>`;
     crumb = `${kp?.title || pr.lab || '练习'}${sec ? ' · ' + sec.title : ''}`;
     if (pr.skippedHighAcc > 0) sub = `智能抽题 · 已跳过 ${pr.skippedHighAcc} 道高正确率题`;
     steps = `<div class="kstep-bar" id="kpsteps" aria-label="学习步骤"><button type="button" class="ks done" data-kp-peek="${esc(pr.kpId)}"><b>${ico('check')}</b>学习</button><span class="ks-sep" aria-hidden="true"></span><span class="ks ${doneAll ? 'done' : 'on'}"><b>${doneAll ? ico('check') : '2'}</b>练习</span><span class="ks-sep" aria-hidden="true"></span><span class="ks ${doneAll ? 'on' : ''}"><b>3</b>完成</span></div>`;
   } else {
     const it0 = pr.kind === 'items' && ITEMS.get(pr.ids?.[0]);
     const c = it0 ? COURSES.get(it0.course) : pr.course ? COURSES.get(pr.course) : pr.sid ? COURSES.get(SECS.get(pr.sid)?.course) : null;
-    if (c) dot = `<i class="cdot" style="--c:${c.color}"></i>`;
+    if (c) dot = `<i class="cdot" style="--c:${safeColor(c.color)}"></i>`;
     crumb = (pr.lab || { review: '智能推荐复习', 'date-review': '按日期复习', 'free-review': '自由复习', wrong: '错题巩固', star: '收藏', 'section-review': '复习本节', items: '查看' }[pr.kind] || '复习') + ' · ' + (it0 ? SECS.get(it0.sec).title : pr.course ? COURSES.get(pr.course).title : pr.sid ? SECS.get(pr.sid).title : '全部课程');
     if (pr.skippedHighAcc > 0) sub = `智能抽题 · 已跳过 ${pr.skippedHighAcc} 道高正确率题`;
   }
@@ -172,7 +195,7 @@ function postHTML(p) {
   const reviewKp = p.reviewKpId ? ITEMS.get(p.reviewKpId) : null;
   const metaParts = [];
   if (reviewKp) metaParts.push(`复习 · ${reviewKp.title || '知识点'}`);
-  else if (it.t === 'kp' && p.g != null) metaParts.push(p.g === 1 ? '待巩固' : (p.review ? '已复习' : '已掌握'));
+  else if (it.t === 'kp' && p.g != null) metaParts.push(p.g === 1 ? '待巩固' : (p.review ? '已复习' : '已学习'));
   else if (it.t === 'kp' && p.review) metaParts.push('复习');
   if (showSrc && !reviewKp && (sec?.title || c?.title)) metaParts.push(sec?.title || c?.title || '');
   const metaHTML = metaParts.length ? `<span class="ph-sep" aria-hidden="true">·</span><span class="ph-meta">${esc(metaParts.join(' · '))}</span>` : '';
@@ -190,14 +213,12 @@ function postHTML(p) {
       if (p.g != null) {
         const prog = kpProgress(it);
         const isWeak = p.g === 1;
-        const doneTxt = isWeak
-          ? '已加入重点巩固推荐'
-          : `${p.review ? '已完成巩固' : '已掌握'}${prog.pct > 0 ? ` · 掌握度 ${prog.pct}%` : ''}`;
+        const doneTxt = `${kpFeedback(p)} · ${kpProgressLabel(prog)}`;
         foot = `<div class="kp-foot done"><span class="kp-st ${isWeak ? 'rec' : 'ok'}">${ico(isWeak ? 'aim' : 'check')}${esc(doneTxt)}</span><button class="link sm" data-act="detail" data-k="d">详细学习</button></div>`;
       } else if (p.review) {
         foot = `<div class="kp-foot"><button class="btn soft" data-act="rate" data-g="1">还没记住</button><button class="btn pri" data-act="rate" data-g="3">记住了</button><button class="link sm" data-act="detail" data-k="d">详解</button></div>`;
       } else {
-        foot = `<div class="kp-foot"><button class="btn soft" data-act="detail" data-k="d">详细学习</button><button class="btn pri" data-act="rate" data-g="3">已掌握</button></div>`;
+        foot = `<div class="kp-foot kp-new"><button class="link" data-act="detail" data-k="d">读详解${ico('chev')}</button><button class="link" data-act="rate" data-g="3">我已理解</button></div>`;
       }
     }
   } else if (it.t === 'choice' || it.t === 'multi') {
@@ -230,7 +251,7 @@ function postHTML(p) {
   if (it.unk) body += `<div class="unk">${ico('alert')}答案待确认</div>`;
   const isSelfDone = isQ(it) && p.auto == null && p.g != null;
   if (isSelfDone && p.g === 1) body += wrongActionsHTML(p);
-  return `<div class="pin">${head}${body}${note}<div class="pf">${foot}</div></div>`;
+  return `<div class="pin${it.t === 'kp' ? ' kp-pin' : ''}">${head}${body}${note}<div class="pf">${foot}</div></div>`;
 }
 function inlineSolHTML(p) {
   const x = p.it.x;
@@ -247,7 +268,7 @@ function qResultHTML(p) {
   const primaryKp = p.reviewKpId ? ITEMS.get(p.reviewKpId) : (p.kpSync?.primary || questionKps(it).all[0] || null);
   let kpRight = '';
   if (ok && primaryKp) {
-    const pctHint = ` · 掌握 ${kpProgress(primaryKp).pct}%`;
+    const pctHint = ` · ${kpProgressLabel(kpProgress(primaryKp))}`;
     kpRight = `<button class="qkp-link" data-act="recall-kp" data-kid="${esc(primaryKp.id)}">${esc(primaryKp.title || '知识点')}${esc(pctHint)}</button>`;
   }
   const vHead = ok
@@ -404,7 +425,7 @@ function summaryCard(pr) {
   return el;
 }
 
-/* ---- 学习情况（总览环形仪表 + 优先巩固 + 章节知识点清单）与学习记录 ---- */
+/* ---- 学习情况：按章查看知识点掌握度与学习记录 ---- */
 function fmtRecTime(ts) {
   if (!ts) return '';
   const k = dayKey(ts), today = dayKey(), d = new Date(ts);
@@ -419,32 +440,15 @@ function statusRingColor(pct, covered = pct) {
   if (pct >= 50) return 'var(--accent)';
   return 'var(--warn)';
 }
-function kpToneLabel(tone) {
-  return tone === 'high' ? '熟练' : tone === 'mid' ? '基本掌握' : tone === 'low' ? '薄弱' : '0%';
-}
 function summarizeKpSheet(kpIt) {
   const prog = kpProgress(kpIt);
   const rec = kpRecords(kpIt), sec = SECS.get(kpIt.sec), c = COURSES.get(kpIt.course);
   const title = kpIt.title || plain(kpIt.q).slice(0, 30) || '知识点';
   const prof = kpReviewProfile(kpIt);
   const meta = rec.meta;
-  const srcs = rec.sources || kpEvidenceSources(kpIt);
-  const unrecorded = prog.pct === 0 && !srcs.ai && !srcs.upload && !srcs.app;
-
-  let stateLabel = '掌握度', stateTone = prog.tone;
-  if (unrecorded) {
-    stateLabel = '掌握度';
-    stateTone = 'zero';
-  } else if (prog.tone === 'low' || prof.level === 'urgent') {
-    stateLabel = '薄弱';
-    stateTone = 'low';
-  } else if (prog.tone === 'high') {
-    stateLabel = '熟练';
-    stateTone = 'high';
-  } else {
-    stateLabel = '基本掌握';
-    stateTone = 'mid';
-  }
+  const stateTone = !prog.assessed ? 'zero'
+    : prog.tone === 'zero' || prof.level === 'urgent' ? 'low' : prog.tone;
+  const stateLabel = { zero: '掌握度', low: '薄弱', mid: '基本掌握', high: '熟练' }[stateTone];
 
   const kickerParts = [];
   if (c?.title) kickerParts.push(c.title);
@@ -457,7 +461,7 @@ function summarizeKpSheet(kpIt) {
     let resText = '', tone = 'done';
     if (ev.kind === 'meta') {
       resText = ev.resLabel || '已评估';
-      tone = ev.level === 'low' || ev.ok === false ? 'no' : ev.level === 'high' ? 'ok' : ev.srcKind === 'ai' ? 'ask' : 'mid';
+      tone = ev.level === 'zero' || ev.level === 'low' || ev.ok === false ? 'no' : ev.level === 'high' ? 'ok' : ev.srcKind === 'ai' ? 'ask' : 'mid';
     } else if (ev.kind === 'ask') {
       resText = ev.askKind || '提问';
       tone = 'ask';
@@ -472,11 +476,9 @@ function summarizeKpSheet(kpIt) {
   });
 
   return {
-    title, kicker, pct: prog.pct, tone: prog.tone,
-    unrecorded, unstudied: unrecorded,
+    title, kicker, pct: prog.pct, assessed: prog.assessed,
     stateLabel, stateTone,
     noteText,
-    sources: srcs,
     events,
   };
 }
@@ -502,9 +504,9 @@ function kpRecordSheet(kpIt) {
     ${sum.kicker ? `<div class="kpr-sec">${esc(sum.kicker)}</div>` : ''}
     <div class="kpr-status-row">
       <span class="kpr-state t-${sum.stateTone}">${esc(sum.stateLabel)}</span>
-      <b class="kpr-pct num t-${sum.stateTone}">${sum.pct}%</b>
+      ${sum.assessed ? `<b class="kpr-pct num t-${sum.stateTone}">${sum.pct}%</b>` : '<span class="kpr-state t-zero">未评估</span>'}
     </div>
-    <div class="pbar kpr-pbar t-${sum.stateTone}" role="progressbar" aria-valuenow="${sum.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="掌握度 ${sum.pct}%"><i style="width:${sum.pct}%"></i></div>
+    ${sum.assessed ? `<div class="pbar kpr-pbar t-${sum.stateTone}" role="progressbar" aria-valuenow="${sum.pct}" aria-label="掌握度"><i style="width:${sum.pct}%"></i></div>` : ''}
     ${sum.noteText ? `<div class="kpr-desc">${esc(sum.noteText)}</div>` : ''}
   </div>
   ${eventsBlock}`;
@@ -526,52 +528,45 @@ function kpRecordSheet(kpIt) {
   };
   return s;
 }
-function kpTileHTML(x) {
+function kpDirectoryRow(x) {
   const title = x.it.title || plain(x.it.q).slice(0, 28) || '知识点';
-  const stLab = kpToneLabel(x.tone);
-  const rightCue = x.tone === 'low'
-    ? `<span class="mt-cue">薄弱</span>`
-    : x.tone === 'high'
-      ? ico('check', 'mt-ico')
-      : '';
-  return `<button class="mtile t-${x.tone}" data-kp-tile="${esc(x.it.id)}" aria-label="${esc(title)}，${x.tone === 'zero' ? '0%' : `${stLab} ${x.pct}%`}">
-    <span class="mt-top"><b class="mt-pct num">${x.pct}%</b>${rightCue}</span>
+  const label = kpProgressLabel(x);
+  return `<button type="button" class="mtile" data-kp-tile="${esc(x.it.id)}" aria-label="${esc(title)}，${label}，查看采集记录">
+    <span class="mt-ring${x.assessed ? ' scored' : ''}" aria-hidden="true"${x.assessed ? ` style="--p:${x.pct}%"` : ''}></span>
     <span class="mt-t">${esc(title)}</span>
+    ${x.assessed ? `<b class="mt-pct num">${x.pct}%</b>` : ''}
   </button>`;
 }
-function statusMatrixHTML(covList, cur) {
+function statusDirectoryHTML(covList, cur) {
   const c = cur.c, tot = cur.total;
-  const sum = summarizeCourseStatus(cur);
-  const { counts } = sum;
+  const assessed = cur.kps.filter(x => x.assessed).length;
   const courseTabs = covList.length > 1
-    ? `<div class="chips" role="tablist" aria-label="切换课程">${covList.map(x => `<button class="chip" role="tab" aria-selected="${x.c.id === c.id}" aria-pressed="${x.c.id === c.id}" data-sc="${esc(x.c.id)}"><i class="cdot" style="--c:${safeColor(x.c.color)}"></i>${esc(x.c.title)}</button>`).join('')}</div>`
+    ? `<div class="chips" role="group" aria-label="切换课程">${covList.map(x => { const xc = x.c || x; return `<button class="chip" aria-pressed="${xc.id === c.id}" data-sc="${esc(xc.id)}"><i class="cdot" style="--c:${safeColor(xc.color)}"></i>${esc(xc.title)}</button>`; }).join('')}</div>`
     : '';
-  const metaParts = [];
-  if (tot === 0) metaParts.push('暂无知识点');
-  else {
-    if (counts.high > 0) metaParts.push(`熟练 <span class="num">${counts.high}</span>`);
-    if (counts.mid > 0) metaParts.push(`基本掌握 <span class="num">${counts.mid}</span>`);
-    if (counts.low > 0) metaParts.push(`<span class="cov-weak-n">薄弱 <span class="num">${counts.low}</span></span>`);
-    metaParts.push(`共 <span class="num">${tot}</span> 个知识点`);
-  }
   const chaptersHTML = tot === 0
-    ? `<div class="card empty-s">${ico('bulb')}这门课还没有知识点，可在课程小节中添加或导入资料生成</div>`
+    ? studyEmpty('bulb', '当前范围内没有知识点', '仅统计未跳过小节中的可见知识点')
     : cur.chapters.map(ch => {
         const kps = ch.secs.flatMap(s => s.kps);
         if (!kps.length) return '';
-        return `<div class="gh"><b>${esc(ch.ch.title)}</b><span class="num">${ch.pct}%</span></div>
-          <div class="mtile-grid">${kps.map(kpTileHTML).join('')}</div>`;
+        const score = kps.some(x => x.assessed) ? `${ch.pct}%` : '未评估';
+        return `<section class="cov-chapter">
+          <h2><span>${esc(ch.ch.title)}</span><span class="num">${score}</span></h2>
+          <div class="mt-list">${kps.map(kpDirectoryRow).join('')}</div>
+        </section>`;
       }).join('');
   return `${courseTabs}
-  <div class="card cov-hero">
+  <div class="cov-hero">
     <div class="cov-hero-top">
       <div class="cov-cname">${esc(c.title)}</div>
-      <span class="cov-sub">${metaParts.join(' · ')}</span>
+      ${tot ? `<span class="cov-sub num">已评估 ${assessed} / ${tot} 个知识点</span>` : ''}
     </div>
-    <div class="cov-score-row">
-      <b class="cov-pct num" data-count>${cur.pct}%</b>
+    ${tot ? `<div class="cov-score-row">
+      <span>全课掌握度</span>
+      ${assessed ? `<b class="cov-pct num">${cur.pct}%</b>` : ''}
+      ${assessed < tot ? '<span class="cov-key"><span class="mt-ring" aria-hidden="true"></span>未评估</span>' : ''}
     </div>
-    ${tot > 0 ? `<div class="pbar cov-pbar" role="progressbar" aria-valuenow="${cur.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(c.title)}整体掌握度 ${cur.pct}%"><i style="width:${cur.pct}%;background:${safeColor(c.color)}"></i></div>` : ''}
+    ${assessed ? `<div class="pbar cov-pbar" role="progressbar" aria-valuenow="${cur.pct}" aria-label="全课掌握度"><i style="width:${cur.pct}%"></i></div>` : ''}
+    <details class="cov-sub cov-rule"><summary>如何计算？</summary>全课和章节取各知识点掌握度的平均值，未评估按 0 计。已隐藏的知识点和跳过的小节不计入。</details>` : ''}
   </div>
   ${chaptersHTML}`;
 }
@@ -598,8 +593,8 @@ function recordsHTML() {
   const mx = Math.max(1, ...days.map(d => d.n + d.r)), tot = days.reduce((a, d) => a + d.n + d.r, 0), act = days.filter(d => d.n + d.r).length, mins = Math.round(days.reduce((a, d) => a + d.sec, 0) / 60);
   return `<div class="rstats"><div><b class="num" data-count>${recorded}</b><span>已记录</span></div><div><b class="num" data-count>${mastered}</b><span>熟练</span></div><div><b class="num" data-count>${days0}</b><span>活跃天数</span></div></div>
   ${historyGroup()}
-  <div class="gh"><b>近 30 天</b><span>${act} 天 · ${tot} 个 · ${mins} 分钟</span></div>
-  <div class="card card-in">${tot ? `<div class="trend">${days.map(d => `<div class="c ${d.n + d.r ? '' : 'z'}" title="${d.k}：新学 ${d.n}，复习 ${d.r}"><i class="n" style="height:${d.n / mx * 100}%"></i><i class="r" style="height:${d.r / mx * 100}%"></i></div>`).join('')}</div>` : `<div class="trend-empty">${ico('chart')}暂无记录</div>`}</div>
+  <div class="gh trend-summary"><b>近 30 天</b><span>${act ? `${act} 天 · 学练 ${tot}${mins ? ` · ${mins} 分钟` : ''}` : '暂无记录'}</span></div>
+  ${act >= 2 ? `<div class="trend${act < 4 ? ' sparse' : ''}">${days.map(d => `<div class="c ${d.n + d.r ? '' : 'z'}" title="${d.k}：新学 ${d.n}，复习 ${d.r}"><i class="n" style="height:${d.n / mx * 100}%"></i><i class="r" style="height:${d.r / mx * 100}%"></i></div>`).join('')}</div>` : ''}
   <div class="gh"><b>学习日历</b><span>点选日期可复习当天内容 · 打卡 ${Object.keys(S().checkins).length} 天</span></div>
   <div class="card card-in cal" id="cal">${monthCal(calYM)}</div>`;
 }
@@ -615,7 +610,7 @@ function viewReview({ tab = 'status', course } = {}) {
     ? recordsHTML()
     : !cur
       ? `<div class="empty">${tileIco('insight')}<b>还没有课程</b><button class="btn pri" data-go-lib style="margin-top:8px">去课程书架</button></div>`
-      : statusMatrixHTML(covList, cur);
+      : statusDirectoryHTML(covList, cur);
   const headAct = tab === 'status' && cur
     ? `<button class="link cov-ins-link" data-go-insight="${esc(cur.c.id)}">学情分析${ico('chev', 'chev')}</button>`
     : '';
@@ -648,7 +643,7 @@ function viewReview({ tab = 'status', course } = {}) {
   });
   if (tab === 'status') {
     if (Motion.ok()) {
-      Motion.rise($$('.cov-hero, .mtile', v).slice(0, 18), { y: 6, scale: .98, d: 190, step: 14, max: 120 });
+      Motion.rise($$('.cov-hero, .cov-chapter', v).slice(0, 6), { y: 6, scale: .98, d: 190, step: 14, max: 120 });
     }
     $$('[data-sc]', v).forEach(b => b.onclick = () => {
       if (b.dataset.sc !== cur?.c.id) {

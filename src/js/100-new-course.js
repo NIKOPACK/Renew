@@ -71,7 +71,7 @@ function courseCoverSheet(c) {
   const body = h(`<div class="cov-edit">
     <div class="cov-prev" id="ce-prev"></div>
     <div class="cov-side">
-      <div class="acts"><button class="btn pri sm" id="ce-pick">${ico('imgadd')}选择图片</button>${c.cover ? `<button class="btn sm" id="ce-clr">恢复默认</button>` : ''}</div>
+      <div class="acts"><button class="btn pri sm" id="ce-pick">${ico('imgadd')}选择图片</button><button class="btn sm" id="ce-clr">恢复默认</button></div>
       <div class="row" style="gap:6px"><input class="inp sm grow" id="ce-url" type="url" placeholder="或输入图片链接 https://..." value="${esc(c.cover && !c.cover.startsWith('asset:') ? c.cover : '')}"><button class="btn sm" id="ce-use">使用</button></div>
       <div class="cov-pal" id="ce-pal">${PALETTE.map(col => `<button class="cov-sw${col.toLowerCase() === c.color.toLowerCase() ? ' on' : ''}" data-col="${col}" style="--sw:${col}" aria-label="主题色 ${col}"></button>`).join('')}</div>
     </div>
@@ -80,6 +80,7 @@ function courseCoverSheet(c) {
   const s = sheet('设置封面', body);
   const drawPrev = () => {
     const pv = $('#ce-prev', body);
+    $('#ce-clr', body).hidden = !c.cover;
     pv.innerHTML = coverHTML(c);
     hydrateCourseImgs(pv, c.id);
   };
@@ -94,6 +95,7 @@ function courseCoverSheet(c) {
   const applyChange = (nextCover, nextColor) => {
     const prevCov = c.cover;
     if (nextCover !== undefined) {
+      $('#ce-url', body).value = nextCover.startsWith('asset:') ? '' : nextCover;
       if (nextCover) { c.cover = nextCover; doc.cover = nextCover; }
       else { delete c.cover; delete doc.cover; }
     }
@@ -115,7 +117,7 @@ function courseCoverSheet(c) {
     applyChange('asset:' + key);
     toast('封面已更新');
   };
-  $('#ce-clr', body)?.addEventListener('click', () => { applyChange(''); toast('已恢复默认封面'); s.close(); });
+  $('#ce-clr', body).addEventListener('click', () => { applyChange(''); toast('已恢复默认封面'); s.close(); });
   $('#ce-use', body).onclick = () => {
     const u = $('#ce-url', body).value.trim();
     if (!u) return toast('请输入图片链接');

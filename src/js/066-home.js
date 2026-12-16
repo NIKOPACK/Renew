@@ -57,10 +57,10 @@ function dayBandHTML() {
   const fireCls = ck ? ' lit ck-today' : sk ? ' warm' : '';
   const lab = ['今日任务与统计', H.learn ? `新学 ${M.t.n}/${nGoal}` : '', showRev ? `复习 ${M.t.r}/${rGoal}` : '', `连续打卡 ${sk} 天`, ck ? '今日已达标' : ''].filter(Boolean).join('，');
   return `<div class="dayband"><button class="db-main${ck ? ' is-ck' : ''}" id="db-open" aria-label="${lab}">
-      ${H.learn ? `<span class="db-k" data-dbk="new" title="新学">${ico('layers', '', 'fill')}<b class="num">${M.t.n}<small>/${nGoal}</small></b></span>` : ''}
-      ${showRev ? `<span class="db-k rev" data-dbk="rev" title="复习">${ico('review', '', 'fill')}<b class="num">${M.t.r}<small>/${rGoal}</small></b></span>` : ''}
-      <span class="db-k fire${fireCls}" data-dbk="fire" title="${ck ? '今日已达标 · 连续打卡' : '连续打卡'}"><span class="db-fi">${ico('flame', '', 'fill')}</span><b class="num">${sk}</b></span>
-      ${ico('chev', 'chev')}<span class="db-bar"><i data-p="${ratio.toFixed(4)}" style="transform:scaleX(${ratio.toFixed(4)})"></i></span></button></div>`;
+      ${H.learn ? `<span class="db-k" data-dbk="new" title="新学"><span>新学</span><b class="num">${M.t.n}<small>/${nGoal}</small></b></span>` : ''}
+      ${showRev ? `<span class="db-k rev" data-dbk="rev" title="复习"><span>复习</span><b class="num">${M.t.r}<small>/${rGoal}</small></b></span>` : ''}
+      <span class="db-k fire${fireCls}" data-dbk="fire" title="${ck ? '今日已达标 · 连续打卡' : '连续打卡'}"><span class="db-fi">${ico('flame', '', 'fill')}</span><b class="num">${sk} 天</b>${ico('chev', 'chev')}</span>
+      <span class="db-bar"><i data-p="${ratio.toFixed(4)}" style="transform:scaleX(${ratio.toFixed(4)})"></i></span></button></div>`;
 }
 /* 打卡不用手点：今天的任务做完，或已学满 20 张，就自动打卡（忘了点会断掉连续天数，挫败感很强） */
 const CHECKIN_N = 20;
@@ -98,14 +98,10 @@ function updateDayband() {
   const nextP = bar ? parseFloat(bar.dataset.p || '0') : 0;
   if (bar && Math.abs(prevP - nextP) > 0.001) {
     Motion.anim(bar, [{ transform: `scaleX(${prevP})` }, { transform: `scaleX(${nextP})` }], { duration: 460, easing: Motion.OUT });
-    if (Motion.ok() && nextP > prevP) { bar.classList.add('sheen'); setTimeout(() => bar.classList.remove('sheen'), 720); }
   }
   $$('.db-k', nb).forEach(k => {
     const el = $('b', k), old = prevT.get(k.dataset.dbk);
-    if (el && old != null && old !== el.textContent) {
-      Motion.tick(el);
-      IconFx.play($('.ic', k));
-    }
+    if (el && old != null && old !== el.textContent) Motion.tick(el);
   });
   if (!hadCk && $('.db-k.fire.ck-today', nb)) {
     const fire = $('.db-k.fire', nb), fi = $('.db-fi', fire) || fire;
@@ -344,7 +340,7 @@ function viewToday() {
   else { const have = new Set(Feed.queue.map(it => it.id)); Feed.queue.push(...dailyQueue(Daily.extra).filter(it => !have.has(it.id))); } // 计划调整、新生成的内容接到后面
   const W = homeSlots(), H = homeCfg(); Daily.wfeed = W.feed;
   const dueN = Math.min(dueItems().length, reviewLeft());
-  v.innerHTML = `<div class="wrap"><header class="lt"><div class="t"><div class="date">${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}</div><h1>今日</h1></div><button class="hact" id="td-prac" aria-label="刷题练习">${ico('pen')}<span>刷题</span></button><button class="hact rvb${dueN ? ' has-due' : ''}" id="td-rv" aria-label="复习${dueN ? ` ${dueN} 个` : ''}">${ico('review')}<span>复习</span>${dueN ? `<span class="badge num">${dueN > 99 ? '99+' : dueN}</span>` : ''}</button><button class="round" id="td-plan" title="学习计划" aria-label="学习计划">${ico('target')}</button><button class="round" data-go="settings" title="设置" aria-label="设置">${ico('gear')}</button></header>
+  v.innerHTML = `<div class="wrap"><header class="lt today-head"><div class="t"><div class="date">${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}</div><h1>今日</h1></div><button class="hact" id="td-prac" aria-label="刷题练习">${ico('pen')}<span>刷题</span></button><button class="hact${dueN ? ' has-due' : ''}" id="td-rv" aria-label="复习${dueN ? ` ${dueN} 个` : ''}">${ico('review')}<span>复习</span>${dueN ? `<span class="badge num">${dueN > 99 ? '99+' : dueN}</span>` : ''}</button><button class="round" id="td-plan" title="学习计划" aria-label="学习计划">${ico('target')}</button><button class="round" data-go="settings" title="设置" aria-label="设置">${ico('gear')}</button></header>
   ${dayBandHTML()}
   ${W.top.length ? '<div class="feed home hws" id="hws"></div>' : ''}<div class="feed home" id="feed"></div><div class="sentinel"></div></div>`;
   bindDayband(v); $('#td-plan').onclick = planSheet;

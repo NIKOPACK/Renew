@@ -1,5 +1,5 @@
 /* ============ 详细学习与详细解答页：从右侧滑入的独立页面，整屏宽度阅读 ============ */
-/* 打开：点卡片上的「详细学习 / 详细解答」，或在卡片上向左滑（页面跟手滑入）。
+/* 打开：点卡片上的「读详解 / 详细解答」，或在卡片上向左滑（页面跟手滑入）。
    关闭：向右滑（页面跟手滑出）、左上角返回、Esc、安卓返回键。 */
 function kpStudyMeta(src) {
   const raw = String(src || '');
@@ -14,9 +14,24 @@ function kpStudyMeta(src) {
   if (/\[!tip\]/i.test(raw)) tags.push('口诀');
   const n = plain(raw).length;
   const readTime = n >= 200 ? `约 ${Math.max(1, Math.round(n / 320))} 分钟` : `${Math.max(1, n)} 字`;
-  const preview = plain(raw).slice(0, 48);
-  const previewHtml = previewHTML(raw, 48);
-  return { tags: tags.slice(0, 3), readTime, preview, previewHtml };
+  return { tags: tags.slice(0, 3), readTime };
+}
+function kpFeedback(p) {
+  return p.g === 1 ? '已加入重点巩固推荐' : (p.review ? '已完成复习' : '已完成学习');
+}
+function studySteps(hasPrac, finished) {
+  const labels = hasPrac ? ['学习', '练习', '完成'] : ['学习', '完成'];
+  const current = finished ? 1 : 0;
+  return labels.map((label, i) => `<span class="ks${i === current ? ' on' : i < current ? ' done' : ''}"${i === current ? ' aria-current="step"' : ''}><b>${i + 1}</b>${label}</span>`).join('<span class="ks-sep" aria-hidden="true"></span>');
+}
+function studyControls(p, hasPrac) {
+  const isReview = p.review ?? !!getSt(p.it);
+  const doneLabel = isReview ? '完成复习' : '学习完成';
+  const stepsBar = `<div class="kstep-bar" aria-label="学习步骤">${studySteps(hasPrac, p.g != null)}</div>`;
+  const completeBlock = p.g != null
+    ? `<div class="dtl-done-row"><div class="dtl-done${p.g === 1 ? ' rec' : ''}">${ico(p.g === 1 ? 'aim' : 'check')}${kpFeedback(p)}</div>${hasPrac ? `<button class="btn soft" data-d="kp-prac">${ico('play', '', 'fill')}进入练习</button>` : ''}</div>`
+    : `<div class="dtl-rate"><button class="btn" data-d="rate" data-g="1">${ico('clock')}还没掌握</button><button class="btn soft" data-d="rate" data-g="3" data-go-prac="${hasPrac ? '1' : ''}">${ico('check')}${doneLabel}${hasPrac ? ' · 进入练习' : ''}</button></div>${!hasPrac ? `<div class="dtl-empty-prac"><span>暂无练习题</span>${AI.ok ? `<button class="link sm" data-d="kp-genq">AI 出题</button>` : ''}<button class="link sm" data-d="kp-newq">手动出题</button></div>` : ''}`;
+  return { stepsBar, completeBlock };
 }
 const Detail = {
   cur: null,
@@ -36,30 +51,25 @@ const Detail = {
     const it = p.it, sec = SECS.get(it.sec), c = COURSES.get(it.course), isStudy = k === 'd';
     const isKpStudy = isStudy && it.t === 'kp';
     const hasPrac = isKpStudy && selectKpPractice(it, { limit: 1 }).poolSize > 0;
-    const meta = isStudy && it[k] ? kpStudyMeta(it[k]) : null;
+    const detail = it[k]?.trim();
+    const hasExtra = detail && (!isKpStudy || detail !== it.q?.trim());
+    const meta = isStudy && hasExtra ? kpStudyMeta(detail) : null;
     const prog = isKpStudy ? kpProgress(it) : null;
     const noteBtn = isStudy ? `<button class="ibtn" data-d="note" aria-label="笔记">${ico('edit')}</button>` : '';
-    const isReview = !!(p.review || getSt(it));
-    const doneLabel = isReview ? '完成复习' : '学习完成';
-    const stepsBar = isKpStudy
-      ? `<div class="kstep-bar" aria-label="学习步骤"><span class="ks on"><b>1</b>学习</span><span class="ks-sep" aria-hidden="true"></span><span class="ks"><b>2</b>练习</span><span class="ks-sep" aria-hidden="true"></span><span class="ks"><b>3</b>完成</span></div>`
-      : '';
-    const completeBlock = isKpStudy
-      ? (p.g != null
-        ? `<div class="dtl-done-row"><div class="dtl-done">${ico('check')}${p.g === 1 ? '已加入重点巩固推荐' : (isReview ? '已完成复习' : '已完成学习')}</div>${hasPrac ? `<button class="btn pri" data-d="kp-prac">${ico('play', '', 'fill')}进入练习</button>` : ''}</div>`
-        : `<div class="dtl-rate"><button class="btn soft" data-d="rate" data-g="1">${ico('clock')}还没掌握</button><button class="btn pri" data-d="rate" data-g="3" data-go-prac="${hasPrac ? '1' : ''}">${ico('check')}${doneLabel}${hasPrac ? ' · 进入练习' : ''}</button></div>${!hasPrac ? `<div class="dtl-empty-prac"><span>暂无练习题</span>${AI.ok ? `<button class="link sm" data-d="kp-genq">AI 出题</button>` : ''}<button class="link sm" data-d="kp-newq">手动出题</button></div>` : ''}`)
-      : '';
-    const tags = meta ? (it.meta?.estimatedMinutes ? meta.tags : [meta.readTime, ...meta.tags]) : [];
+    const { stepsBar, completeBlock } = isKpStudy ? studyControls(p, hasPrac) : { stepsBar: '', completeBlock: '' };
     const links = isKpStudy ? teachingLinks(it, c) : { before: '', after: '' };
     return `<div class="dtl" data-cid="${esc(it.course)}" role="dialog" aria-modal="true" aria-label="${isStudy ? '详细学习' : '详细解答'}">
       <div class="dtl-bar"><button class="fbtn" data-d="back" aria-label="返回">${ico('back')}</button><span class="grow"></span>${stepsBar}<span class="grow"></span><div class="fpill">${noteBtn}<button class="ibtn" data-d="ask" aria-label="问 AI">${ico('spark')}</button></div></div>
       <div class="dtl-sc" tabindex="-1"><div class="dtl-in">
-        <div class="dtl-k"><span class="ell">${esc(c.title)}</span><span class="dtl-sep" aria-hidden="true">·</span><span class="ell">${esc(sec.title)}</span>${prog && prog.pct > 0 ? `<span class="dtl-sep" aria-hidden="true">·</span><span class="num">掌握 ${prog.pct}%</span>` : ''}</div>
+        <div class="dtl-k"><span>${esc(c.title)}</span><span class="dtl-sep" aria-hidden="true">·</span><span>${esc(sec.title)}</span>${prog ? `<span class="num" data-mastery>${kpProgressLabel(prog)}</span>` : ''}</div>
         <h2 class="pt">${esc(it.title || plain(it.q).slice(0, 40) || TYPE_LABEL[it.t])}</h2>
-        ${teachingInfo(it, tags)}
+        ${teachingInfo(it, meta)}
         ${links.before}
-        ${isStudy && it.q ? `<div class="dtl-kpq"><div class="dtl-kpqh">${ico('check')}核心要点</div><div class="md">${md(it.q)}</div></div>` : ''}
-        ${it[k] ? `<div class="md dtl-md">${Detail.md(it[k])}</div>` : (isStudy && AI.ok ? `<div style="margin:12px 0"><button class="btn soft sm" data-d="gen-d">${ico('wand')}AI 生成详细学习</button></div>` : '')}
+        ${isStudy && it.q ? (hasExtra
+          ? `<details class="dtl-kpq"><summary>回看核心要点</summary><div class="md">${md(it.q)}</div></details>`
+          : `<div class="dtl-kpq md">${md(it.q)}</div>`) : ''}
+        ${hasExtra ? `<div class="md dtl-md">${Detail.md(it[k])}</div>` : ''}
+        ${isStudy && !hasExtra ? `<div class="empty-s">暂无补充讲解${AI.ok ? `<button class="btn soft sm" data-d="gen-d">${ico('wand')}AI 生成详细学习</button>` : ''}</div>` : ''}
         ${links.after}
         ${links.before || links.after ? `<button class="btn soft sm" data-d="path">${ico('network')}知识关系图</button>` : ''}
         ${isKpStudy ? `<div class="dtl-foot">${completeBlock}</div>` : ''}
@@ -128,6 +138,7 @@ const Detail = {
         const g = +btn.dataset.g, now = Date.now(), isRev = !!(p.review || getSt(p.it));
         const beforePct = kpProgress(p.it).pct;
         rated = true;
+        p.review ??= isRev;
         if (p.pk) rate(p, g, false);
         else {
           p.snap = clone(getSt(p.it));
@@ -147,8 +158,13 @@ const Detail = {
           practiceKp(p.it, { isReview: isRev, beforePct });
           return;
         }
-        $$('.dtl-rate button', w).forEach(b => { b.disabled = true; b.classList.toggle('on', b === btn); });
-        toast(g === 1 ? '已加入重点巩固推荐' : (isRev ? '已完成复习' : '已完成学习'));
+        $('[data-mastery]', w).textContent = kpProgressLabel(kpProgress(p.it));
+        const controls = studyControls(p, !!$('.dtl-rate [data-go-prac="1"]', w));
+        $('.kstep-bar', w).replaceWith(h(controls.stepsBar));
+        $('.dtl-rate', w).replaceWith(h(controls.completeBlock));
+        const next = $('[data-d="kp-prac"]', w) || $('[data-d="back"]', w);
+        next.focus({ preventScroll: true });
+        toast(kpFeedback(p));
       }
     };
     Detail.swipeBack(w, c, close);
