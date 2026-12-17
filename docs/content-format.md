@@ -1,6 +1,6 @@
 # 课程格式
 
-课程可用 Markdown（`.md`）或纯文本（`.txt`，UTF-8）写成，一门课可以是一个整课文件，也可以按章节拆成多个文件。简短示例见[学习的科学](../content/learn.txt)，跨章引用和多层次练习见[数据结构与算法 · 从图到题](../examples/algorithms.renew.md)。
+课程可用 Markdown（`.md`）或纯文本（`.txt`，UTF-8）写成，一门课可以是一个整课文件，也可以按章节拆成多个文件。内置课程见[计算机操作系统](../content/os408.md)，纯文本示例见[学习的科学](../examples/learn.txt)，跨章引用和多层次练习见[数据结构与算法 · 从图到题](../examples/algorithms.renew.md)。
 
 ## 结构（Markdown 与 `@` 指令双支持）
 
@@ -8,28 +8,37 @@
 
 ```markdown
 ---
-id: os2027
-title: 王道2027操作系统
-color: "#2f5bea"
-cat: 408考研
-desc: 依据《2027年操作系统考研复习指导》整理，含原书图解与交互图示
-cover: ./assets/cover.jpg
+id: os408
+title: 计算机操作系统
+color: "#2862bd"
+cat: 示例课程
+desc: 从打开一个文件讲起，学习操作系统如何管理资源。
 icon: terminal
-author: 王道论坛
-source: 《2027年操作系统考研复习指导》
+source: 章节与考点参考 https://github.com/2486809961-alt/wangdao-408
 ---
 
-# 第1章 计算机系统概述 {#os2027c1}
+# 第1章 计算机系统概述 {#os408c1}
 ## 1.1 操作系统的基本概念
 
-::kp 操作系统特征 ★★
-- **并发**、**共享**、**虚拟**、**异步**
+::kp 操作系统如何打开文件 ★★
+@id os408-interface
+@type concept
+@objective 解释打开文件时内核的职责
+- 应用通过系统调用请求服务。
+- 内核查找文件并检查访问权限。
+- 打开成功后，进程可以用文件描述符访问文件。
 ---
-详解……
-![操作系统分层结构](./assets/os-layer.png "图 1-1 操作系统层次结构")
+在类 Unix 系统中，阅读器可以通过 open 请求内核打开讲义。内核返回的描述符只在该进程的描述符表中有明确含义。
 
 @practice
-（本节练习题……）
+
+::tf
+@id os408-example-q
+@kp os408-interface
+@level L2
+两个进程的文件描述符都是 3，因此它们一定打开了同一个文件。
+= 错
+?? 每个进程有自己的描述符表，相同的整数可以指向不同的文件。
 ```
 
 - **YAML Frontmatter**：放在文件最开头（允许前导 `#!` 注释），用 `---` 包裹。支持字段：`id`、`title`、`color`、`cat`（别名 `category`）、`desc`（别名 `description`）、`cover`、`icon`、`author`、`source`。
@@ -41,14 +50,14 @@ source: 《2027年操作系统考研复习指导》
 ### 方式二：经典 `@` 指令（100% 向下兼容）
 
 ```text
-@course learn | 学习的科学 | #3461f0 | 示例课程 | 一句话简介
+@course os408 | 计算机操作系统 | #2862bd | 示例课程 | 一句话简介
 @cover ./assets/cover.jpg
-@chapter learn1 | 第1章 记忆是怎么消失的
-@section 1.1 遗忘曲线
+@chapter os408c1 | 第1章 计算机系统概述
+@section 1.1 操作系统的基本概念
 （卡片……）
 @practice
 （本节练习题……）
-@section 1.2 间隔重复
+@section 1.2 操作系统发展历程
 ……
 ```
 
@@ -59,8 +68,8 @@ source: 《2027年操作系统考研复习指导》
 | `@cover 路径或URL` | 设置课程封面图（支持本地相对路径、`https://` 或 `asset:<key>`） |
 | `@icon 图标名` | 指定默认封面图标名（无图片封面时生效） |
 | `@meta key: value` | 补充 `author` / `source` 等课程元信息 |
-| `@chapter id \| 标题` | 开始一章。`id` 一般为「课程 id + 章号」，如 `learn1` |
-| `@section 标题` | 开始一节。节的 id 自动生成为「章 id + s + 序号」，如 `learn1s1` |
+| `@chapter id \| 标题` | 开始一章。`id` 一般为「课程 id + c + 章号」，如 `os408c1` |
+| `@section 标题` | 开始一节。节的 id 自动生成为「章 id + s + 序号」，如 `os408c1s1` |
 | `@practice` | 之后的题目是本节练习（「练习」步骤）；之前的题目是穿插在知识点之间的随堂小测。一节没有 `@practice` 时，所有题目都算练习 |
 
 课程的显示顺序按文件名排序后首次出现的顺序，可以用文件名前缀控制（如 `1-xxx.md`、`2-yyy.md`）。
@@ -117,7 +126,7 @@ D. 选项
 
 ```text
 ::cloze
-遗忘的速度是先{{快}}后{{慢}}。
+等待磁盘的进程被唤醒时，从{{阻塞}}态进入{{就绪}}态。
 ?? 解答
 ```
 
@@ -142,20 +151,20 @@ D. 选项
 2. **显式关联（推荐在 `@practice` 练习题中使用）**：在题目卡片内部写一行 `@kp 知识点标题`（多个用 `|` 分隔，支持同节优先、全课匹配，也支持给 `::kp 标题 {#alias}` 设简短别名并用 `@kp alias` 引用）：
 
 ```text
-::kp 艾宾浩斯与遗忘曲线 {#forget-curve} ★★
-- 遗忘先快后慢
+::kp 进程的三态转换 {#states} ★★
+- 就绪进程只等 CPU，阻塞进程还在等待事件
 ---
-详解……
+磁盘读取完成后，等待它的进程被唤醒，回到就绪队列等待调度。
 
 @practice
 
 ::choice ★★
-关于遗忘曲线，下列说法正确的是（ ）
-A. ……
-B. ……
+在三态模型中，等待磁盘读取的进程刚被唤醒，进入哪个状态？
+A. 就绪
+B. 运行
 = A
-@kp 艾宾浩斯与遗忘曲线
-?? 解析……
+@kp states
+?? 唤醒解除等待，进程还要获得 CPU 才能运行。
 ```
 
 没有 `@practice` 的小节会把所有题目归为课后练习。这时请显式填写 `@kp`。若整节只有随堂小测，在末尾保留一行 `@practice`。
@@ -272,7 +281,7 @@ B. ……
 标准 ZIP 归档，兼容任意 ZIP 工具解压与常见 Markdown 编辑器直接编辑：
 
 ```text
-os2027.renew.zip
+os408.renew.zip
 ├── course.md          # 标准 Markdown 课程源码（Frontmatter + # 章 {#id} + ## 节 + ![图注](assets/xxx.png)）
 ├── course.json        # 预编译课程结构（含 mdSig 签名与可选 progress，图片以 path: "assets/..." 引用）
 └── assets/
@@ -291,16 +300,16 @@ os2027.renew.zip
   "format": "renew-course",
   "v": 3,
   "course": {
-    "id": "learn", "title": "学习的科学", "cat": "示例课程", "color": "#3461f0", "desc": "……",
-    "cover": "asset:cover", "icon": "bulb", "author": "……", "source": "……",
+    "id": "os408", "title": "计算机操作系统", "cat": "示例课程", "color": "#2862bd", "desc": "……",
+    "cover": "asset:cover", "icon": "terminal", "author": "……", "source": "……",
     "chapters": [
-      { "id": "learn1", "title": "第1章 ……", "sections": [
-        { "id": "learn1s1", "title": "1.1 ……", "items": [
-          { "id": "recall", "t": "kp", "title": "回忆", "q": "要点", "d": "详解", "meta": { "type": "concept", "difficulty": 1 } },
-          { "id": "test", "t": "kp", "title": "自测", "q": "要点", "d": "详解\n![图注](asset:a1234567890)", "imp": 2,
-            "requires": ["recall"], "meta": { "estimatedMinutes": 3, "objectives": ["设计一次自测"], "source": "第 3 页" } },
-          { "id": "test-q", "t": "choice", "q": "题干", "o": ["A", "B", "C", "D"], "a": 1, "x": "解答", "pr": 1,
-            "kps": ["recall", "test"], "meta": { "level": "L3" } }
+      { "id": "os408c1", "title": "第1章 ……", "sections": [
+        { "id": "os408c1s1", "title": "1.1 ……", "items": [
+          { "id": "os408-interface", "t": "kp", "title": "操作系统如何打开文件", "q": "要点", "d": "详解", "meta": { "type": "concept", "difficulty": 1 } },
+          { "id": "os408-syscall", "t": "kp", "title": "用户态、内核态与系统调用", "q": "要点", "d": "详解\n![图注](asset:a1234567890)", "imp": 2,
+            "requires": ["os408-interface"], "meta": { "estimatedMinutes": 3, "objectives": ["追踪一次系统调用中的控制权转移"], "source": "第 3 页" } },
+          { "id": "os408-call-q", "t": "choice", "q": "题干", "o": ["A", "B", "C", "D"], "a": 1, "x": "解答", "pr": 1,
+            "kps": ["os408-interface", "os408-syscall"], "meta": { "level": "L3" } }
         ] }
       ] }
     ]

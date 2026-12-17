@@ -57,7 +57,7 @@ description: 为温新（Renew）记忆卡片 App 制作、修订、审计与打
 
 ### 第二步：逐节「先提取清单、再写卡」（两阶段流水线）
 
-先阅读 [DSL 与作图规范](references/dsl-and-viz.md)、[教材提取说明](references/extraction-guide.md) 及标杆示例 `content/learn.txt`。
+先阅读 [DSL 与作图规范](references/dsl-and-viz.md)、[教材提取说明](references/extraction-guide.md) 及标杆示例 `content/os408.md`。
 
 对**每一章每一节**严格执行以下两阶段：
 

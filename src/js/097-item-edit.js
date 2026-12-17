@@ -18,7 +18,7 @@ function itemEditSheet({ it = null, sid = '', type = 'kp', p = null, kpId = '' }
     const curSec = SECS.get(f.sid) || sec, secKpList = secKps(curSec);
     const kpLinkedN = it && t === 'kp' ? kpQuestions(it).all.length : 0;
     body.innerHTML = `<div class="chips wrapc">${EDIT_TYPES.map(k => `<button class="chip" data-ty="${k}" aria-pressed="${t === k}">${TYPE_LABEL[k]}</button>`).join('')}</div>
-      <label class="field"><span>标题</span><input class="inp" id="ie-title" maxlength="80" value="${esc(f.title)}" placeholder="${t === 'kp' ? '如：遗忘曲线' : '可不填'}"></label>
+      <label class="field"><span>标题</span><input class="inp" id="ie-title" maxlength="80" value="${esc(f.title)}" placeholder="${t === 'kp' ? '如：进程状态转换' : '可不填'}"></label>
       ${ta('ie-q', t === 'kp' ? '要点' : t === 'cloze' ? '内容（用 {{答案}} 标出要填的地方）' : '题干', f.q, t === 'kp' ? 5 : 3, t === 'cloze' ? '记忆的稳定性 {{S}} 越大，遗忘越慢' : t === 'kp' ? '- 支持 Markdown、公式、作图、插图' : '')}
       ${t === 'kp' ? ta('ie-d', '详细学习', f.d, 5) : ''}
       ${isChoice ? `<div class="field"><span>选项（点字母标出正确答案）</span><div class="oped">${f.o.map((o, i) => `<div class="oprow"><button class="opk ${f.ans.has(i) ? 'on' : ''}" data-ok="${i}" aria-label="设为正确答案">${String.fromCharCode(65 + i)}</button><input class="inp" data-o="${i}" value="${esc(o)}">${f.o.length > 2 ? `<button class="ibtn" data-rmo="${i}" aria-label="删除选项">${ico('x')}</button>` : ''}</div>`).join('')}</div>${f.o.length < 6 ? `<button class="btn ghost sm" data-addo style="align-self:flex-start">${ico('plus')}选项</button>` : ''}</div>` : ''}

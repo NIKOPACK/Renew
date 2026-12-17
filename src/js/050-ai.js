@@ -99,28 +99,32 @@ const DSL_SPEC = `输出格式（纯文本，不要 JSON，不要用代码块包
 ::think 标题           思考/计算题：题目；每行 ">> 第 n 步提示"；一行 "= 结论"；"?? 详细解答"
 知识点可用单独一行 @type concept（概念）/ formula（公式）/ algorithm（算法）/ mechanism（机制）/ contrast（对比）/ theorem（定理）/ structure（结构），只填一个英文值。可用 @difficulty 1 到 5 的整数，@minutes 预计分钟数，@objective 学习目标。题目可标 @level L1（记忆）到 L5（综合）。不要生成 @id。
 确有先后依赖时，在知识点卡内写一行 @requires 前置知识点标题。可对照学习的知识点用 @related 相关知识点标题。只能引用已提供或本批较早出现的准确知识点标题，多个用 | 分隔。没有依据就省略，不能指向自己。
-任何练习题在 ?? 解析前可用 "@kp 知识点标题"（多个用 "|" 分隔）显式关联本节或本课的知识点卡（如 "@kp 顺序表的特点"）。
+任何练习题在 ?? 解析前可用 "@kp 知识点标题"（多个用 "|" 分隔）显式关联本节或本课的知识点卡（如 "@kp 进程的三态转换"）。
 详解里可以使用提示块（每行以 > 开头），类型：analogy 打个比方、example 例题、warn 易错、exam 怎么考、tip 记忆口诀、why 为什么、key 重点。例如：
 > [!analogy] 打个比方
-> 顺序表像电影院的一排座位……
+> 就绪像拿着材料排队等窗口，阻塞像还在等材料送到。
 ${VIZ_SPEC}
 编排：知识点卡按讲解顺序排列，每 1~2 张知识点卡后可以紧跟 1 道「随堂小测」（简单题）；最后单独一行 @practice，其后是本节练习题。
 示例：
-::kp 顺序表的特点 ★★
-- **随机访问**：按位查找 $O(1)$
-- 插入删除平均移动约一半元素
+::kp 进程的三态转换 ★★
+@type mechanism
+@objective 根据等待事件判断进程状态
+- **就绪**的进程只等 CPU
+- **运行**的进程正在使用 CPU
+- **阻塞**的进程还在等待其他事件
 ---
-顺序表用一组地址连续的存储单元存放元素……（讲清原理、举例、指出易错点）
+阅读器发起阻塞式读请求，数据还在磁盘上，它就从运行转为阻塞。读完后，内核将它唤醒并放入就绪队列。只有被调度后，它才重新运行。
+@practice
 ::choice
-在顺序表中按序号访问元素的时间复杂度是（ ）
-A. $O(1)$
-B. $O(n)$
-C. $O(\\log n)$
-D. $O(n^2)$
+在三态模型中，进程等待的磁盘读取刚刚完成，进程被唤醒时发生哪种转换？
+A. 阻塞到就绪
+B. 阻塞到运行
+C. 运行到就绪
+D. 就绪到运行
 = A
-@kp 顺序表的特点
+@kp 进程的三态转换
 @level L2
-?? **答案 A。** 顺序表可以通过首地址和序号直接计算出元素地址……（逐个说明干扰项错在哪里）`;
+?? **答案 A。** 唤醒解除了等待条件，进程还需要等待调度。B 跳过了就绪态，C 常见于时间片耗尽，D 发生在获得 CPU 时。`;
 /** @param {{ course: any, chap: any, sec: any, kpN: number, qN: number, focus?: string, material?: string, existing?: any, weak?: any, hasImages?: boolean }} o */
 function genPrompt({ course, chap, sec, kpN, qN, focus, material, existing, weak, hasImages }) {
   return `你是「${course.title}」（分类：${course.cat}）的资深教师，正在为手机刷卡学习 App 制作一小节的学习内容。

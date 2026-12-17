@@ -112,8 +112,8 @@ async function mockAI(page, reqs) {
     const req = r.request(), body = req.postDataJSON?.() || null; reqs.push({ url: req.url(), body, auth: req.headers().authorization });
     if (req.url().endsWith('/models')) return r.fulfill({ json: { data: [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }] } });
     const h = { 'content-type': 'text/event-stream' };
-    if (body.tools && !body.messages.some(m => m.role === 'tool')) return r.fulfill({ headers: h, body: sse([oa({ content: '我先看看目录。' }), oa({ tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'get_course_outline', arguments: '{"course_' } }] }), oa({ tool_calls: [{ index: 0, function: { arguments: 'id":"learn"}' } }] })]) });
-    return r.fulfill({ headers: h, body: sse([oa({ content: '这门课' }), oa({ content: '共 2 章。' })]) });
+    if (body.tools && !body.messages.some(m => m.role === 'tool')) return r.fulfill({ headers: h, body: sse([oa({ content: '我先看看目录。' }), oa({ tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'get_course_outline', arguments: '{"course_' } }] }), oa({ tool_calls: [{ index: 0, function: { arguments: 'id":"os408"}' } }] })]) });
+    return r.fulfill({ headers: h, body: sse([oa({ content: '这门课' }), oa({ content: '共 5 章。' })]) });
   });
   await page.route('https://api.anthropic.com/**', async r => {
     const req = r.request(), body = req.postDataJSON?.() || null, hd = req.headers(); reqs.push({ url: req.url(), body, browser: hd['anthropic-dangerous-direct-browser-access'], beta: hd['anthropic-beta'] });
@@ -143,10 +143,15 @@ const run = (name, fn) => { groups.push({ name, fn }); };
 await run('学习主流程', async () => {
   const { page, ctx, errors } = await newPage();
   check(await page.evaluate(() => Platform.id) === 'web', '普通浏览器使用 web 平台');
-  check(await page.evaluate(() => COURSES.has('learn')), '示例课程已加载');
+  const sample = await page.evaluate(() => {
+    const c = COURSES.get('os408'), secs = courseSecs(c);
+    return { title: c.title, builtin: c.builtin, chapters: c.chapters.length, sections: secs.length, audit: auditCourseSections(secs) };
+  });
+  check(sample.builtin && sample.title === '计算机操作系统' && sample.chapters === 5 && sample.sections === 18, '示例课程「计算机操作系统」已加载 5 章 18 节');
+  check(sample.audit.kp === 40 && sample.audit.questions === 75 && !sample.audit.issues.length, '操作系统课程的 40 个知识点和 75 道题通过课程质量检查');
   await page.waitForTimeout(700); await shot(page, 'today');
-  await page.click('.tabbar [data-tab="library"]'); await page.waitForTimeout(500); await page.click('[data-course="learn"]'); await page.waitForTimeout(600);
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(600);
+  await page.click('.tabbar [data-tab="library"]'); await page.waitForTimeout(500); await page.click('[data-course="os408"]'); await page.waitForTimeout(600);
+  await page.evaluate(() => go('section', { id: 'os408c1s1' })); await page.waitForTimeout(600);
   await page.click('#start'); await page.waitForSelector('.post'); await page.waitForTimeout(500); await shot(page, 'learn');
   await page.locator('.post [data-act="detail"]').first().click(); await page.waitForTimeout(500);
   check(await page.locator('.dtl .dtl-md').count() === 1, '点「详解」打开详解页');
@@ -217,8 +222,8 @@ await run('自带 Key 的 AI（DeepSeek 与 Claude）', async () => {
   await page.waitForTimeout(400); await page.click('#view [data-back]'); await page.waitForSelector('#ch-in'); await page.waitForTimeout(400);
   await page.fill('#ch-in', '这门课有几章？'); await page.click('#ch-send'); await page.waitForFunction(() => !Chat.busy, null, { timeout: 15000 });
   let m = await page.evaluate(() => { const a = Chat.get().msgs.at(-1); return { text: a.text, tools: (a.parts || []).map(p => p.st) }; });
-  check(/共 2 章/.test(m.text) && m.tools.includes('done'), 'DeepSeek：流式输出 + 工具调用 → ' + JSON.stringify(m.text));
-  check(reqs.some(x => x.body?.messages?.some(y => y.role === 'tool' && /学习的科学|learn1s1/.test(y.content))), 'DeepSeek：工具结果回传给模型');
+  check(/共 5 章/.test(m.text) && m.tools.includes('done'), 'DeepSeek：流式输出 + 工具调用 → ' + JSON.stringify(m.text));
+  check(reqs.some(x => x.body?.messages?.some(y => y.role === 'tool' && /计算机操作系统|os408c1s1/.test(y.content))), 'DeepSeek：工具结果回传给模型');
   check(reqs.some(x => x.auth === 'Bearer sk-test'), 'DeepSeek：携带用户的 Key');
   await shot(page, 'ai-chat');
   await page.evaluate(() => aiConfigSheet()); await page.waitForSelector('[data-p="claude"]'); await page.click('[data-p="claude"]');
@@ -259,14 +264,14 @@ await run('模拟原生环境（Capacitor）', async () => {
   await page.evaluate(() => { P().legal = '2000-01-01'; legalGate(); }); await page.waitForSelector('.legal-gate');
   check(await page.evaluate(() => /已更新/.test($('.legal-gate h2').textContent)), '协议更新后重新征求同意');
   await page.click('.legal-gate [data-lg="yes"]'); await page.waitForTimeout(400);
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(600); await page.click('#start'); await page.waitForSelector('.post [data-act="rate"]');
+  await page.evaluate(() => go('section', { id: 'os408c1s1' })); await page.waitForTimeout(600); await page.click('#start'); await page.waitForSelector('.post [data-act="rate"]');
   await page.locator('.post [data-act="rate"][data-g="3"]').first().click(); await page.waitForTimeout(300);
   await page.evaluate(() => window.__capL.appStateChange({ isActive: false })); await page.waitForTimeout(800);
   await page.reload(); await page.waitForSelector('.dayband'); await page.waitForTimeout(300);
   check(await page.evaluate(() => todayStats().n) === 1, '学习记录写入文件系统，重启后仍在');
   await page.evaluate(() => go('settings')); await page.waitForSelector('#s-rem'); await page.click('#s-rem'); await page.waitForTimeout(500);
   check((await page.evaluate(() => JSON.parse(sessionStorage.getItem('notif') || '{}').list || [])).length > 0, '开启每日提醒后安排了本地通知');
-  await page.evaluate(() => go('library', {}, { tab: true })); await page.waitForTimeout(500); await page.click('[data-course="learn"]'); await page.waitForTimeout(600);
+  await page.evaluate(() => go('library', {}, { tab: true })); await page.waitForTimeout(500); await page.click('[data-course="os408"]'); await page.waitForTimeout(600);
   await page.evaluate(() => window.__capL.backButton()); await page.waitForTimeout(600);
   const v1 = await page.evaluate(() => Nav.stack.map(x => x.view).join('>'));
   await page.evaluate(() => window.__capL.backButton()); await page.waitForTimeout(600);
@@ -309,22 +314,22 @@ await run('无障碍：键盘、弹层焦点、读屏文字', async () => {
   await page.evaluate(() => { $('.sheet-wrap [data-close]').click(); $('#t-in').remove(); }); await page.waitForTimeout(500);
   // 换页：焦点到新页标题；返回时回到点进去的那一项
   await page.click('.tabbar [data-tab="library"]'); await page.waitForTimeout(500);
-  check(await tabTo('[data-course="learn"]'), '能用 Tab 移到课程');
+  check(await tabTo('[data-course="os408"]'), '能用 Tab 移到课程');
   await page.keyboard.press('Enter'); await page.waitForTimeout(700);
   check(await page.evaluate(() => Nav.stack.at(-1).view === 'course' && document.activeElement?.tagName === 'H1'), '进入课程页：焦点在页面标题上');
   await page.evaluate(() => back()); await page.waitForTimeout(700);
-  check(await page.evaluate(() => document.activeElement?.matches('[data-course="learn"]')), '返回：焦点回到刚才的课程');
+  check(await page.evaluate(() => document.activeElement?.matches('[data-course="os408"]')), '返回：焦点回到刚才的课程');
   // 鼠标用户照旧：返回后焦点不放回点过的课程（否则按空格会重新打开它）；首页点过设置再返回，空格仍是卡片快捷键
-  await page.click('[data-course="learn"]'); await page.waitForTimeout(700); await page.click('#view [data-back]'); await page.waitForTimeout(700);
+  await page.click('[data-course="os408"]'); await page.waitForTimeout(700); await page.click('#view [data-back]'); await page.waitForTimeout(700);
   check(await page.evaluate(() => !document.activeElement?.matches('[data-course]')), '鼠标点返回：焦点不放回课程（空格不会重新打开它）');
   await page.click('.tabbar [data-tab="today"]'); await page.waitForTimeout(700);
   await page.click('#view [data-go="settings"]'); await page.waitForTimeout(700); await page.click('#view [data-back]'); await page.waitForTimeout(700);
   await page.keyboard.press(' '); await page.waitForTimeout(600);
   check(await page.evaluate(() => Nav.stack.at(-1).view === 'today' && !document.activeElement?.matches('[data-go]')), '鼠标点过设置再返回：焦点不放回设置按钮，空格不会重新打开设置');
   // 作答结果在 live region 里；小节状态圆点有文字
-  await page.evaluate(() => go('course', { id: 'learn' })); await page.waitForTimeout(500);
+  await page.evaluate(() => go('course', { id: 'os408' })); await page.waitForTimeout(500);
   check(await page.evaluate(() => $$('.sti').every(x => x.getAttribute('aria-label') || x.getAttribute('aria-hidden') === 'true')), '小节状态圆点有读屏文字（或右边已有文字时隐藏）');
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(500); await page.click('#start'); await page.waitForSelector('.post');
+  await page.evaluate(() => go('section', { id: 'os408c1s1' })); await page.waitForTimeout(500); await page.click('#start'); await page.waitForSelector('.post');
   await page.evaluate(() => document.querySelector('[data-step="practice"]').click()); await page.waitForSelector('.post .opt'); await page.waitForTimeout(400);
   check(await tabTo('.post .opt'), '能用 Tab 移到选项');
   await page.keyboard.press('Enter'); await page.waitForTimeout(500);
@@ -450,19 +455,19 @@ await run('课程包导出与导入', async () => {
   const { page, ctx, errors } = await newPage();
   const r = await page.evaluate(() => {
     const prog = id => [...COURSES.get(id).chapters.flatMap(ch => ch.sections)].map(s => { const p = secProg(s); return p.l + '/' + p.p; }).join(',');
-    const before = prog('learn'), pack = coursePack(COURSES.get('learn'));
-    pack.course.id = 'learncopy'; importPack(pack);
-    return { before, after: prog('learncopy'), format: pack.format };
+    const before = prog('os408'), pack = coursePack(COURSES.get('os408'));
+    pack.course.id = 'os408copy'; importPack(pack);
+    return { before, after: prog('os408copy'), format: pack.format };
   });
   check(r.format === 'renew-course' && r.before === r.after, `导入后每节的学习/练习划分不变（${r.after}）`);
   // 再次导入同一门课的新版本：更新原课程，保留学习进度和笔记
   const u = await page.evaluate(async () => {
-    const c = COURSES.get('learncopy'), it = courseSecs(c)[0].items[0]; setSt(it, schedule(null, 3, Date.now())); saveSrs(c.id); (S().notes ||= {})[it.id] = '我的笔记'; saveState();
+    const c = COURSES.get('os408copy'), it = courseSecs(c)[0].items[0]; setSt(it, schedule(null, 3, Date.now())); saveSrs(c.id); (S().notes ||= {})[it.id] = '我的笔记'; saveState();
     const pack = coursePack(c); pack.course.chapters[0].sections[0].items[0].title = '更新后的标题';
     importPack(pack); await new Promise(r => setTimeout(r, 400));
     const btn = [...document.querySelectorAll('.sheet .menu button')].find(b => /更新/.test(b.textContent)); btn.click(); await new Promise(r => setTimeout(r, 400));
     const n = ITEMS.get(it.id);
-    return { copies: [...COURSES.values()].filter(x => /学习的科学/.test(x.title)).length, title: n?.title, st: !!getSt(n), note: S().notes[it.id] };
+    return { copies: [...COURSES.values()].filter(x => /计算机操作系统/.test(x.title)).length, title: n?.title, st: !!getSt(n), note: S().notes[it.id] };
   });
   check(u.copies === 2 && u.title === '更新后的标题' && u.st && u.note === '我的笔记', '重新导入同一门课：可直接更新，学习进度和笔记保留，不会多出一份');
   check(!errors.length, '没有脚本错误');
@@ -471,27 +476,27 @@ await run('课程包导出与导入', async () => {
 
 await run('笔记：阅读进度与书签；课程资料页；复习间隔显示', async () => {
   const { page, ctx, errors } = await newPage();
-  await page.evaluate(() => go('notes', { course: 'learn' })); await page.waitForSelector('[data-bm]'); await page.waitForTimeout(400);
+  await page.evaluate(() => go('notes', { course: 'os408' })); await page.waitForSelector('[data-bm]'); await page.waitForTimeout(400);
   const ids = await page.evaluate(() => $$('#view article[data-it]').map(a => a.dataset.it));
   await page.click(`[data-bm="${ids[3]}"]`); await page.waitForTimeout(300);
   check(await page.evaluate(id => !!S().stars[id] && !!$(`[data-bm="${id}"].on`), ids[3]), '讲义里点星标：收藏这张卡（书签已并入收藏）');
   await page.click(`[data-bm="${ids[3]}"]`); await page.waitForTimeout(200);
-  check(await page.evaluate(() => courseStars(COURSES.get('learn')).length) === 0, '再次点击取消收藏（不会重复触发）');
+  check(await page.evaluate(() => courseStars(COURSES.get('os408')).length) === 0, '再次点击取消收藏（不会重复触发）');
   await page.click(`[data-bm="${ids[5]}"]`);
   await page.evaluate(id => document.getElementById('a-' + id).scrollIntoView(), ids[8]); await page.waitForTimeout(1300);
-  const saved = await page.evaluate(() => S().reading?.learn?.it);
+  const saved = await page.evaluate(() => S().reading?.os408?.it);
   check(!!saved, '滚动时记录阅读位置');
   await page.evaluate(() => back()); await page.waitForTimeout(500);
-  await page.evaluate(() => go('notes', { course: 'learn' })); await page.waitForTimeout(800);
+  await page.evaluate(() => go('notes', { course: 'os408' })); await page.waitForTimeout(800);
   const vis = await page.evaluate(id => { const r = document.getElementById('a-' + id).getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0 && scrollY > 200; }, saved);
   check(vis, '重新打开时回到上次读到的位置');
   await page.click('#nt-bms'); await page.waitForSelector('.sheet [data-go-it]'); await shot(page, 'bookmarks');
   check(await page.locator('.sheet [data-go-it]').count() === 2 && await page.evaluate(() => starItems().length) === 1, '收藏列表：上次读到 + 1 个收藏，复习页的收藏里也有它');
   await page.locator('.sheet [data-go-it]').nth(1).click(); await page.waitForTimeout(800);
   check(await page.evaluate(id => Math.abs(document.getElementById('a-' + id).getBoundingClientRect().top - 76) < 40, ids[5]), '点收藏跳到对应位置');
-  await page.evaluate(() => go('course', { id: 'learn' })); await page.waitForTimeout(600); await page.click('#cmat'); await page.waitForTimeout(600);
+  await page.evaluate(() => go('course', { id: 'os408' })); await page.waitForTimeout(600); await page.click('#cmat'); await page.waitForTimeout(600);
   check(await page.evaluate(() => Nav.stack.at(-1).view) === 'cmats' && await page.locator('#view .empty').count() === 1, '课程资料页：没有资料时为空');
-  await page.evaluate(() => go('section', { id: 'learn1s2' })); await page.waitForTimeout(500); await page.click('#start'); await page.waitForSelector('.post [data-act="rate"]');
+  await page.evaluate(() => go('section', { id: 'os408c1s2' })); await page.waitForTimeout(500); await page.click('#start'); await page.waitForSelector('.post [data-act="rate"]');
   const labels = await page.evaluate(() => $$('.post .kp-foot button').map(x => x.textContent.trim()));
   check(labels.includes('读详解') && labels.includes('我已理解'), '知识点学习卡底栏操作精简清晰：' + labels.join(' / '));
   await page.evaluate(() => planSheet()); await page.waitForSelector('.pstep'); await page.waitForTimeout(400); await shot(page, 'plan');
@@ -508,13 +513,13 @@ await run('学习记录：按天查看与学习历史', async () => {
     const gap = await page.evaluate(() => { const last = [...$$('#view .stack > *')].filter(e => e.offsetHeight).at(-1); return $('.tabbar').getBoundingClientRect().top - last.getBoundingClientRect().bottom; });
     check(gap >= 0, `「${tab}」页滚到底时最后一块完整可见（距标签栏 ${Math.round(gap)}px）`);
   }
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(500); await page.click('#start'); await page.waitForSelector('.post [data-act="rate"]');
+  await page.evaluate(() => go('section', { id: 'os408c1s1' })); await page.waitForTimeout(500); await page.click('#start'); await page.waitForSelector('.post [data-act="rate"]');
   await page.locator('.post [data-act="rate"][data-g="3"]').first().click(); await page.waitForTimeout(300);
   await page.click('[data-close-s]'); await page.waitForTimeout(500); await page.evaluate(() => go('today', {}, { tab: true })); await page.waitForTimeout(600);
   await page.click('#db-open'); await page.waitForSelector('.sheet .week'); await page.click('.sheet .week [data-wday].today'); await page.waitForSelector('.sheet [data-goto-sec]'); await page.waitForTimeout(400); await shot(page, 'day');
-  check(await page.evaluate(() => $('.sheet [data-goto-sec]')?.dataset.gotoSec) === 'learn1s1', '今日页点当天：显示学过的小节');
+  check(await page.evaluate(() => $('.sheet [data-goto-sec]')?.dataset.gotoSec) === 'os408c1s1', '今日页点当天：显示学过的小节');
   await page.click('.sheet [data-goto-sec]'); await page.waitForTimeout(700);
-  check(await page.evaluate(() => Nav.stack.at(-1).view === 'section' && Nav.stack.at(-1).params.id === 'learn1s1'), '从记录跳到小节继续学习');
+  check(await page.evaluate(() => Nav.stack.at(-1).view === 'section' && Nav.stack.at(-1).params.id === 'os408c1s1'), '从记录跳到小节继续学习');
   await page.click('.tabbar [data-tab="review"]'); await page.waitForSelector('#rv-seg [data-rt="records"]');
   await page.click('#rv-seg [data-rt="records"]'); await page.waitForTimeout(400);
   check(await page.evaluate(() => $('.lt h1').textContent === '学习情况' && !!$('.group.hist [data-day]')), '学习情况页（学习记录分页）：标题与学习历史');
@@ -535,7 +540,7 @@ await run('模型配置与我的笔记', async () => {
   await page.evaluate(async () => { await Platform.aiConfig.set({ provider: 'deepseek', kind: 'openai', key: 'sk-test', model: 'deepseek-chat', base: 'https://api.deepseek.com' }); await AI.reload(); });
 
   // 从小节菜单写感悟：AI 帮我写
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(500);
+  await page.evaluate(() => go('section', { id: 'os408c1s1' })); await page.waitForTimeout(500);
   await page.click('#smore'); await page.waitForTimeout(300); await page.locator('.sheet .menu button', { hasText: '写本节笔记' }).click();
   await page.waitForSelector('#nd-t', { timeout: 5000 }); await page.waitForTimeout(300);
   check(await page.evaluate(() => !$('.sheet .seg') && !!$('.sheet .cbox [data-c="plus"]') && !!$('.sheet .cbox .cmod')), '帮我写：像对话框一样（不分类，有附件和模型按钮）');
@@ -554,7 +559,7 @@ await run('模型配置与我的笔记', async () => {
   check(await page.evaluate(() => $$('.sheet .ug .uatt .at').length === 2), '帮我写：消息里显示附件');
   await page.click('.sheet .am [data-a="0"]'); await page.waitForTimeout(800);
   let n = await page.evaluate(() => { const n = Notes.get(Nav.stack.at(-1).params.id); return n && { body: n.body, title: n.title, sec: n.sec, shown: $('#ne-body').textContent, imgs: Object.keys(n.imgs || {}).length }; });
-  check(n && /共 2 章/.test(n.body) && /共 2 章/.test(n.shown) && n.title && n.sec === 'learn1s1', 'AI 草稿放进笔记，自动起标题并关联小节');
+  check(n && /共 5 章/.test(n.body) && /共 5 章/.test(n.shown) && n.title && n.sec === 'os408c1s1', 'AI 草稿放进笔记，自动起标题并关联小节');
   check(n.imgs === 1 && /!\[配图\]\(img:/.test(n.body), '帮我写：附带的图片一起放进笔记');
   await page.click('#ne-tail'); await page.keyboard.type('自己补一句。'); await page.waitForTimeout(900);
   check(await page.evaluate(() => /自己补一句/.test(Store.get('note/' + Nav.stack.at(-1).params.id).body)), '输入后自动保存');
@@ -562,7 +567,7 @@ await run('模型配置与我的笔记', async () => {
   await page.click('.nbar [data-nb="kbd"]'); await page.waitForTimeout(200);
   await page.click('.nbar [data-nb="ai"]'); await page.locator('.sheet .menu button', { hasText: '润色' }).click(); await page.waitForSelector('.aiacts [data-a="0"]', { timeout: 10000 });
   await page.click('.aiacts [data-a="0"]'); await page.waitForTimeout(400);
-  check(await page.evaluate(() => { const n = Notes.get(Nav.stack.at(-1).params.id); return /^这门课共 2 章。/.test(n.body) && $('#ne-body .nbk.t-p').textContent === '这门课共 2 章。' && $$('#ne-body .t-img').length === 1; }), '润色：替换原文；AI 结果里丢了的图片仍留在笔记末尾');
+  check(await page.evaluate(() => { const n = Notes.get(Nav.stack.at(-1).params.id); return /^这门课共 5 章。/.test(n.body) && $('#ne-body .nbk.t-p').textContent === '这门课共 5 章。' && $$('#ne-body .t-img').length === 1; }), '润色：替换原文；AI 结果里丢了的图片仍留在笔记末尾');
   // 插入本机图片（AI 配图已去掉）
   check(await page.evaluate(() => !$('[data-tool="art"]') && !!$('.nbar [data-nb="pic"]')), '笔记工具栏里没有 AI 配图，保留插入图片');
   const [fcPic] = await Promise.all([page.waitForEvent('filechooser'), page.click('.nbar [data-nb="pic"]')]);
@@ -570,16 +575,16 @@ await run('模型配置与我的笔记', async () => {
   n = await page.evaluate(async () => { const n = Notes.get(Nav.stack.at(-1).params.id), k = Object.keys(n.imgs).at(-1); const b = k && await Files.get(n.imgs[k]); return { k, marker: new RegExp('\\(img:' + k + '\\)').test(n.body), size: b?.size || 0, shown: $$('#ne-body .t-img img').length }; });
   check(n.k && n.marker && n.size > 0 && n.shown === 2, '插入的图片存入本机文件区并插入正文');
   await page.waitForTimeout(400); await shot(page, 'note-read');
-  check(await page.evaluate(() => !!$('#ne-body .t-img img')?.src.startsWith('blob:') && /这门课共 2 章/.test($('#ne-body').textContent) && !$('#ne-mode') && !$('#ne-body textarea')), '同一页里直接显示排版后的正文和配图（不再分预览 / 编辑）');
+  check(await page.evaluate(() => !!$('#ne-body .t-img img')?.src.startsWith('blob:') && /这门课共 5 章/.test($('#ne-body').textContent) && !$('#ne-mode') && !$('#ne-body textarea')), '同一页里直接显示排版后的正文和配图（不再分预览 / 编辑）');
   // 我的笔记列表
   await page.click('[data-back]'); await page.waitForTimeout(500);
-  await page.evaluate(() => go('notes', { course: 'learn', tab: 'mine' })); await page.waitForTimeout(700); await shot(page, 'my-notes');
+  await page.evaluate(() => go('notes', { course: 'os408', tab: 'mine' })); await page.waitForTimeout(700); await shot(page, 'my-notes');
   check(await page.evaluate(() => $$('.ncard').length === 1 && $('.ntab [data-ntab="mine"]').getAttribute('aria-pressed') === 'true' && !!$('.ncard .nth img')), '课程笔记「我的笔记」：列表、缩略图');
   await page.click('[data-ntab="read"]'); await page.waitForTimeout(400);
   check(await page.evaluate(() => !!$('.doc-kp')), '切回讲义');
   // 新建后不写内容就返回：自动删除
   const before = await page.evaluate(() => Notes.all().length);
-  await page.evaluate(() => newNote({ course: 'learn' })); await page.waitForTimeout(500); await page.click('[data-back]'); await page.waitForTimeout(400);
+  await page.evaluate(() => newNote({ course: 'os408' })); await page.waitForTimeout(500); await page.click('[data-back]'); await page.waitForTimeout(400);
   check(await page.evaluate(() => Notes.all().length) === before, '空笔记返回后自动删除');
   check(await page.evaluate(() => DOC_RE.test('note/x')), '笔记随备份导入导出（note/ 文档）');
   // AI 页：输入框带附件，图片发给支持看图的模型
@@ -646,7 +651,7 @@ await run('教材阅读：详解增量内容与跨页掌握度', async () => {
   check(/难度[\s\S]*学习目标/.test(await page.locator('.teach-meta').innerText()), '展开学习信息可查看难度与学习目标');
   await page.click('.teach-meta summary');
   const recap = page.locator('.dtl-kpq');
-  check(await page.evaluate(() => $('.dtl-md').textContent.includes('沙滩上的脚印') && $('.dtl-md').getBoundingClientRect().top < innerHeight / 2 && !$('.dtl-kpq').open), '遗忘曲线的类比在首屏，重复要点默认折叠');
+  check(await page.evaluate(() => $('.dtl-md').textContent.includes('双击一份讲义') && $('.dtl-md').getBoundingClientRect().top < innerHeight / 2 && !$('.dtl-kpq').open), '打开文件的例子在首屏，重复要点默认折叠');
   await recap.locator('summary').click();
   check(await recap.locator('.md').innerText() === await card.locator('.keypts').innerText(), '展开后能回看原卡完整要点');
   await page.click('.dtl-rate [data-g="1"]');
@@ -692,19 +697,19 @@ await run('首页学习流、笔记标签页、资料归入课程', async () => 
   check(await page.evaluate(() => $$('.sheet .group .rowi').length >= 2 && !!$('.sheet .week')), '今日条：点开是任务清单、打卡和本周');
   await page.click('.sheet [data-close]'); await page.waitForTimeout(400);
   // 笔记标签页
-  await page.evaluate(() => { const n = Notes.create({ course: 'learn', sec: 'learn1s1', title: '遗忘曲线的启发', body: '复习要趁早。' }); });
+  await page.evaluate(() => { const n = Notes.create({ course: 'os408', sec: 'os408c1s1', title: '系统调用笔记', body: '打开文件需要检查权限。' }); });
   await page.click('.tabbar [data-tab="notebook"]'); await page.waitForTimeout(600); await shot(page, 'notebook');
-  check(await page.evaluate(() => $('.lt h1').textContent === '笔记' && !$('#nb-ai') && !$('#nb-star') && !$('#nb-bm') && /遗忘曲线的启发/.test($('.ncard').textContent) && /学习的科学/.test($('.ncard .m').textContent)), '笔记页：只放笔记（无 AI 帮写横幅）+ 所有课程与独立笔记');
+  check(await page.evaluate(() => $('.lt h1').textContent === '笔记' && !$('#nb-ai') && !$('#nb-star') && !$('#nb-bm') && /系统调用笔记/.test($('.ncard').textContent) && /计算机操作系统/.test($('.ncard .m').textContent)), '笔记页：只放笔记（无 AI 帮写横幅）+ 所有课程与独立笔记');
   await page.click('.ncard'); await page.waitForTimeout(500);
   check(await page.evaluate(() => Nav.stack.at(-1).view === 'note' && Nav.tab === 'notebook'), '从笔记页打开笔记');
   // 资料归入课程
-  await page.evaluate(() => go('cmats', { id: 'learn' })); await page.waitForTimeout(500);
-  await page.setInputFiles('#view [data-f]', { name: '第一章讲义.txt', mimeType: 'text/plain', buffer: Buffer.from('遗忘曲线讲义。'.repeat(40)) });
+  await page.evaluate(() => go('cmats', { id: 'os408' })); await page.waitForTimeout(500);
+  await page.setInputFiles('#view [data-f]', { name: '第一章讲义.txt', mimeType: 'text/plain', buffer: Buffer.from('系统调用讲义。'.repeat(40)) });
   await page.waitForFunction(() => Nav.stack.at(-1).view === 'material', null, { timeout: 8000 }); await page.waitForTimeout(400); await shot(page, 'material-in-course');
   const m = await page.evaluate(() => { const m = MATS.get(Nav.stack.at(-1).params.id); return { course: m.course, btn: $('#mm-in')?.textContent }; });
-  check(m.course === 'learn' && /整理进「学习的科学」/.test(m.btn), '在课程资料页导入：资料直接归到这门课，下一步「整理进本课程」');
+  check(m.course === 'os408' && /整理进「计算机操作系统」/.test(m.btn), '在课程资料页导入：资料直接归到这门课，下一步「整理进本课程」');
   await page.evaluate(() => go('materials')); await page.waitForTimeout(500);
-  check(await page.evaluate(() => $('.gh b')?.textContent === '学习的科学' && !!$('[data-back]')), '全部资料按课程分组');
+  check(await page.evaluate(() => $('.gh b')?.textContent === '计算机操作系统' && !!$('[data-back]')), '全部资料按课程分组');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
@@ -723,7 +728,7 @@ await run('内置作图：函数图像、流程图、树、格子、时序图', 
       seq: one('seq', '甲 -> 乙 : SYN\n--- 建立 ---\n乙 --> 甲 : ACK\nnote 甲 : 完成'),
       bad: one('plot', 'f exp(\nx 0..1'),
       safe: one('plot', 'f alert(1)\nx 0..1'),
-      learn: (() => { const it = [...ITEMS.values()].find(i => /遗忘曲线/.test(i.title || '') && i.d); return !!it && /```plot/.test(it.d) && !!$('figure.viz svg.vz', h(`<div>${md(it.d)}</div>`)); })()
+      tlb: (() => { const it = ITEMS.get('os408-tlb'); return !!it && /```plot/.test(it.d) && !!$('figure.viz svg.vz', h(`<div>${md(it.d)}</div>`)); })()
     };
   });
   check(r.plot.svg && /<path d="M/.test(r.plot.html) && /不复习/.test(r.plot.html), '函数图像：曲线、分段函数、数据点、参考线');
@@ -735,7 +740,7 @@ await run('内置作图：函数图像、流程图、树、格子、时序图', 
   check(r.seq.svg && /SYN/.test(r.seq.html) && /建立/.test(r.seq.html), '时序图');
   check(!r.bad.svg && /图示无法绘制/.test(r.bad.err), '写错时显示源文本和错误原因');
   check(!r.safe.svg && /不认识的符号/.test(r.safe.err), '函数表达式不会执行任意代码');
-  check(r.learn, '示例课程的遗忘曲线用 plot 画出');
+  check(r.tlb, '示例课程的快表命中率与访存时间关系用 plot 画出');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
@@ -772,7 +777,7 @@ await run('AI 回复里的图：助手、问 AI、笔记；Mermaid 兼容；放�
   // 流式输出：没写完的图先显示占位
   check(await page.evaluate(() => { const el = h(`<div>${md('讲解\n\n```plot\nx 0..1\nf x')}</div>`); return !!$('.viz-wait', el) && !/```plot/.test(el.textContent); }), '图还没写完时显示「正在画图」，不露出代码');
   // 问 AI（卡片）
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(400); await page.click('#start'); await page.waitForSelector('.post');
+  await page.evaluate(() => go('section', { id: 'os408c1s1' })); await page.waitForTimeout(400); await page.click('#start'); await page.waitForSelector('.post');
   await page.evaluate(() => askAI([...Feed.posts.values()][0].it, [...Feed.posts.values()][0])); await page.waitForSelector('#ak-in', { timeout: 5000 });
   await page.fill('#ak-in', '画个图'); await page.click('#ak-go');
   await page.waitForFunction(() => $$('.sheet .am figure.viz svg.vz').length >= 4, null, { timeout: 15000 }).catch(() => {});
@@ -780,7 +785,7 @@ await run('AI 回复里的图：助手、问 AI、笔记；Mermaid 兼容；放�
   check(/```plot/.test(JSON.stringify(reqs.at(-1)?.messages || [])), '问 AI 的提示里有作图说明');
   await page.evaluate(() => $$('.sheet [data-close]').forEach(b => b.click())); await page.waitForTimeout(400);
   // 笔记里的 AI
-  await page.evaluate(() => newNote({ course: 'learn', sec: 'learn1s1' })); await page.waitForSelector('#ne-body .nbk');
+  await page.evaluate(() => newNote({ course: 'os408', sec: 'os408c1s1' })); await page.waitForSelector('#ne-body .nbk');
   await page.click('#ne-body .nbk'); await page.keyboard.type('遗忘曲线先快后慢');
   await page.click('.nbar [data-nb="ai"]'); await page.locator('.sheet .menu button', { hasText: '扩写' }).click(); await page.waitForSelector('.aiacts [data-a="1"]', { timeout: 15000 });
   check(await page.evaluate(() => $$('.aout figure.viz svg.vz').length) === 4 && /```plot/.test(JSON.stringify(reqs.at(-1)?.messages || [])), '笔记 AI 扩写的结果画出图，提示里有作图说明');
@@ -810,7 +815,7 @@ await run('宽屏 Muse 左侧图标 Dock', async () => {
   await ctx.close();
 });
 
-await run('安全校验、双端 DSL 哈希、IndexedDB 迁移与完整备份恢复', async () => {
+await run('安全校验、双端 DSL 解析、IndexedDB 迁移与完整备份恢复', async () => {
   const { page, ctx, errors } = await newPage();
   // 1) 恶意课程包 color / id 清洗
   const sec = await page.evaluate(() => {
@@ -830,12 +835,10 @@ await run('安全校验、双端 DSL 哈希、IndexedDB 迁移与完整备份恢
   });
   check(sec.okId && sec.okColor && sec.okItem && !sec.xss, '外部课程包：恶意 id 与 color 自动清洗，无注入');
 
-  // 2) 双端 h36 一致性 & .txt 插入新卡后更新保留进度
-  const dsl = await page.evaluate(async () => {
-    // 校验 JS h36 与 Python build_content.py 编译的内置课程卡片 id 完全一致
-    const builtinSec = courseSecs(COURSES.get('learn'))[0];
-    const used = new Set();
-    const matchBuiltin = builtinSec.items.every(it => stableCardId(builtinSec.id, it, used) === it.id);
+  // 2) 整课导入与内置卡片 ID 一致，.txt 插入新卡后更新保留进度
+  const dsl = await page.evaluate(async source => {
+    const ids = c => courseSecs(c).flatMap(s => s.items.map(it => it.id));
+    const matchBuiltin = ids(parseCourseDSL(source)).join() === ids(COURSES.get('os408')).join();
     const txt1 = '@course dsltest | DSL测试 | #2f7f9e | 测试\n@chapter c1 | 第1章\n@section 1.1\n::kp 核心概念\n- 要点A\n---\n详解A\n::tf\n1+1=2\n= true\n?? 显然成立';
     importCardText(txt1);
     const c = COURSES.get('dsltest'), kp = courseSecs(c)[0].items.find(x => x.title === '核心概念');
@@ -850,14 +853,14 @@ await run('安全校验、双端 DSL 哈希、IndexedDB 迁移与完整备份恢
     await new Promise(r => setTimeout(r, 400));
     const updated = ITEMS.get(oldId);
     return { matchBuiltin, sameId: !!updated, updatedBody: /已修订/.test(updated?.q || ''), keptProg: !!getSt(updated), count: courseSecs(COURSES.get('dsltest'))[0].items.length };
-  });
-  check(dsl.matchBuiltin, 'JS stableCardId 与 Python build_content.py 哈希完全一致');
+  }, fs.readFileSync(path.join(ROOT, 'content/os408.md'), 'utf8'));
+  check(dsl.matchBuiltin, 'Markdown 导入与 Python 编译的内置课程卡片 ID 完全一致');
   check(dsl.sameId && dsl.updatedBody && dsl.keptProg && dsl.count === 3, '.txt 课程前插新卡后更新：原卡 id 不变且保留复习进度');
 
   // 3) 完整备份导出与恢复（含笔记配图 + 清理多余旧文档 + 拒绝非法备份）
   const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   const bkStr = await page.evaluate(async b64 => {
-    const n = Notes.create({ course: 'learn', sec: 'learn1s1', title: '带图笔记', body: '正文' });
+    const n = Notes.create({ course: 'os408', sec: 'os408c1s1', title: '带图笔记', body: '正文' });
     const k = await addNoteImage(n, { blob: b64ToBlob(b64, 'image/png') });
     n.body = `正文\n\n![配图](img:${k})`; Notes.save(n);
     let saved = '';
@@ -865,7 +868,7 @@ await run('安全校验、双端 DSL 哈希、IndexedDB 迁移与完整备份恢
     await exportData();
     Files.save = orig;
     // 导出后再建一条多余笔记，用来验证恢复时会清理旧数据
-    Notes.create({ course: 'learn', title: '多余笔记', body: '应该被清除' });
+    Notes.create({ course: 'os408', title: '多余笔记', body: '应该被清除' });
     await Store.flushAll();
     return saved;
   }, PNG);
@@ -877,9 +880,9 @@ await run('安全校验、双端 DSL 哈希、IndexedDB 迁移与完整备份恢
   await page.click('#ip-go'); await page.waitForTimeout(200);
   check(await page.evaluate(() => $('.toast')?.textContent.includes('没有找到学习数据')), '非法结构备份被安全拒绝');
   // 备份里任何一份文档结构不对（这里是卡片 id 里带 HTML）就整份不导入，当前数据不动
-  await page.fill('#ip-t', JSON.stringify({ app: 'renew', docs: { 'app/state': {}, 'sec/learn1s1': { items: [{ id: 'x"><img src=x onerror=window.__xss=3>', t: 'kp' }] } } }));
+  await page.fill('#ip-t', JSON.stringify({ app: 'renew', docs: { 'app/state': {}, 'sec/os408c1s1': { items: [{ id: 'x"><img src=x onerror=window.__xss=3>', t: 'kp' }] } } }));
   await page.click('#ip-go'); await page.waitForTimeout(200);
-  check(await page.evaluate(() => $('.toast')?.textContent.includes('内容不是有效的备份') && !$('.sheet [data-v="1"]') && !window.__xss && !Store.docs['sec/learn1s1']?.items?.some(it => /</.test(it.id))), '备份里的 id 带 HTML：整份拒绝导入');
+  check(await page.evaluate(() => $('.toast')?.textContent.includes('内容不是有效的备份') && !$('.sheet [data-v="1"]') && !window.__xss && !Store.docs['sec/os408c1s1']?.items?.some(it => /</.test(it.id))), '备份里的 id 带 HTML：整份拒绝导入');
   check(await page.evaluate(() => ['course/a', 'sec/a', 'srs/a', 'note/a', 'mat/a', 'job/a', 'att/a', 'ask/a', 'app/state'].every(k => !docProblem(k, k === 'app/state' ? defaultState() : { id: 'a' }))) && await page.evaluate(() => Object.entries(Store.docs).every(([k, v]) => !docProblem(k, v))), '结构检查：App 自己写出的数据都能通过');
   await page.fill('#ip-t', bkStr);
   await page.click('#ip-go'); await page.waitForSelector('.sheet [data-v="1"]');
@@ -899,26 +902,26 @@ await run('安全校验、双端 DSL 哈希、IndexedDB 迁移与完整备份恢
   const LID = 'L'.repeat(60);
   await page.evaluate(async LID => {
     importPack({ format: 'renew-course', v: 1, course: { id: LID, title: '长 id 课程', chapters: [{ title: '章', sections: [{ title: '节', items: [{ id: 'k.1', t: 'kp', title: '点', d: '内容' }, { id: 'k.2', t: 'kp', title: '点二', d: '内容', kps: ['k.1'] }] }] }] } }, 'x');
-    askAdd({ id: newId('q'), t: Date.now(), src: 'chat', q: '问', c: ['learn'], s: '', kps: [], kind: 'concept', by: 'ai' });
+    askAdd({ id: newId('q'), t: Date.now(), src: 'chat', q: '问', c: ['os408'], s: '', kps: [], kind: 'concept', by: 'ai' });
     await Store.flushAll();
   }, LID);
   // 存储里混进结构有问题的文档（旧版本或出错留下的）：先放在一边不载入，App 照常启动；学习数据的字段类型不对时换成默认值
   await page.evaluate(async () => {
-    Platform.writeDoc('sec/learn1s1', { items: 5 });
+    Platform.writeDoc('sec/os408c1s1', { items: 5 });
     Platform.writeDoc('note/zz"><img src=x onerror=window.__xss=4>', { id: 'zz', title: '坏笔记' });
     Platform.writeDoc('app/state', { ...S(), stats: 'x', log: {}, notes: 3 });
     await Platform.flush();
   });
   await page.reload(); await page.waitForSelector('.dayband', { timeout: 20000 });
   const aside = await page.evaluate(LID => ({
-    sec: !Store.docs['sec/learn1s1'] && !!Store.aside['sec/learn1s1'], note: Object.keys(Store.aside).some(k => k.startsWith('note/zz')),
-    state: isPlainObj(S().stats) && Array.isArray(S().log) && S().notes === undefined, items: secItems(courseSecs(COURSES.get('learn'))[0]).length > 0, xss: !!window.__xss,
-    own: Object.keys(Store.aside).every(k => k === 'sec/learn1s1' || k.startsWith('note/zz')) && secItems(courseSecs(COURSES.get(LID))[0]).length === 2 && askAll().some(r => Array.isArray(r.c)),
+    sec: !Store.docs['sec/os408c1s1'] && !!Store.aside['sec/os408c1s1'], note: Object.keys(Store.aside).some(k => k.startsWith('note/zz')),
+    state: isPlainObj(S().stats) && Array.isArray(S().log) && S().notes === undefined, items: secItems(courseSecs(COURSES.get('os408'))[0]).length > 0, xss: !!window.__xss,
+    own: Object.keys(Store.aside).every(k => k === 'sec/os408c1s1' || k.startsWith('note/zz')) && secItems(courseSecs(COURSES.get(LID))[0]).length === 2 && askAll().some(r => Array.isArray(r.c)),
   }), LID);
   check(aside.sec && aside.note && aside.items && !aside.xss, '存储里有结构不对的文档：放在一边不载入，App 照常打开');
   check(aside.state, '学习数据的字段类型不对：换成默认值');
   check(aside.own, 'App 自己写出的数据（长课程 id、带点号的 kps、对话里没归类的提问）重启后照常载入');
-  await page.click('.tabbar [data-tab="library"]'); await page.click('[data-course="learn"]'); await page.waitForTimeout(400);
+  await page.click('.tabbar [data-tab="library"]'); await page.click('[data-course="os408"]'); await page.waitForTimeout(400);
   check(await page.locator('#view').textContent().then(t => t.length > 0), '放在一边之后课程页正常打开');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
@@ -930,7 +933,7 @@ await run('安全校验、双端 DSL 哈希、IndexedDB 迁移与完整备份恢
     if (!sessionStorage.getItem('seeded')) {
       sessionStorage.setItem('seeded', '1');
       localStorage.setItem('xl:keys', JSON.stringify(['note/mig1']));
-      localStorage.setItem('xl:d:note/mig1', JSON.stringify({ id: 'mig1', course: 'learn', title: '旧版笔记', body: '来自 localStorage', imgs: {}, created: 1, updated: 1, _t: 1 }));
+      localStorage.setItem('xl:d:note/mig1', JSON.stringify({ id: 'mig1', course: 'os408', title: '旧版笔记', body: '来自 localStorage', imgs: {}, created: 1, updated: 1, _t: 1 }));
     }
   });
   await p2.goto(URL0); await p2.waitForSelector('.dayband', { timeout: 20000 });
@@ -953,7 +956,7 @@ await run('悬浮会话栏、首页快捷键、问 AI 沉淀飞轮与交互矢�
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
 
   // 2) 学习会话统一为悬浮按钮 + 贴顶进度线（不溢出手机宽度）
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(400);
+  await page.evaluate(() => go('section', { id: 'os408c1s1' })); await page.waitForTimeout(400);
   await page.click('#start'); await page.waitForSelector('.sfbar'); await page.waitForTimeout(300);
   const sb = await page.evaluate(() => ({
     noOld: !$('.sbar'),
@@ -990,9 +993,9 @@ await run('悬浮会话栏、首页快捷键、问 AI 沉淀飞轮与交互矢�
 
   // 纯图示 ::cloze 填空卡联动
   const czCard = await page.evaluate(() => {
-    const sec = SECS.get('learn1s1');
-    const parsed = parseDSL('::cloze 图示填空\n```tree\n根\n  {{左}}\n  {{右}}\n```\n?? 解析', 'learn1s1', 't');
-    saveItems('learn1s1', parsed.items);
+    const sec = SECS.get('os408c1s1');
+    const parsed = parseDSL('::cloze 图示填空\n```tree\n根\n  {{左}}\n  {{右}}\n```\n?? 解析', 'os408c1s1', 't');
+    saveItems('os408c1s1', parsed.items);
     const it = ITEMS.get(parsed.items[0].id);
     go('session', { kind: 'items', ids: [it.id] });
     const post = $('#feed .post[data-pk]');
@@ -1011,24 +1014,24 @@ await run('悬浮会话栏、首页快捷键、问 AI 沉淀飞轮与交互矢�
   await page.evaluate(async () => {
     await Platform.aiConfig.set({ provider: 'deepseek', kind: 'openai', key: 'sk-test', model: 'deepseek-chat', base: 'https://api.deepseek.com' });
     await AI.reload();
-    const it = courseSecs(COURSES.get('learn'))[0].items[0];
+    const it = courseSecs(COURSES.get('os408'))[0].items[0];
     askAI(it);
   });
   await page.waitForSelector('#ak-in');
   await page.fill('#ak-in', '出个类似题'); await page.click('#ak-go');
   await page.waitForSelector('.sheet .am [data-a="2"]', { timeout: 10000 });
-  check(await page.evaluate(() => { const id = courseSecs(COURSES.get('learn'))[0].items[0].id; return (lsGet('askmem')?.[id] || []).length === 2; }), '卡片问 AI 记录持久化保存');
+  check(await page.evaluate(() => { const id = courseSecs(COURSES.get('os408'))[0].items[0].id; return (lsGet('askmem')?.[id] || []).length === 2; }), '卡片问 AI 记录持久化保存');
   // 加入详解
   await page.click('.sheet .am [data-a="1"]'); await page.waitForTimeout(200);
-  check(await page.evaluate(() => /折半查找/.test(courseSecs(COURSES.get('learn'))[0].items[0].d || '')), '问 AI 回复一键加入卡片详解');
+  check(await page.evaluate(() => /折半查找/.test(courseSecs(COURSES.get('os408'))[0].items[0].d || '')), '问 AI 回复一键加入卡片详解');
   // 转成卡片
-  const secBefore = await page.evaluate(() => secItems(SECS.get('learn1s1')).length);
+  const secBefore = await page.evaluate(() => secItems(SECS.get('os408c1s1')).length);
   await page.click('.sheet .am [data-a="2"]'); await page.waitForSelector('#g-save');
   await page.click('#g-save'); await page.waitForTimeout(300);
-  check(await page.evaluate(n => secItems(SECS.get('learn1s1')).length === n + 1, secBefore), '问 AI 回复一键转成新卡片并保存到当前小节');
+  check(await page.evaluate(n => secItems(SECS.get('os408c1s1')).length === n + 1, secBefore), '问 AI 回复一键转成新卡片并保存到当前小节');
   // 升格至全屏 AI 助手
   await page.click('.sheet [data-promote]'); await page.waitForSelector('#ch-in'); await page.waitForTimeout(300);
-  check(await page.evaluate(() => Nav.tab === 'ai' && Chat.get()?.msgs.length >= 2 && JSON.stringify(Chat.get()?.ctx) === '["learn"]'), '卡片问 AI 一键升格至全屏 AI 助手并保留上下文');
+  check(await page.evaluate(() => Nav.tab === 'ai' && Chat.get()?.msgs.length >= 2 && JSON.stringify(Chat.get()?.ctx) === '["os408"]'), '卡片问 AI 一键升格至全屏 AI 助手并保留上下文');
 
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
@@ -1043,7 +1046,7 @@ async function mockStudyAI(page, log) {
     if (txt.includes('为每道题选出它考查的知识点')) { log.push('tag'); const kp = /^(\S+) \| [^|]*\|/m.exec(txt.split('题目：')[0].split('知识点：')[1])[1], qs = [...txt.split('题目：')[1].matchAll(/^(\S+) \|/gm)].map(m => m[1]); return reply({ map: Object.fromEntries(qs.map(q => [q, [kp, 'bogus-id']])) }); }
     if (txt.includes('学习分析助手')) { log.push('report'); const sid = /^(s:\S+) \|/m.exec(txt)[1]; return reply({ summary: '整体在 {n} 次作答里暴露出一个明显薄弱点', findings: [{ text: `「间隔」相关的题答对 {${sid}.ok}，多数错在概念上`, refs: [sid], action: { type: 'practice', ref: sid } }, { text: '正确率只有 37%，要多练', refs: [sid], action: { type: 'practice', ref: sid } }, { text: '这条引用了不存在的 {s:nope.p}', refs: [sid] }] }); }
     if (txt.includes('独立解答下面这道题')) { log.push('solve'); return reply({ answer: 'B', expr: '', x: '因为……' }); }
-    if (txt.includes('请逐题识别')) { log.push('recog'); return reply({ questions: [{ page: 1, box: [0, 0, 1000, 500], no: '1', type: 'choice', stem: '录入测试：间隔复习的关键是？', options: ['集中重复', '分散到多天', '只看不练'], answer: 'B', mine: 'A', mark: 'wrong', sec: 'learn1s1' }, { page: 1, box: [0, 500, 1000, 1000], no: '2', type: 'choice', stem: '录入测试：主动回忆比重读更有效吗？', options: ['是', '否'], answer: '', mine: 'A', mark: 'right', sec: 'learn1s1' }] }); }
+    if (txt.includes('请逐题识别')) { log.push('recog'); return reply({ questions: [{ page: 1, box: [0, 0, 1000, 500], no: '1', type: 'choice', stem: '录入测试：间隔复习的关键是？', options: ['集中重复', '分散到多天', '只看不练'], answer: 'B', mine: 'A', mark: 'wrong', sec: 'os408c1s1' }, { page: 1, box: [0, 500, 1000, 1000], no: '2', type: 'choice', stem: '录入测试：主动回忆比重读更有效吗？', options: ['是', '否'], answer: '', mine: 'A', mark: 'right', sec: 'os408c1s1' }] }); }
     if (txt.includes('出 2 道考查同一知识点')) { log.push('variant'); return reply('::choice\n变式：下面哪种做法属于间隔复习？\nA. 一晚上看十遍\nB. 隔几天再看一遍\nC. 只看不想\n= B\n?? B 正确。\n\n::tf\n变式：间隔越短越好。\n= 错\n?? 错。'); }
     return reply('好的');
   });
@@ -1051,7 +1054,7 @@ async function mockStudyAI(page, log) {
 await run('学情分析：作答记录、错因、掌握度、错题本、录题、变式题、补弱', async () => {
   const { page, ctx, errors } = await newPage(); const log = []; await mockStudyAI(page, log);
   // 1) 答错一道选择题：写入作答记录，出现错因图标行
-  const q = await page.evaluate(() => { const it = practiceItems(SECS.get('learn1s1')).find(x => x.t === 'choice'); return { id: it.id, wrong: it.a === 0 ? 1 : 0 }; });
+  const q = await page.evaluate(() => { const it = practiceItems(SECS.get('os408c1s1')).find(x => x.t === 'choice'); return { id: it.id, wrong: it.a === 0 ? 1 : 0 }; });
   await page.evaluate(id => go('session', { kind: 'items', ids: [id] }), q.id); await page.waitForSelector('.post .opt');
   await page.locator(`.post .opt[data-i="${q.wrong}"]`).first().click(); await page.waitForTimeout(400);
   const rec = await page.evaluate(id => attOf(id).at(-1), q.id);
@@ -1074,10 +1077,10 @@ await run('学情分析：作答记录、错因、掌握度、错题本、录题
   await page.evaluate(() => { const p = [...Feed.posts.values()].find(x => x.att?.ok === false); return diagnoseCause(p); }); await page.waitForTimeout(300);
   check(await page.evaluate(id => { const r = attOf(id).at(-1); return r.cause === 'concept' && r.by === 'ai' && /集中重复/.test(r.why); }, q.id) && log.includes('cause'), 'AI 判断错因：依据引用了所选选项，采用并写下误概念');
   // 3) 掌握度：本节题目连续答错 → 薄弱；学习情况页、学情页、课程页标记
-  await page.evaluate(() => { const qs = practiceItems(SECS.get('learn1s1')); const t = Date.now() - 3 * 864e5; qs.forEach((it, i) => { attAdd({ id: it.id, c: it.course, s: it.sec, t: t + i, m: 'practice', g: 1, ok: false, first: true }); if (!getSt(it)) setSt(it, schedule(null, 1)); }); saveSrs('learn'); });
-  const m = await page.evaluate(() => secMastery(SECS.get('learn1s1')));
+  await page.evaluate(() => { const qs = practiceItems(SECS.get('os408c1s1')); const t = Date.now() - 3 * 864e5; qs.forEach((it, i) => { attAdd({ id: it.id, c: it.course, s: it.sec, t: t + i, m: 'practice', g: 1, ok: false, first: true }); if (!getSt(it)) setSt(it, schedule(null, 1)); }); saveSrs('os408'); });
+  const m = await page.evaluate(() => secMastery(SECS.get('os408c1s1')));
   check(m.st === 'weak' && m.hi < .6 && m.lo < m.p && m.p < m.hi, `连续答错的小节判为薄弱（掌握度 ${Math.round(m.p * 100)}%，区间上界 ${Math.round(m.hi * 100)}%）`);
-  check(await page.evaluate(() => secMastery(SECS.get('learn2s1')).st === 'none'), '没有作答的小节显示数据不足');
+  check(await page.evaluate(() => secMastery(SECS.get('os408c2s1')).st === 'none'), '没有作答的小节显示数据不足');
   await page.evaluate(() => go('review', {}, { tab: true })); await page.waitForSelector('[data-go-insight]'); await page.waitForTimeout(300);
   check(await page.locator('[data-go-insight]').count() === 1, '学习情况页右上角提供「学情分析」入口');
   await page.click('[data-go-insight]'); await page.waitForSelector('.kmap'); await page.waitForTimeout(300);
@@ -1086,8 +1089,8 @@ await run('学情分析：作答记录、错因、掌握度、错题本、录题
   await page.click('#in-tab [data-t="map"]'); await page.waitForSelector('#in-report');
   await shot(page, 'insight');
   // 4) AI 报告：自动关联知识点（非法 id 被丢弃）；带裸数字或不存在占位符的结论被删去；数字由代码填入
-  await page.evaluate(() => { delete practiceItems(SECS.get('learn1s1'))[0].kps; return runReport(COURSES.get('learn')); }); await page.waitForSelector('.rp'); await page.waitForTimeout(200);
-  const rp = await page.evaluate(() => ({ rep: S().reports.learn, kpOk: practiceItems(SECS.get('learn1s1')).every(x => x.kps?.length === 1 && ITEMS.get(x.kps[0])?.t === 'kp') }));
+  await page.evaluate(() => { delete practiceItems(SECS.get('os408c1s1'))[0].kps; return runReport(COURSES.get('os408')); }); await page.waitForSelector('.rp'); await page.waitForTimeout(200);
+  const rp = await page.evaluate(() => ({ rep: S().reports.os408, kpOk: practiceItems(SECS.get('os408c1s1')).every(x => x.kps?.length === 1 && ITEMS.get(x.kps[0])?.t === 'kp') }));
   check(log.includes('tag') && rp.kpOk, '关联知识点：只保留本节已有的知识点 id');
   check(rp.rep.findings.length === 1 && !/37/.test(JSON.stringify(rp.rep.findings)), '报告校验：模型自己写的数字、不存在的占位符被删去');
   check(await page.locator('.rp-f b.num').count() >= 1 && /\d+\/\d+/.test(await page.locator('.rp-f').first().textContent()), '报告里的数字由本机数据填入');
@@ -1105,26 +1108,26 @@ await run('学情分析：作答记录、错因、掌握度、错题本、录题
   check(won, '原题与变式题在不同两天答对 → 攻克，移到「已攻克」');
   check(await page.evaluate(id => { const it = ITEMS.get(id); setSt(it, schedule(getSt(it), 3)); const a = !!getSt(it).cl; setSt(it, schedule(getSt(it), 1)); return a && wrongItems().includes(it); }, q.id), '攻克后答对仍保留；再答错回到错题本');
   // 6) 补弱：开启首页穿插题目后，首页信息流穿插薄弱点的题
-  await page.evaluate(() => { for (const it of practiceItems(SECS.get('learn1s1'))) { const st = getSt(it); if (st) { st.due = Date.now() + 5 * 864e5; st.cl = 0; } } homeCfg().practice = true; plan().boost = 3; saveState(); Daily.pr = null; Feed.params = null; go('today', {}, { tab: true }); }); await page.waitForTimeout(500);
+  await page.evaluate(() => { for (const it of practiceItems(SECS.get('os408c1s1'))) { const st = getSt(it); if (st) { st.due = Date.now() + 5 * 864e5; st.cl = 0; } } homeCfg().practice = true; plan().boost = 3; saveState(); Daily.pr = null; Feed.params = null; go('today', {}, { tab: true }); }); await page.waitForTimeout(500);
   const bq = await page.evaluate(() => ({ n: Daily.pr.boost.size, inQ: Feed.queue.filter(it => Daily.pr.boost.has(it.id)).length }));
   check(bq.n > 0 && bq.inQ === bq.n, `开启首页穿插题目时注入补弱题（${bq.n}）`);
   // 7) 录题：识别两次比对、原图裁剪、无答案的题盲解、入库进入小节与错题本并写纸上作答记录
   const png = await page.evaluate(async () => { const cv = document.createElement('canvas'); cv.width = 400; cv.height = 300; const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 400, 300); g.fillStyle = '#000'; g.fillText('1. 间隔复习', 20, 40); return new Promise(r => cv.toBlob(b => { window.__img = b; r(b.size); }, 'image/png')); });
-  await page.evaluate(() => startCapture({ course: 'learn', scope: 'all', imgs: [window.__img], text: '' }));
+  await page.evaluate(() => startCapture({ course: 'os408', scope: 'all', imgs: [window.__img], text: '' }));
   await page.waitForSelector('#cap-save:not([disabled])', { timeout: 8000 }); await page.waitForTimeout(200);
   const cq = await page.evaluate(() => Cap.qs.map(q => ({ src: q.ansSrc, ok: q.ok, url: !!q.url, flags: q.flags })));
   check(cq.length === 2 && cq.every(x => x.url) && cq[0].src === 'given' && cq[0].ok === false && cq[1].src === 'ai3', '录题：逐题裁剪原图；给定答案直接用，无答案的题盲解 3/3');
   check(cq.every(x => !x.flags.includes('once')), '录题：两次识别结果一致，没有标记');
   await shot(page, 'capture');
   await page.click('#cap-save'); await page.waitForSelector('[data-wi]', { timeout: 5000 });
-  const imp = await page.evaluate(() => { const its = [...ITEMS.values()].filter(it => it.src === 'import'); return { n: its.length, img: its.every(it => it.img), paper: its.every(it => attOf(it.id).some(r => r.m === 'paper')), wrong: its.filter(it => wrongItems().includes(it)).length, pr: its.every(it => it.pr && it.sec === 'learn1s1') }; });
+  const imp = await page.evaluate(() => { const its = [...ITEMS.values()].filter(it => it.src === 'import'); return { n: its.length, img: its.every(it => it.img), paper: its.every(it => attOf(it.id).some(r => r.m === 'paper')), wrong: its.filter(it => wrongItems().includes(it)).length, pr: its.every(it => it.pr && it.sec === 'os408c1s1') }; });
   check(imp.n === 2 && imp.img && imp.paper && imp.wrong === 1 && imp.pr, '入库：进入小节练习，保存原图，写纸上作答记录，错的进入错题本');
   // 8) 助手工具读取本机学情
-  const tools = await page.evaluate(async () => { const t = aiTools({ parts: [] }, () => {}); const out = await t.find(x => x.name === 'get_learning_status').execute({ course_id: 'learn' }); return ['search_knowledge_base', 'get_course_outline', 'get_learning_status', 'record_learning_status', 'update_plan'].every(n => t.some(x => x.name === n)) && /薄弱/.test(out); });
+  const tools = await page.evaluate(async () => { const t = aiTools({ parts: [] }, () => {}); const out = await t.find(x => x.name === 'get_learning_status').execute({ course_id: 'os408' }); return ['search_knowledge_base', 'get_course_outline', 'get_learning_status', 'record_learning_status', 'update_plan'].every(n => t.some(x => x.name === n)) && /薄弱/.test(out); });
   check(tools, 'AI 助手可以检索知识库、读取学习情况并同步学情');
   // 9) 备份包含作答记录；预测准确度计算
   check(await page.evaluate(() => DOC_RE.test('att/2026-11') && Store.keys('att/').length >= 1), '作答记录是可备份、可同步的文档');
-  const cal = await page.evaluate(() => { for (let i = 0; i < 40; i++) attAdd({ id: 'x' + i, c: 'zcal', s: 'learn1s1', t: Date.now() - i * 1000, m: 'review', g: i % 10 ? 3 : 1, r: .9, first: true }); return calibration('zcal'); });
+  const cal = await page.evaluate(() => { for (let i = 0; i < 40; i++) attAdd({ id: 'x' + i, c: 'zcal', s: 'os408c1s1', t: Date.now() - i * 1000, m: 'review', g: i % 10 ? 3 : 1, r: .9, first: true }); return calibration('zcal'); });
   check(cal.n === 40 && cal.bins[4].n === 40 && Math.abs(cal.bins[4].act - .9) < 1e-9 && Math.abs(cal.ll - cal.base) < 1e-9, `预测准确度：校准分箱（预测 90% / 实际 ${Math.round(cal.bins[4].act * 100)}%）与对数损失`);
   const wide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1); check(wide, '新页面在手机宽度下不横向溢出');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
@@ -1137,29 +1140,29 @@ await run('学习计划：学习范围、首页推送、旧首页卡片迁移、
     const req = r.request(), body = req.postDataJSON?.() || null;
     if (req.url().endsWith('/models')) return r.fulfill({ json: { data: [{ id: 'deepseek-chat' }] } });
     const h = { 'content-type': 'text/event-stream' };
-    if (body.tools && !body.messages.some(m => m.role === 'tool')) return r.fulfill({ headers: h, body: sse([oa({ tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'update_plan', arguments: JSON.stringify({ course_id: 'learn', daily_new: 15 }) } }] })]) });
+    if (body.tools && !body.messages.some(m => m.role === 'tool')) return r.fulfill({ headers: h, body: sse([oa({ tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'update_plan', arguments: JSON.stringify({ course_id: 'os408', daily_new: 15 }) } }] })]) });
     if (body.tools) return r.fulfill({ headers: h, body: sse([oa({ content: '已调整。' })]) });
     return r.fulfill({ headers: h, body: sse([oa({ content: '{"study":false}' })]) });
   });
   // 1) 首页顶栏为刷题、复习、学习计划、设置四个入口，课程页不再有「卡片」分支
   check(await page.evaluate(() => !$('#td-home') && !!$('#td-prac') && !!$('#td-rv') && $$('#view header .round').length === 2), '首页顶栏含刷题、复习及学习计划/设置圆形按钮');
-  await page.evaluate(() => go('course', { id: 'learn' })); await page.waitForSelector('#cnotes');
+  await page.evaluate(() => go('course', { id: 'os408' })); await page.waitForSelector('#cnotes');
   check(await page.evaluate(() => !$('#ccards') && !$('#ccl')), '课程页不再有「卡片」分支');
   // 2) 学习范围在学习计划里：只学第 2 章
   await page.evaluate(() => go('today', {}, { tab: true })); await page.waitForTimeout(300);
-  const ch2 = await page.evaluate(() => COURSES.get('learn').chapters[1].id);
-  await page.click('#td-plan'); await page.waitForSelector('.sheet [data-rng="learn"]');
-  check(await page.evaluate(() => /全部章节/.test($('.sheet [data-rng="learn"]').textContent) && $$('.sheet [data-hk]').length === 6), '学习计划里有每门课的「学习范围」和「首页推送」六个开关');
-  await page.click('.sheet [data-rng="learn"]'); await page.waitForSelector(`[data-br="${ch2}"]`);
+  const ch2 = await page.evaluate(() => COURSES.get('os408').chapters[1].id);
+  await page.click('#td-plan'); await page.waitForSelector('.sheet [data-rng="os408"]');
+  check(await page.evaluate(() => /全部章节/.test($('.sheet [data-rng="os408"]').textContent) && $$('.sheet [data-hk]').length === 6), '学习计划里有每门课的「学习范围」和「首页推送」六个开关');
+  await page.click('.sheet [data-rng="os408"]'); await page.waitForSelector(`[data-br="${ch2}"]`);
   check(await page.evaluate(() => !$('[data-br="@cards"]')), '学习范围只列各章');
   await page.click(`[data-br="${ch2}"]`); await page.waitForTimeout(150);
   await page.keyboard.press('Escape'); await page.waitForTimeout(400);
-  check(await page.evaluate(ch => (homeRange('learn') || []).join() === ch && /第\s*2|2/.test($('.sheet [data-rng="learn"] .r').textContent), ch2), '选了第 2 章，学习计划里显示当前范围');
+  check(await page.evaluate(ch => (homeRange('os408') || []).join() === ch && /第\s*2|2/.test($('.sheet [data-rng="os408"] .r').textContent), ch2), '选了第 2 章，学习计划里显示当前范围');
   await page.keyboard.press('Escape'); await page.waitForTimeout(400);
   await page.evaluate(() => { Daily.pr = null; refresh(); }); await page.waitForTimeout(300);
   let st = await page.evaluate(() => ({ chaps: [...new Set(Feed.queue.filter(it => !getSt(it)).map(it => SECS.get(it.sec).chap))], next: todayModel().courses[0]?.sec?.chap }));
   check(st.chaps.length === 1 && st.chaps[0] === ch2 && st.next === ch2, `新内容只来自选定的章（${st.chaps}）`);
-  await page.evaluate(() => { delete homeCfg().range.learn; saveState(); });
+  await page.evaluate(() => { delete homeCfg().range.os408; saveState(); });
   // 3) 首页推送：关掉新内容和复习，首页提示去学习计划
   await page.click('#td-plan'); await page.waitForSelector('.sheet [data-hk="learn"]');
   await page.click('.sheet [data-hk="learn"]'); await page.waitForTimeout(100); await page.click('.sheet [data-hk="review"]'); await page.waitForTimeout(100);
@@ -1170,16 +1173,16 @@ await run('学习计划：学习范围、首页推送、旧首页卡片迁移、
   check(st.posts === 0 && st.plan, `不推新内容和复习时，首页提示去学习计划（${JSON.stringify(st)}）`);
   await page.evaluate(() => { const H = homeCfg(); H.learn = true; H.review = true; saveState(); });
   // 4) 旧版首页卡片：还没到的倒计时变成课程的目标日期，其余丢弃；配置被校正
-  const mig = await page.evaluate(() => { coursePlan('learn').target = ''; const d = addDays(dayKey(), 20); S().home = { learn: 'x', wrong: 999, range: { a: 'b', learn: ['@cards'] }, cards: [null, { type: 'count', course: 'learn', title: '期末', date: d }, { type: 'count', course: 'learn', date: '2000-01-01' }, { type: 'ai', course: 'learn', prompt: 'x' }] }; const H = homeCfg(); return { d, target: coursePlan('learn').target, cards: 'cards' in H, learn: H.learn, wrong: H.wrong, range: Object.keys(H.range).join() }; });
+  const mig = await page.evaluate(() => { coursePlan('os408').target = ''; const d = addDays(dayKey(), 20); S().home = { learn: 'x', wrong: 999, range: { a: 'b', os408: ['@cards'] }, cards: [null, { type: 'count', course: 'os408', title: '期末', date: d }, { type: 'count', course: 'os408', date: '2000-01-01' }, { type: 'ai', course: 'os408', prompt: 'x' }] }; const H = homeCfg(); return { d, target: coursePlan('os408').target, cards: 'cards' in H, learn: H.learn, wrong: H.wrong, range: Object.keys(H.range).join() }; });
   check(mig.target === mig.d && !mig.cards && mig.learn === true && mig.wrong === 30 && mig.range === '', `旧倒计时迁移成目标日期，旧卡片清掉，异常配置被校正（${JSON.stringify(mig)}）`);
   await page.click('#db-open'); await page.waitForSelector('.sheet .stat3');
   check(await page.evaluate(() => /距目标 20 天/.test($('.sheet').textContent)), '今日弹层里显示「距目标 20 天」');
   await page.keyboard.press('Escape'); await page.waitForTimeout(400);
   // 5) AI 助手：update_plan 调整课程计划，确认后生效
   await page.evaluate(async () => { await Platform.aiConfig.set({ provider: 'deepseek', kind: 'openai', key: 'sk-test', model: 'deepseek-chat', base: 'https://api.deepseek.com' }); await AI.reload(); AgentGuard.reset(); });
-  await page.evaluate(() => { aiSend('把学习的科学每天新学改成 15 个'); }); // 不等待：工具在等用户确认
+  await page.evaluate(() => { aiSend('把计算机操作系统每天新学改成 15 个'); }); // 不等待：工具在等用户确认
   await page.waitForSelector('[data-allow]', { timeout: 10000 }); await page.click('[data-allow]'); await page.waitForFunction(() => !Chat.busy, null, { timeout: 10000 });
-  const pace = await page.evaluate(() => coursePlan('learn').pace);
+  const pace = await page.evaluate(() => coursePlan('os408').pace);
   check(pace === 15, `AI 助手调整课程计划（修改前征得同意）：每天新学 ${pace} 个`);
   await page.evaluate(() => go('today', {}, { tab: true })); await page.waitForTimeout(300);
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
@@ -1198,7 +1201,7 @@ await run('学情分析：分析模型、FSRS 参数个性化、PFA', async () =
     await solveBlind({ t: 'choice', q: '题', o: ['a', 'b'] }, 3);
   });
   check(hits.an === 3 && hits.chat === 0, '设置分析模型后，盲解请求发给分析模型');
-  await page.evaluate(async () => { const cv = document.createElement('canvas'); cv.width = cv.height = 20; const b = await new Promise(r => cv.toBlob(r, 'image/png')); await capRecognize(COURSES.get('learn'), [b], '', 'all'); });
+  await page.evaluate(async () => { const cv = document.createElement('canvas'); cv.width = cv.height = 20; const b = await new Promise(r => cv.toBlob(r, 'image/png')); await capRecognize(COURSES.get('os408'), [b], '', 'all'); });
   check(hits.chat === 2 && hits.anImg === 0, '分析模型不能看图时，录题识别退回能看图的对话模型');
   await page.evaluate(() => go('settings')); await page.waitForSelector('#s-an');
   check(/an-model/.test(await page.locator('#s-an').textContent()), '设置页显示分析模型');
@@ -1214,7 +1217,7 @@ await run('学情分析：分析模型、FSRS 参数个性化、PFA', async () =
       const id = 'sim' + c; let t = t0 + c * 2e5, st = null, tr = null;
       for (let k = 0; k < 9 && t < END; k++) {
         const y = !tr ? 1 : rnd() < retr((t - tr.last) / 864e5, tr.s) ? 1 : 0, g = !st ? 3 : y ? 3 : 1;
-        attAdd({ id, c: 'zsim', s: 'learn1s1', t, m: 'review', g, first: true, ...(st ? { r: retr((t - st.last) / 864e5, st.s) } : {}) });
+        attAdd({ id, c: 'zsim', s: 'os408c1s1', t, m: 'review', g, first: true, ...(st ? { r: retr((t - st.last) / 864e5, st.s) } : {}) });
         st = schedule(st, g, t, W); tr = schedule(tr, g, t, WT); t = Math.max(st.due, t + 864e5) + rnd() * 864e5;
       }
     }
@@ -1225,10 +1228,10 @@ await run('学情分析：分析模型、FSRS 参数个性化、PFA', async () =
   check(used, '检验更准才启用个性化参数，可以恢复默认');
   // 3) PFA：数据不足时不启用；足够时与 Beta 基线比较
   const pf = await page.evaluate(() => {
-    const few = fitPfa('learn');
-    let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, secs = courseSecs(COURSES.get('learn')).map(s => s.id), t0 = Date.now() - 60 * 864e5;
-    const cnt = {}; for (let i = 0; i < 500; i++) { const sid = secs[i % secs.length], n = cnt[sid] = (cnt[sid] || 0) + 1, p = 1 / (1 + Math.exp(-(-1.2 + secs.indexOf(sid) * .5 + .45 * Math.log1p(n)))); attAdd({ id: null, c: 'learn', s: sid, t: t0 + i * 864e5 / 9, m: 'practice', ok: rnd() < p, first: true }); }
-    const f = fitPfa('learn'); return { few: few.ok === false, n: f.n, ll0: f.ll0, ll1: f.ll1, ok: f.ok };
+    const few = fitPfa('os408');
+    let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, secs = courseSecs(COURSES.get('os408')).map(s => s.id), t0 = Date.now() - 60 * 864e5;
+    const cnt = {}; for (let i = 0; i < 500; i++) { const sid = secs[i % secs.length], n = cnt[sid] = (cnt[sid] || 0) + 1, p = 1 / (1 + Math.exp(-(-1.2 + secs.indexOf(sid) * .5 + .45 * Math.log1p(n)))); attAdd({ id: null, c: 'os408', s: sid, t: t0 + i * 864e5 / 9, m: 'practice', ok: rnd() < p, first: true }); }
+    const f = fitPfa('os408'); return { few: few.ok === false, n: f.n, ll0: f.ll0, ll1: f.ll1, ok: f.ok };
   });
   check(pf.few && pf.n >= 500 && pf.ll0 > 0 && pf.ll1 > 0, `PFA：数据不足不启用；500 次作答时 PFA ${pf.ll1?.toFixed(3)} vs 掌握度基线 ${pf.ll0?.toFixed(3)}（${pf.ok ? '启用' : '不启用'}）`);
   await page.evaluate(() => insightSettingsSheet()); await page.waitForSelector('#in-adv');
@@ -1249,8 +1252,8 @@ await run('学情分析：后台静默记录问 AI 的题', async () => {
       const q = (txt.split('学生提问：')[1] || '').split('主助手回答摘要：')[0] || ''; cls.push(q.trim().slice(0, 20));
       if (q.includes('调整')) return reply({ study: false });
       if (q.includes('火星')) return reply({ study: true, kind: 'concept', topic: '火星', confusion: '', assess: 'none', statusNote: '', sec: 'not-a-section', kps: [], prob: null });
-      if (q.includes('这道题')) return reply({ study: true, kind: 'problem', topic: '遗忘曲线', confusion: '不会判断遗忘速度', assess: 'low', statusNote: '不会判断遗忘速度阶段', sec: 'learn1s1', kps: [], prob: { stem: '遗忘最快发生在学完后的哪个阶段？', options: ['刚学完不久', '一周后', '一个月后'], answer: '' } });
-      return reply({ study: true, kind: 'concept', topic: '遗忘曲线', confusion: '为什么先快后慢', assess: 'mid', statusNote: '正在梳理遗忘曲线规律', sec: 'learn1s1', kps: [], prob: null });
+      if (q.includes('这道题')) return reply({ study: true, kind: 'problem', topic: '遗忘曲线', confusion: '不会判断遗忘速度', assess: 'low', statusNote: '不会判断遗忘速度阶段', sec: 'os408c1s1', kps: [], prob: { stem: '遗忘最快发生在学完后的哪个阶段？', options: ['刚学完不久', '一周后', '一个月后'], answer: '' } });
+      return reply({ study: true, kind: 'concept', topic: '遗忘曲线', confusion: '为什么先快后慢', assess: 'mid', statusNote: '正在梳理遗忘曲线规律', sec: 'os408c1s1', kps: [], prob: null });
     }
     if (txt.includes('独立解答下面这道题')) return reply({ answer: 'A', expr: '', x: '刚学完遗忘最快。' });
     return reply('好的，我来讲讲。');
@@ -1258,11 +1261,11 @@ await run('学情分析：后台静默记录问 AI 的题', async () => {
   await page.evaluate(async () => { await Platform.aiConfig.set({ provider: 'deepseek', kind: 'openai', key: 'sk-test', model: 'deepseek-chat', base: 'https://api.deepseek.com' }); await AI.reload(); });
   // 1) 卡片上问 AI：卡片、小节、知识点确定，不额外调用归类子 Agent
   const card = await page.evaluate(async () => {
-    const it = practiceItems(SECS.get('learn1s1')).find(x => x.t === 'choice'); askAI(it, null);
+    const it = practiceItems(SECS.get('os408c1s1')).find(x => x.t === 'choice'); askAI(it, null);
     await new Promise(r => setTimeout(r, 300)); document.querySelector('.sheet .qk [data-q="0"]').click(); await new Promise(r => setTimeout(r, 600));
     const rec = askAll().at(-1); document.querySelector('.sheet [data-close], .sheet .close')?.click(); return { src: rec?.src, s: rec?.s, card: rec?.card === it.id, kind: rec?.kind };
   });
-  check(card.src === 'card' && card.s === 'learn1s1' && card.card && card.kind === 'concept' && !cls.length, '卡片上问 AI：直接记下卡片和小节，不额外调用模型');
+  check(card.src === 'card' && card.s === 'os408c1s1' && card.card && card.kind === 'concept' && !cls.length, '卡片上问 AI：直接记下卡片和小节，不额外调用模型');
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   // 2) AI 对话：后台子 Agent 静默归类；非学习提问不记；归不到已有小节的不硬选
   await page.evaluate(() => go('ai', {}, { tab: true })); await page.waitForTimeout(300);
@@ -1271,25 +1274,25 @@ await run('学情分析：后台静默记录问 AI 的题', async () => {
   }
   const chat = await page.evaluate(() => askAll().filter(r => r.src === 'chat').map(r => ({ id: r.id, s: r.s, kind: r.kind, conf: r.conf, prob: !!r.prob })));
   check(cls.length === 4 && chat.length === 3, `对话里的学习提问后台静默归类并记录，非学习提问不记（${chat.length}/4）`);
-  check(chat[0].s === 'learn1s1' && chat[0].conf === '为什么先快后慢' && chat[1].s === '' && chat[2].prob, '归到已有小节并记下不懂的点；模型给的小节不存在时记为未归类；题目原文一并保存');
+  check(chat[0].s === 'os408c1s1' && chat[0].conf === '为什么先快后慢' && chat[1].s === '' && chat[2].prob, '归到已有小节并记下不懂的点；模型给的小节不存在时记为未归类；题目原文一并保存');
   check(await page.locator('.askrec').count() === 0, '后台静默记录不在对话流里展示打断式小节条');
   await page.evaluate(id => askMenu(id), chat[1].id); await page.waitForSelector('.sheet .menu button'); await page.locator('.sheet .menu button', { hasText: '不计入' }).click(); await page.waitForTimeout(200);
   check(await page.evaluate(() => askAll().filter(r => r.src === 'chat')[1].off === 1), '可以把一条提问标记为不计入学情');
   // 3) 学情：常问列表、报告证据、补弱选题、助手工具
-  const st = await page.evaluate(() => { const r = askedRows(COURSES.get('learn')); return { n: r[0]?.n, sid: r[0]?.sec.id }; });
-  check(st.sid === 'learn1s1' && st.n === 3, `常问统计：同一小节卡片和对话里的提问合并（${st.n} 次）`);
-  await page.evaluate(() => go('insight', { course: 'learn' })); await page.waitForSelector('[data-fx]');
+  const st = await page.evaluate(() => { const r = askedRows(COURSES.get('os408')); return { n: r[0]?.n, sid: r[0]?.sec.id }; });
+  check(st.sid === 'os408c1s1' && st.n === 3, `常问统计：同一小节卡片和对话里的提问合并（${st.n} 次）`);
+  await page.evaluate(() => go('insight', { course: 'os408' })); await page.waitForSelector('[data-fx]');
   check(/提问 3 次/.test(await page.locator('[data-fo]').first().textContent()), '问过 AI 两次以上、还没掌握的小节列在「待加强」里');
   await page.waitForTimeout(700); await page.locator('[data-fx]').first().scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'insight-asks');
-  check(await page.evaluate(() => /问过 AI 的小节/.test(evidencePack(COURSES.get('learn')).text) && evidencePack(COURSES.get('learn')).M['s:learn1s1.asks'] === '3'), 'AI 报告的证据里有提问次数（由本机统计）');
-  const bq = await page.evaluate(() => { for (const it of secItems(SECS.get('learn1s1'))) { const st = schedule(null, 3); st.due = Date.now() + 5 * 864e5; setSt(it, st); } homeCfg().practice = true; plan().boost = 3; Daily.pr = null; dailyQueue(); return [...Daily.pr.boost].map(id => ITEMS.get(id).sec); });
-  check(bq.length > 0 && bq.every(s => s === 'learn1s1'), '问过两次以上、还没掌握的小节进入补弱选题');
-  check(await page.evaluate(async () => /learn1s1/.test(await aiTools({ parts: [] }, () => {}).find(t => t.name === 'get_learning_status').execute({}))), 'AI 助手可以通过 get_learning_status 读取常问小节与学情');
+  check(await page.evaluate(() => /问过 AI 的小节/.test(evidencePack(COURSES.get('os408')).text) && evidencePack(COURSES.get('os408')).M['s:os408c1s1.asks'] === '3'), 'AI 报告的证据里有提问次数（由本机统计）');
+  const bq = await page.evaluate(() => { for (const it of secItems(SECS.get('os408c1s1'))) { const st = schedule(null, 3); st.due = Date.now() + 5 * 864e5; setSt(it, st); } homeCfg().practice = true; plan().boost = 3; Daily.pr = null; dailyQueue(); return [...Daily.pr.boost].map(id => ITEMS.get(id).sec); });
+  check(bq.length > 0 && bq.every(s => s === 'os408c1s1'), '问过两次以上、还没掌握的小节进入补弱选题');
+  check(await page.evaluate(async () => /os408c1s1/.test(await aiTools({ parts: [] }, () => {}).find(t => t.name === 'get_learning_status').execute({}))), 'AI 助手可以通过 get_learning_status 读取常问小节与学情');
   // 4) 错题本「问过」：题目存成练习卡（没有答案时盲解）
   await page.evaluate(() => go('wrongbook', { tab: 'ask' })); await page.waitForSelector('.aqr');
   check(await page.locator('.aqr').count() === 3, '错题本「问过」列出学习提问（不含标记为不算的）');
   await page.locator('[data-ap]').first().click(); await page.waitForTimeout(800);
-  const made = await page.evaluate(() => { const r = askAll().find(x => x.prob); const it = ITEMS.get(r.item); return it && it.t === 'choice' && it.a === 0 && it.src === 'ask' && it.sec === 'learn1s1'; });
+  const made = await page.evaluate(() => { const r = askAll().find(x => x.prob); const it = ITEMS.get(r.item); return it && it.t === 'choice' && it.a === 0 && it.src === 'ask' && it.sec === 'os408c1s1'; });
   check(made, '提问里的题目一键加入练习：盲解得到答案后存成选择题');
   check(await page.evaluate(() => DOC_RE.test('ask/2026-11') && Store.keys('ask/').length >= 1), '提问记录是可备份、可同步的文档');
   await page.evaluate(() => { P().askLog = false; }); const before = await page.evaluate(() => askAll().length);
@@ -1305,29 +1308,29 @@ await run('学情可视化：知识地图、遗忘预测、进步对比、记忆
   const seeded = await page.evaluate(() => {
     const now = Date.now(), D = 864e5, sec = id => practiceItems(SECS.get(id)), states = {};
     let k = 0; const add = (it, t, ok) => { const st = getSt(it), r = st?.last ? retr((t - st.last) / D, st.s) : null; attAdd({ id: it.id, c: it.course, s: it.sec, t, m: 'review', g: ok ? 3 : 1, ok, first: true, ...(r != null ? { r } : {}) }); setSt(it, schedule(st, ok ? 3 : 1, t)); (states[it.id] ||= []).push(getSt(it).s); };
-    for (const it of sec('learn1s1')) { add(it, now - 40 * D + k++ * 6e4, false); add(it, now - 33 * D + k++ * 6e4, false); add(it, now - 6 * D + k++ * 6e4, true); add(it, now - 2 * D + k++ * 6e4, true); add(it, now - 1 * D + k++ * 6e4, true); }
-    for (const it of sec('learn1s2')) { add(it, now - 40 * D + k++ * 6e4, true); add(it, now - 34 * D + k++ * 6e4, true); add(it, now - 31 * D + k++ * 6e4, true); add(it, now - 3 * D + k++ * 6e4, false); add(it, now - 2 * D + k++ * 6e4, false); add(it, now - 1 * D + k++ * 6e4, false); }
-    for (const it of secKps(SECS.get('learn1s1'))) { setSt(it, schedule(null, 3, now - 9 * D)); }
-    saveSrs('learn'); askAdd({ id: 'qv1', t: now - D, src: 'card', q: '为什么先快后慢', c: 'learn', s: 'learn1s2', kps: [], kind: 'concept', by: 'card' });
-    const it = sec('learn1s1')[0]; return { id: it.id, s: states[it.id] };
+    for (const it of sec('os408c1s1')) { add(it, now - 40 * D + k++ * 6e4, false); add(it, now - 33 * D + k++ * 6e4, false); add(it, now - 6 * D + k++ * 6e4, true); add(it, now - 2 * D + k++ * 6e4, true); add(it, now - 1 * D + k++ * 6e4, true); }
+    for (const it of sec('os408c1s2')) { add(it, now - 40 * D + k++ * 6e4, true); add(it, now - 34 * D + k++ * 6e4, true); add(it, now - 31 * D + k++ * 6e4, true); add(it, now - 3 * D + k++ * 6e4, false); add(it, now - 2 * D + k++ * 6e4, false); add(it, now - 1 * D + k++ * 6e4, false); }
+    for (const it of secKps(SECS.get('os408c1s1'))) { setSt(it, schedule(null, 3, now - 9 * D)); }
+    saveSrs('os408'); askAdd({ id: 'qv1', t: now - D, src: 'card', q: '为什么先快后慢', c: 'os408', s: 'os408c1s2', kps: [], kind: 'concept', by: 'card' });
+    const it = sec('os408c1s1')[0]; return { id: it.id, s: states[it.id] };
   });
-  await page.evaluate(() => go('insight', { course: 'learn' })); await page.waitForSelector('.kmap'); await page.waitForTimeout(500);
+  await page.evaluate(() => go('insight', { course: 'os408' })); await page.waitForSelector('.kmap'); await page.waitForTimeout(500);
   // 1) 概览：知识地图
-  const km = await page.evaluate(() => ({ tiles: $$('.km-t').length, secs: courseSecs(COURSES.get('learn')).length, s1: $('[data-km="learn1s1"]').className, s2: $('[data-km="learn1s2"]').className, ask: !!$('[data-km="learn1s2"] .km-a'), legend: $$('.km-leg span').length }));
+  const km = await page.evaluate(() => ({ tiles: $$('.km-t').length, secs: courseSecs(COURSES.get('os408')).length, s1: $('[data-km="os408c1s1"]').className, s2: $('[data-km="os408c1s2"]').className, ask: !!$('[data-km="os408c1s2"] .km-a'), legend: $$('.km-leg span').length }));
   check(km.tiles === km.secs && /km-(good|mid)/.test(km.s1) && /km-weak/.test(km.s2) && km.ask && km.legend >= 3, `知识地图：每节一块（${km.tiles}），按掌握状态着色，问过的节有标记，图例只列出现的状态并带数量`);
   await shot(page, 'viz-map');
-  await page.click('[data-km="learn1s2"]'); await page.waitForSelector('#ss-p');
+  await page.click('[data-km="os408c1s2"]'); await page.waitForSelector('#ss-p');
   check(/向 AI 提问 1 次/.test(await page.locator('.sheet').last().textContent()), '点色块看详情：掌握度、区间、记忆、提问');
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   check(await page.evaluate(() => $$('.km-t').every(b => /：/.test(b.getAttribute('aria-label')))), '知识地图每个色块都有朗读文字（不依赖颜色）');
   // 2) 推荐：多维智能推荐巩固列表
   await page.click('#in-tab [data-t="rec"]'); await page.waitForSelector('.mem-head');
-  const rc = await page.evaluate(() => ({ head: +$('.mem-head b').textContent, recs: recommendReviewKps({ course: 'learn', limit: 24 }).length, rows: $$('[data-rk]').length, play: $$('[data-rp]').length }));
+  const rc = await page.evaluate(() => ({ head: +$('.mem-head b').textContent, recs: recommendReviewKps({ course: 'os408', limit: 24 }).length, rows: $$('[data-rk]').length, play: $$('[data-rp]').length }));
   check(rc.recs > 0 && rc.head === rc.recs && rc.rows >= 1 && rc.play >= 1, `多维推荐巩固：按正确率、错因与提问排序列出优先巩固知识点（${rc.recs} 个）`);
   await shot(page, 'viz-rec');
   // 3) 进步：两端点对比
   await page.click('#in-tab [data-t="prog"]'); await page.waitForSelector('.dbl');
-  const pg = await page.evaluate(() => { const r = progressRows(COURSES.get('learn'), 28); const a = r.find(x => x.sec.id === 'learn1s1'), b = r.find(x => x.sec.id === 'learn1s2'); return { up: a?.d > 0, down: b?.d < 0, rows: $$('.dbr').length, lnUp: !!$('.dbr-ln.up'), lnDown: !!$('.dbr-ln.down') }; });
+  const pg = await page.evaluate(() => { const r = progressRows(COURSES.get('os408'), 28); const a = r.find(x => x.sec.id === 'os408c1s1'), b = r.find(x => x.sec.id === 'os408c1s2'); return { up: a?.d > 0, down: b?.d < 0, rows: $$('.dbr').length, lnUp: !!$('.dbr-ln.up'), lnDown: !!$('.dbr-ln.down') }; });
   check(pg.up && pg.down && pg.rows >= 2 && pg.lnUp && pg.lnDown, '进步对比：先错后对的节显示进步，先对后错的显示退步，两端点之间连线标出方向');
   await shot(page, 'viz-prog');
   check(await page.evaluate(() => $$('.dbr').every(b => /→/.test(b.textContent))), '每一行都写出之前和现在的数值');
@@ -1339,54 +1342,54 @@ await run('学情可视化：知识地图、遗忘预测、进步对比、记忆
   check(await page.evaluate(() => $$('.sheet .ch circle').length >= 4 && $$('.sheet .kpr-ev').length >= 4), '单题掌握分析：绘制历次累计正确率曲线（答对 / 答错两色）并列出作答明细');
   await shot(page, 'viz-curve'); await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   // 5) 三套主题下三种状态颜色互不相同；窄屏不溢出
-  const cols = await page.evaluate(async () => { go('insight', { course: 'learn', tab: 'map' }); await new Promise(r => setTimeout(r, 300)); const out = {}; for (const sk of ['light', 'dark', 'eye']) { document.documentElement.dataset.skin = sk; const cs = getComputedStyle(document.documentElement); out[sk] = ['--mg', '--mm', '--mw'].map(v => cs.getPropertyValue(v).trim()); } delete document.documentElement.dataset.skin; return out; });
+  const cols = await page.evaluate(async () => { go('insight', { course: 'os408', tab: 'map' }); await new Promise(r => setTimeout(r, 300)); const out = {}; for (const sk of ['light', 'dark', 'eye']) { document.documentElement.dataset.skin = sk; const cs = getComputedStyle(document.documentElement); out[sk] = ['--mg', '--mm', '--mw'].map(v => cs.getPropertyValue(v).trim()); } delete document.documentElement.dataset.skin; return out; });
   check(Object.values(cols).every(c => new Set(c).size === 3 && c.every(Boolean)) && cols.dark[0] !== cols.light[0], '浅色、深色、护眼主题下三种掌握状态颜色都不相同');
   await page.setViewportSize({ width: 320, height: 640 }); await page.waitForTimeout(300);
-  const ov = []; for (const t of ['map', 'rec', 'prog']) { await page.evaluate(t => go('insight', { course: 'learn', tab: t }, { replace: true }), t); await page.waitForTimeout(250); ov.push(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)); }
+  const ov = []; for (const t of ['map', 'rec', 'prog']) { await page.evaluate(t => go('insight', { course: 'os408', tab: t }, { replace: true }), t); await page.waitForTimeout(250); ov.push(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)); }
   check(ov.every(Boolean), '320px 窄屏下三个分页都不横向溢出');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
 await run('学情可视化：深色模式', async () => {
   const { page, ctx, errors } = await newPage({ dark: true });
-  await page.evaluate(() => { const now = Date.now(); for (const [i, it] of practiceItems(SECS.get('learn1s1')).entries()) for (let d = 0; d < 4; d++) { attAdd({ id: it.id, c: 'learn', s: 'learn1s1', t: now - (10 - d) * 864e5 + i, m: 'review', g: d % 2 ? 3 : 1, ok: !!(d % 2), first: true }); setSt(it, schedule(getSt(it), d % 2 ? 3 : 1, now - (10 - d) * 864e5)); } go('insight', { course: 'learn', tab: 'rec' }); });
+  await page.evaluate(() => { const now = Date.now(); for (const [i, it] of practiceItems(SECS.get('os408c1s1')).entries()) for (let d = 0; d < 4; d++) { attAdd({ id: it.id, c: 'os408', s: 'os408c1s1', t: now - (10 - d) * 864e5 + i, m: 'review', g: d % 2 ? 3 : 1, ok: !!(d % 2), first: true }); setSt(it, schedule(getSt(it), d % 2 ? 3 : 1, now - (10 - d) * 864e5)); } go('insight', { course: 'os408', tab: 'rec' }); });
   await page.waitForSelector('.mem-head'); await page.waitForTimeout(400); await shot(page, 'viz-rec-dark');
-  await page.evaluate(() => go('insight', { course: 'learn', tab: 'map' }, { replace: true })); await page.waitForTimeout(400); await shot(page, 'viz-map-dark');
+  await page.evaluate(() => go('insight', { course: 'os408', tab: 'map' }, { replace: true })); await page.waitForTimeout(400); await shot(page, 'viz-map-dark');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
 
 await run('手动新建、编辑、移动知识点和题目', async () => {
   const { page, ctx, errors } = await newPage();
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForSelector('[data-new="choice"]');
+  await page.evaluate(() => go('section', { id: 'os408c1s1' })); await page.waitForSelector('[data-new="choice"]');
   // 新建单选题
   await page.click('[data-new="choice"]'); await page.waitForSelector('#ie-q');
   await page.fill('#ie-q', '间隔复习的依据是？'); await page.fill('[data-o="0"]', '遗忘曲线'); await page.fill('[data-o="1"]', '学习金字塔'); await page.fill('[data-o="2"]', '');
   await page.click('[data-ok="0"]'); await page.click('.sheet-wrap:last-child [data-save]'); await page.waitForTimeout(400);
-  let it = await page.evaluate(() => { const x = secItems(SECS.get('learn1s1')).find(i => i.q === '间隔复习的依据是？'); return x && { id: x.id, t: x.t, o: x.o, a: x.a, pr: x.pr }; });
+  let it = await page.evaluate(() => { const x = secItems(SECS.get('os408c1s1')).find(i => i.q === '间隔复习的依据是？'); return x && { id: x.id, t: x.t, o: x.o, a: x.a, pr: x.pr }; });
   check(it && it.t === 'choice' && it.o.length === 2 && it.a === 0 && it.pr === 1, '手动新建单选题（空选项自动去掉）');
   check(await page.evaluate(id => !!$(`[data-q="${id}"]`), it?.id), '新题目出现在小节的练习里');
   // 缺答案时提示
   await page.click('[data-new="kp"]'); await page.waitForSelector('#ie-q'); await page.click('.sheet-wrap:last-child [data-save]'); await page.waitForTimeout(200);
   check(await page.evaluate(() => /要点/.test($('.toast')?.textContent || '')), '必填项为空时提示，不保存');
   await page.fill('#ie-title', '我的知识点'); await page.fill('#ie-q', '- 先回忆再看答案'); await page.fill('#ie-d', '主动回忆比重读有效'); await page.click('.sheet-wrap:last-child [data-save]'); await page.waitForTimeout(400);
-  check(await page.evaluate(() => secItems(SECS.get('learn1s1')).some(i => i.t === 'kp' && i.title === '我的知识点' && i.d === '主动回忆比重读有效' && !i.pr)), '手动新建知识点（要点 + 详解）');
+  check(await page.evaluate(() => secItems(SECS.get('os408c1s1')).some(i => i.t === 'kp' && i.title === '我的知识点' && i.d === '主动回忆比重读有效' && !i.pr)), '手动新建知识点（要点 + 详解）');
   // 编辑：改成多选，并移到另一个小节，保留复习进度
-  await page.evaluate(id => { const x = ITEMS.get(id); setSt(x, { s: 3, d: 5, reps: 2, lapses: 1, last: Date.now(), lr: 3, ivl: 3, due: Date.now() + 864e5 }); saveSrs('learn'); }, it.id);
+  await page.evaluate(id => { const x = ITEMS.get(id); setSt(x, { s: 3, d: 5, reps: 2, lapses: 1, last: Date.now(), lr: 3, ivl: 3, due: Date.now() + 864e5 }); saveSrs('os408'); }, it.id);
   await page.click(`[data-edit="${it.id}"]`); await page.waitForSelector('#ie-q');
   await page.click('[data-ty="multi"]'); await page.click('[data-addo]'); await page.fill('[data-o="2"]', '记忆规律'); await page.click('[data-ok="2"]');
-  await page.selectOption('#ie-sec', 'learn1s2'); await page.click('.sheet-wrap:last-child [data-save]'); await page.waitForTimeout(400);
-  it = await page.evaluate(id => { const x = ITEMS.get(id); return x && { sec: x.sec, t: x.t, a: x.a, o: x.o, reps: getSt(x)?.reps, old: SECS.get('learn1s1').items.some(i => i.id === id) }; }, it.id);
-  check(it && it.sec === 'learn1s2' && it.t === 'multi' && it.a.join() === '0,2' && it.o.length === 3 && it.reps === 2 && !it.old, `编辑题目：改成多选并移到其他小节，保留复习进度（${JSON.stringify(it)}）`);
+  await page.selectOption('#ie-sec', 'os408c1s2'); await page.click('.sheet-wrap:last-child [data-save]'); await page.waitForTimeout(400);
+  it = await page.evaluate(id => { const x = ITEMS.get(id); return x && { sec: x.sec, t: x.t, a: x.a, o: x.o, reps: getSt(x)?.reps, old: SECS.get('os408c1s1').items.some(i => i.id === id) }; }, it.id);
+  check(it && it.sec === 'os408c1s2' && it.t === 'multi' && it.a.join() === '0,2' && it.o.length === 3 && it.reps === 2 && !it.old, `编辑题目：改成多选并移到其他小节，保留复习进度（${JSON.stringify(it)}）`);
   // 内置知识点：改内容以修正保存
-  const kp = await page.evaluate(() => secKps(SECS.get('learn1s1')).find(i => i.builtin).id);
+  const kp = await page.evaluate(() => secKps(SECS.get('os408c1s1')).find(i => i.builtin).id);
   await page.evaluate(() => refresh()); await page.waitForTimeout(300);
   await page.click(`[data-kp="${kp}"]`); await page.waitForSelector(`.kopen [data-edit="${kp}"]`); await page.click(`.kopen [data-edit="${kp}"]`); await page.waitForSelector('#ie-title');
   check(await page.evaluate(() => $('#ie-sec').disabled), '内置卡片不能移动');
   await page.fill('#ie-title', '改过的标题'); await page.click('.sheet-wrap:last-child [data-save]'); await page.waitForTimeout(400);
-  check(await page.evaluate(id => ITEMS.get(id).title === '改过的标题' && Store.get('sec/learn1s1').items.some(x => x.id === id && x._p), kp), '内置知识点可以编辑（以修正保存）');
+  check(await page.evaluate(id => ITEMS.get(id).title === '改过的标题' && Store.get('sec/os408c1s1').items.some(x => x.id === id && x._p), kp), '内置知识点可以编辑（以修正保存）');
   // 学习时卡片菜单里也能编辑
-  await page.evaluate(() => startSection('learn1s1')); await page.waitForSelector('.post [data-act="more"]');
+  await page.evaluate(() => startSection('os408c1s1')); await page.waitForSelector('.post [data-act="more"]');
   await page.click('.post [data-act="more"]'); await page.waitForTimeout(300);
   check(await page.evaluate(() => $$('.sheet .menu button').some(b => b.textContent.includes('编辑'))), '学习时卡片的「更多」菜单里有编辑');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
@@ -1417,34 +1420,34 @@ await run('学情分析：走查问题回归', async () => {
     const b = r.request().postDataJSON?.() || {}, last = b.messages?.at(-1)?.content, txt = typeof last === 'string' ? last : (last || []).map(p => p.text || '').join('\n');
     const reply = o => r.fulfill({ headers: { 'content-type': 'text/event-stream' }, body: sse([oa({ content: typeof o === 'string' ? o : JSON.stringify(o) })]) });
     if (txt.includes('独立解答下面这道题')) return solveFail ? r.fulfill({ status: 500, body: '{}' }) : reply({ answer: 'B', expr: '', x: '' });
-    if (txt.includes('请逐题识别')) { if (hold) await hold; return reply({ questions: [{ page: 1, no: txt.includes('第二批') ? '2' : '1', type: 'choice', stem: txt.includes('第二批') ? '第二批题' : '第一批题', options: ['甲', '乙'], answer: '', mine: 'A', mark: 'wrong', sec: 'learn1s1' }] }); }
+    if (txt.includes('请逐题识别')) { if (hold) await hold; return reply({ questions: [{ page: 1, no: txt.includes('第二批') ? '2' : '1', type: 'choice', stem: txt.includes('第二批') ? '第二批题' : '第一批题', options: ['甲', '乙'], answer: '', mine: 'A', mark: 'wrong', sec: 'os408c1s1' }] }); }
     if (txt.includes('出 2 道考查同一知识点')) return reply('::choice\n变式题\nA. 甲\nB. 乙\n= B\n?? 略');
     if (txt.includes('超时测试')) return; // 不回应
     return reply('好的');
   });
   await page.evaluate(async () => { await Platform.aiConfig.set({ provider: 'deepseek', kind: 'openai', key: 'sk-test', model: 'deepseek-chat', base: 'https://api.deepseek.com', vision: true }); await AI.reload(); });
   // 举一反三：隐藏的按钮真的不显示；生成中不能重复触发
-  const q = await page.evaluate(() => { const it = practiceItems(SECS.get('learn1s1')).find(x => x.t === 'choice'); setSt(it, schedule(null, 1)); attAdd({ id: it.id, c: it.course, s: it.sec, t: Date.now() - 1e3, m: 'practice', g: 1, ok: false, first: true, ans: [it.a ? 0 : 1] }); return it.id; });
+  const q = await page.evaluate(() => { const it = practiceItems(SECS.get('os408c1s1')).find(x => x.t === 'choice'); setSt(it, schedule(null, 1)); attAdd({ id: it.id, c: it.course, s: it.sec, t: Date.now() - 1e3, m: 'practice', g: 1, ok: false, first: true, ans: [it.a ? 0 : 1] }); return it.id; });
   await page.evaluate(id => variantSheet([id]), q); await page.waitForSelector('#vs-go');
   check(await page.evaluate(() => getComputedStyle($('#vs-stop')).display === 'none' && getComputedStyle($('#vs-play')).display === 'none'), '举一反三：「停止」「现在练」在出题前不显示');
   await page.evaluate(() => { $('#vs-go').click(); $('#vs-go').click(); }); await page.waitForSelector('#vs-play:not([hidden])', { timeout: 8000 });
   check(await page.evaluate(id => variantsOf(id).length === 1, q), '举一反三：连点两次只生成一次');
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
-  check(await page.evaluate(() => secStatus(SECS.get('learn1s1')) !== 'done' || true) && await page.evaluate(id => !practiceItems(SECS.get('learn1s1')).some(x => x.of === id), q), '变式题不计入小节的练习进度');
+  check(await page.evaluate(() => secStatus(SECS.get('os408c1s1')) !== 'done' || true) && await page.evaluate(id => !practiceItems(SECS.get('os408c1s1')).some(x => x.of === id), q), '变式题不计入小节的练习进度');
   // 盲解失败：提示原因，提问里的题不会被存成「答案待确认」
   solveFail = true;
-  await page.evaluate(() => askAdd({ id: 'qr1', t: Date.now(), src: 'chat', q: '这题怎么做', c: 'learn', s: 'learn1s1', kps: [], kind: 'problem', by: 'ai', prob: { stem: '回归测试题', options: ['甲', '乙'], answer: '' } }));
+  await page.evaluate(() => askAdd({ id: 'qr1', t: Date.now(), src: 'chat', q: '这题怎么做', c: 'os408', s: 'os408c1s1', kps: [], kind: 'problem', by: 'ai', prob: { stem: '回归测试题', options: ['甲', '乙'], answer: '' } }));
   await page.evaluate(() => askToCard(askById('qr1'))); await page.waitForTimeout(300);
   check(await page.evaluate(() => !askById('qr1').item && /繁忙|稍后/.test($('.toast')?.textContent || '')), '盲解出错时提示原因、不存题，可以再试');
   solveFail = false;
   // 录题：第一批识别中返回，第二批不会混进旧结果；切换标签要确认
   let release; hold = new Promise(r => release = r);
-  await page.evaluate(() => { startCapture({ course: 'learn', scope: 'all', imgs: [], text: '第一批' }); }); // 不等识别结果：识别被上面的 hold 拦着
+  await page.evaluate(() => { startCapture({ course: 'os408', scope: 'all', imgs: [], text: '第一批' }); }); // 不等识别结果：识别被上面的 hold 拦着
   await page.waitForSelector('#view [data-back]'); await page.waitForTimeout(200);
   check(await page.evaluate(() => Cap.stage === 'recog'), '录题：识别还没返回');
   await page.evaluate(() => $('#view [data-back]').click()); await page.waitForTimeout(500);
   hold = null; release();
-  await page.evaluate(() => startCapture({ course: 'learn', scope: 'all', imgs: [], text: '第二批' })); await page.waitForSelector('#cap-save:not([disabled])', { timeout: 8000 }); await page.waitForTimeout(500);
+  await page.evaluate(() => startCapture({ course: 'os408', scope: 'all', imgs: [], text: '第二批' })); await page.waitForSelector('#cap-save:not([disabled])', { timeout: 8000 }); await page.waitForTimeout(500);
   check(await page.evaluate(() => Cap.qs.length === 1 && Cap.qs[0].stem === '第二批题'), '录题：中途返回的那一批不会混进下一次');
   await page.evaluate(() => go('library', {}, { tab: true })); await page.waitForTimeout(300);
   check(await page.evaluate(() => Nav.stack.at(-1).view === 'capture' && !!$('.sheet')), '录题确认页切换底部标签前先确认');
@@ -1455,12 +1458,12 @@ await run('学情分析：走查问题回归', async () => {
   check(await page.evaluate(() => Nav.stack.length === 1 && Nav.stack[0].view === 'review' && !JSON.parse(sessionStorage.getItem('log:app') || '[]').includes('minimize')), '转场中按返回键：回到上一页');
   check(await page.evaluate(() => $$('.fbar').length <= 1), '转场后没有重复的返回栏');
   // 知识点卡选「没懂」不进错题本；答对后选「忘了」的题也能攻克
-  const kp = await page.evaluate(() => { const k = secKps(SECS.get('learn1s1'))[0]; setSt(k, schedule(null, 1)); return !wrongItems().includes(k); });
+  const kp = await page.evaluate(() => { const k = secKps(SECS.get('os408c1s1'))[0]; setSt(k, schedule(null, 1)); return !wrongItems().includes(k); });
   check(kp, '知识点卡选「没懂」不进错题本');
-  const fixed = await page.evaluate(() => { const it = [...ITEMS.values()].find(x => x.t === 'choice' && x.sec !== 'learn1s1' && !getSt(x)), D = 864e5, t = Date.now(); attAdd({ id: it.id, c: it.course, s: it.sec, t: t - 3 * D, m: 'practice', g: 1, ok: true, first: true }); setSt(it, schedule(null, 1, t - 3 * D)); attAdd({ id: it.id, c: it.course, s: it.sec, t: t - 2 * D, m: 'review', g: 3, ok: true, first: true }); attAdd({ id: it.id, c: it.course, s: it.sec, t: t - D, m: 'review', g: 3, ok: true, first: true }); return checkConquer(it); });
+  const fixed = await page.evaluate(() => { const it = [...ITEMS.values()].find(x => x.t === 'choice' && x.sec !== 'os408c1s1' && !getSt(x)), D = 864e5, t = Date.now(); attAdd({ id: it.id, c: it.course, s: it.sec, t: t - 3 * D, m: 'practice', g: 1, ok: true, first: true }); setSt(it, schedule(null, 1, t - 3 * D)); attAdd({ id: it.id, c: it.course, s: it.sec, t: t - 2 * D, m: 'review', g: 3, ok: true, first: true }); attAdd({ id: it.id, c: it.course, s: it.sec, t: t - D, m: 'review', g: 3, ok: true, first: true }); return checkConquer(it); });
   check(fixed, '答对后选了「忘了」的题，之后两天答对也能攻克');
   // 大量作答时学情页「记忆」分页不卡：20000 条
-  const perf = await page.evaluate(() => { const its = [...ITEMS.values()].filter(isQ).slice(0, 15), t0 = Date.now() - 120 * 864e5; for (let i = 0; i < 20000; i++) { const it = its[i % its.length]; attAdd({ id: it.id, c: it.course, s: it.sec, t: t0 + i * 500e3, m: 'review', g: i % 3 ? 3 : 1, ok: !!(i % 3), first: true }); } const a = performance.now(); fitPfa('learn'); refreshModels(true); return performance.now() - a; });
+  const perf = await page.evaluate(() => { const its = [...ITEMS.values()].filter(isQ).slice(0, 15), t0 = Date.now() - 120 * 864e5; for (let i = 0; i < 20000; i++) { const it = its[i % its.length]; attAdd({ id: it.id, c: it.course, s: it.sec, t: t0 + i * 500e3, m: 'review', g: i % 3 ? 3 : 1, ok: !!(i % 3), first: true }); } const a = performance.now(); fitPfa('os408'); refreshModels(true); return performance.now() - a; });
   check(perf < 2500, `20000 条作答时重新拟合 ${Math.round(perf)}ms`);
   // AI 长时间不响应：超时提示
   const to = await page.evaluate(async () => { AIClient.idleMs = 800; try { await AI.fn.json('超时测试'); return 'no'; } catch (e) { return AI.err(e); } finally { AIClient.idleMs = 90e3; } });
@@ -1474,7 +1477,7 @@ await run('学情分析：走查问题回归', async () => {
 await run('错题本移出与连续答错', async () => {
   const { page, ctx, errors } = await newPage();
   // 连续答错：同一道题最多再出现 2 次；当天只计一次复习和一次答错
-  const q = await page.evaluate(() => { const it = practiceItems(SECS.get('learn1s1')).find(x => x.t === 'choice'); setSt(it, schedule(null, 3, Date.now() - 5 * 864e5)); getSt(it).due = Date.now() - 1e3; saveSrs('learn'); return { id: it.id, wrong: it.a === 0 ? 1 : 0 }; });
+  const q = await page.evaluate(() => { const it = practiceItems(SECS.get('os408c1s1')).find(x => x.t === 'choice'); setSt(it, schedule(null, 3, Date.now() - 5 * 864e5)); getSt(it).due = Date.now() - 1e3; saveSrs('os408'); return { id: it.id, wrong: it.a === 0 ? 1 : 0 }; });
   await page.evaluate(id => go('session', { kind: 'items', ids: [id] }), q.id); await page.waitForSelector('.post .opt');
   for (let k = 0; k < 6; k++) { const o = page.locator(`.post:not(:has(.verdict)) .opt[data-i="${q.wrong}"]`).first(); if (!(await o.count())) break; await o.scrollIntoViewIfNeeded(); await o.click(); await page.waitForTimeout(250); }
   const rs = await page.evaluate(id => ({ shown: Feed.queue.filter(x => x.id === id).length, r: todayStats().r, bad: todayStats().bad, att: attOf(id).filter(a => dayKey(a.t) === dayKey()).length }), q.id);
@@ -1487,7 +1490,7 @@ await run('错题本移出与连续答错', async () => {
   await page.locator('.sheet .menu button', { hasText: '移出错题本' }).click(); await page.waitForTimeout(500);
   check(await page.locator('[data-wi]').count() === n0 - 1 && await page.evaluate(id => !wrongItems().some(x => x.id === id) && !conqueredItems().some(x => x.id === id), q.id), '错题本里直接移出：不在待巩固，也不算已攻克');
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), '错题本行加了菜单按钮后不溢出');
-  await page.evaluate(id => { const st = getSt(ITEMS.get(id)); st.won = Date.now(); saveSrs('learn'); go('wrongbook', { tab: 'won' }, { replace: true }); }, q.id); await page.waitForSelector(`[data-wm="${q.id}"]`);
+  await page.evaluate(id => { const st = getSt(ITEMS.get(id)); st.won = Date.now(); saveSrs('os408'); go('wrongbook', { tab: 'won' }, { replace: true }); }, q.id); await page.waitForSelector(`[data-wm="${q.id}"]`);
   await page.locator(`[data-wm="${q.id}"]`).click(); await page.waitForSelector('.sheet .menu button');
   await page.locator('.sheet .menu button', { hasText: '放回待巩固' }).click(); await page.waitForTimeout(500);
   check(await page.evaluate(id => wrongItems().some(x => x.id === id), q.id), '已攻克的题可以放回待巩固');
@@ -1556,8 +1559,14 @@ await run('页面转场：标签栏不跳、悬浮按钮随页面滑入、首屏
   check(mid.docW === mid.W && Math.abs(mid.tb - mid.H) < 1, `推入页面时文档不被撑宽，标签栏留在原位（文档宽 ${mid.docW}）`);
   check(mid.back !== null && mid.back < 40, '推入页面时返回按钮跟着页面一起滑入');
   // 切标签：按标签顺序左右滑入
-  const tabDir = async t => { await page.evaluate(t => go(t, {}, { tab: true }), t); return page.evaluate(() => (document.getAnimations().find(a => a.effect?.target?.id === 'view')?.effect.getKeyframes()[0].transform) || ''); };
-  await page.waitForTimeout(700); const toRight = await tabDir('review'); await page.waitForTimeout(700); const toLeft = await tabDir('library'); await page.waitForTimeout(700);
+  const tabDir = t => page.evaluate(async tab => {
+    const view = $('#view');
+    await Promise.all(view.getAnimations().map(a => a.finished));
+    go(tab, {}, { tab: true });
+    return view.getAnimations().find(a => a.effect.getKeyframes()[0].transform)?.effect.getKeyframes()[0].transform || '';
+  }, t);
+  const toRight = await tabDir('review'), toLeft = await tabDir('library');
+  await page.waitForSelector('.navghost', { state: 'detached' });
   check(/translateX\(\d+px\)/.test(toRight) && /translateX\(-\d+px\)/.test(toLeft), `切换标签时新页面从对应方向滑入（向右的标签从右边进：${toRight}；向左：${toLeft}）`);
   // 不闪：切标签的整个过程中，旧页始终不透明地垫在下面（新页盖在上面淡入），不会两页都半透明露出空底色
   const solid = await page.evaluate(async () => {
@@ -1568,7 +1577,7 @@ await run('页面转场：标签栏不跳、悬浮按钮随页面滑入、首屏
   });
   check(solid === 'ok', `切换标签时旧页一直不透明并垫在新页下面，不会闪出空白（${solid}）`);
   await page.waitForTimeout(600);
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(700);
+  await page.evaluate(() => go('section', { id: 'os408c1s1' })); await page.waitForTimeout(700);
   await page.click('#start'); await page.waitForTimeout(120);
   check(await page.evaluate(() => { const p = $('#feed .post'); return !!p && +getComputedStyle(p).opacity > .9; }), '进入学习时首屏卡片随页面一起进场，不是转场结束后才浮现');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
@@ -1624,10 +1633,11 @@ await run('可交互的函数图像：滑块、读数、提示、旋转体 3D', 
   await page.evaluate(() => { $('#ips').innerHTML = md('```plot\nslider x 0..1\nf x\n```'); });
   check(await page.locator('#ips pre.fig').count() === 1, '滑块名写成 x 等保留字时给出错误说明');
   // 在详解页里横向拖滑块：只改数值，不会把详解页滑走
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForTimeout(600); await page.click('#start'); await page.waitForSelector('.post');
-  await page.evaluate(() => { const el = [...document.querySelectorAll('#feed [data-pk]')].find(e => Feed.posts.get(e.dataset.pk).it.d?.includes('slider')); Detail.open(Feed.posts.get(el.dataset.pk), 'd', el); });
+  await page.evaluate(() => go('section', { id: 'os408c3s1' }));
+  await page.click('[data-kp="os408-tlb"]');
+  await page.click('[data-kp-study="os408-tlb"]');
   await page.waitForTimeout(700);
-  const r = page.locator('.dtl [data-vsl="1"]'); await r.scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
+  const r = page.locator('.dtl [data-vsl="0"]'); await r.scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
   const rb = await r.boundingBox(), v0 = +(await r.inputValue()), cdp = await ctx.newCDPSession(page), y = rb.y + rb.height / 2;
   const td = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   await td('touchStart', rb.x + rb.width * .5); for (let i = 1; i <= 10; i++) { await td('touchMove', rb.x + rb.width * (.5 + .045 * i)); await page.waitForTimeout(16); } await td('touchEnd'); await page.waitForTimeout(500);
@@ -1665,8 +1675,8 @@ await run('智能复习中心与学习情况页', async () => {
   const { page, ctx, errors } = await newPage();
   const due1 = await page.evaluate(() => {
     const t = Date.now() - 4 * 864e5;
-    for (const kp of secKps(SECS.get('learn1s1'))) { setSt(kp, schedule(null, 1, t)); }
-    saveSrs('learn');
+    for (const kp of secKps(SECS.get('os408c1s1'))) { setSt(kp, schedule(null, 1, t)); }
+    saveSrs('os408');
     for (let i = 1; i < 4; i++) S().stats[addDays(dayKey(), -i)] = { n: 3, r: 1, ok: 1, bad: 0, sec: 120, c: {} };
     saveState(); go('today', {}, { tab: true });
     return dueItems().length;
@@ -1677,12 +1687,12 @@ await run('智能复习中心与学习情况页', async () => {
   const hub = await page.evaluate(() => ({ view: Nav.stack.at(-1).view, title: $('#view .ptitle')?.textContent, back: !!$('#view [data-back]'), tabs: [...document.querySelectorAll('#rv-tab [data-rtab]')].map(b => b.dataset.rtab).join(','), total: $('.rvh b').textContent, rows: [...document.querySelectorAll('[data-rvc]')].map(b => b.querySelector('.r').textContent).join(','), wrong: !!$('[data-rvk="wrong"]'), star: !!$('[data-rvk="star"]') }));
   check(hub.view === 'rvhub' && hub.title === '复习' && hub.back && hub.tabs === 'smart,date,free' && hub.total === String(due1) && hub.rows === String(due1) && hub.wrong && hub.star, `点复习进入三合一复习中心（智能推荐 / 按日期 / 自由复习）：${JSON.stringify(hub)}`);
   // 再让第 2 章知识点也待巩固，按章复习只出这一章
-  await page.evaluate(() => { const t = Date.now() - 4 * 864e5; for (const kp of secKps(SECS.get('learn2s1'))) { setSt(kp, schedule(null, 1, t)); } saveSrs('learn'); refresh(); });
+  await page.evaluate(() => { const t = Date.now() - 4 * 864e5; for (const kp of secKps(SECS.get('os408c2s1'))) { setSt(kp, schedule(null, 1, t)); } saveSrs('os408'); refresh(); });
   await page.waitForTimeout(400);
   const chips = await page.evaluate(() => [...document.querySelectorAll('#view [data-rvch]')].map(b => b.textContent.replace(/\s+/g, '')).join(','));
-  check(/第1章\d+,第2章\d+/.test(chips), `课程下面列出各章的推荐巩固数（${chips}）`);
-  await page.click('[data-rvch="learn2"]'); await page.waitForTimeout(700);
-  check(await page.evaluate(() => Feed.params.kind === 'review' && Feed.queue.length > 0 && Feed.queue.every(it => SECS.get(it.sec).chap === 'learn2')), '点某一章只复习这一章');
+  check(chips === '第2章3,第1章2', `各章按推荐巩固数从多到少排列（${chips}）`);
+  await page.click('[data-rvch="os408c2"]'); await page.waitForTimeout(700);
+  check(await page.evaluate(() => Feed.params.kind === 'review' && Feed.queue.length > 0 && Feed.queue.every(it => SECS.get(it.sec).chap === 'os408c2')), '点某一章只复习这一章');
   await page.evaluate(() => back()); await page.waitForTimeout(700);
   check(await page.evaluate(() => Nav.stack.at(-1).view === 'rvhub'), '复习完返回到复习页');
   await page.click('[data-rvall]'); await page.waitForTimeout(700);
@@ -1700,7 +1710,7 @@ await run('主动回忆：复习时先回忆再显示要点', async () => {
   await page.evaluate(() => go('settings')); await page.waitForTimeout(500);
   check(await page.locator('#s-recall[aria-checked="false"]').count() === 1, '「主动回忆」默认关闭（保持原来直接显示的行为）');
   await page.click('#s-recall'); await page.waitForTimeout(300);
-  await page.evaluate(() => { const t = Date.now() - 5 * 864e5; for (const kp of secKps(SECS.get('learn1s1'))) { setSt(kp, schedule(null, 1, t)); } saveSrs('learn'); openReview('review', { course: 'learn' }); });
+  await page.evaluate(() => { const t = Date.now() - 5 * 864e5; for (const kp of secKps(SECS.get('os408c1s1'))) { setSt(kp, schedule(null, 1, t)); } saveSrs('os408'); openReview('review', { course: 'os408' }); });
   await page.waitForTimeout(700);
   const kp = () => page.evaluate(() => { const e = [...document.querySelectorAll('#feed [data-pk]')].find(e => Feed.posts.get(e.dataset.pk).it.t === 'kp'); const p = Feed.posts.get(e.dataset.pk); return { pk: p.pk, phase: p.phase, keypts: !!e.querySelector('.keypts'), bars: e.querySelectorAll('.rc-bars i').length, rates: e.querySelectorAll('[data-act="rate"]').length, tag: /复习/.test(e.querySelector('.ph-meta')?.textContent || ''), detail: !!e.querySelector('[data-act="detail"]') }; });
   const a = await kp();
@@ -1709,10 +1719,10 @@ await run('主动回忆：复习时先回忆再显示要点', async () => {
   await page.click(`[data-pk="${a.pk}"] .pf [data-act="reveal"]`); await page.waitForTimeout(400);
   const b = await page.evaluate(pk => { const e = document.querySelector(`[data-pk="${pk}"]`); return { keypts: !!e.querySelector('.keypts'), rates: [...e.querySelectorAll('[data-act="rate"]')].map(x => x.textContent.trim()).join(' ') }; }, a.pk);
   check(b.keypts && b.rates === '还没记住 记住了', `点「显示要点」后显示要点和两档巩固自评（${b.rates}）`);
-  await page.evaluate(() => startSection('learn1s2')); await page.waitForTimeout(600);
+  await page.evaluate(() => startSection('os408c1s2')); await page.waitForTimeout(600);
   check(await page.evaluate(() => Feed.posts.get(document.querySelector('#feed [data-pk]').dataset.pk).phase === 'back'), '第一次学的知识点照常直接显示');
   await page.evaluate(() => go('settings')); await page.waitForTimeout(500); await page.click('#s-recall'); await page.waitForTimeout(300);
-  await page.evaluate(() => openReview('review', { course: 'learn' })); await page.waitForTimeout(600);
+  await page.evaluate(() => openReview('review', { course: 'os408' })); await page.waitForTimeout(600);
   check(await page.evaluate(() => P().recall !== true) && (await kp()).phase === 'back', '设置里关闭「主动回忆」后，复习直接显示要点');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
@@ -1722,7 +1732,7 @@ await run('笔记编辑器：所见即所得、快捷输入、待办、工具栏
   const { page, ctx, errors } = await newPage();
   // Markdown 与块互转：常见写法原样往返
   check(await page.evaluate(() => { const t = '# 标题\n\n段落一\n第二行\n\n- 甲\n  - 乙\n1. 一\n2. 二\n- [x] 做完\n- [ ] 没做\n\n> 引用\n\n```plot\ny=x\n```\n\n$$\na^2\n$$\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n![配图](img:i1)'; return nbSer(nbParse(t)) === t; }), '笔记正文按块解析后再写回，Markdown 不变');
-  const id = await page.evaluate(() => Notes.create({ course: 'learn', sec: 'learn1s1', title: '遗忘曲线', body: '今天学到**遗忘曲线**。\n\n## 我的理解\n\n- 先快后慢\n- 复习能拉回来\n\n> 还没想通的地方\n\n- [ ] 明天复习' }).id);
+  const id = await page.evaluate(() => Notes.create({ course: 'os408', sec: 'os408c1s1', title: '遗忘曲线', body: '今天学到**遗忘曲线**。\n\n## 我的理解\n\n- 先快后慢\n- 复习能拉回来\n\n> 还没想通的地方\n\n- [ ] 明天复习' }).id);
   await page.evaluate(id => go('note', { id }), id); await page.waitForSelector('#ne-body .nbk'); await page.waitForTimeout(400);
   check(await page.evaluate(() => getComputedStyle($('.tabbar')).visibility === 'hidden' && !!$('.nbar') && !$('#ne-mode') && !$('.card.doc')), '笔记页是一整张画布：没有预览 / 编辑切换，底部标签栏换成笔记工具栏');
   check(await page.evaluate(() => !/\*\*|##|- \[/.test($('#ne-body').textContent) && !!$('#ne-body .t-h2') && $$('#ne-body .t-ul').length === 2 && !!$('#ne-body .t-quote') && !!$('#ne-body .t-todo [data-x]') && !!$('#ne-body .t-p strong')), '不在编辑的内容显示排版后的样子（加粗、标题、列表、引用、待办），看不到 Markdown 符号');
@@ -1763,7 +1773,7 @@ await run('笔记编辑器：所见即所得、快捷输入、待办、工具栏
   check(await page.evaluate(() => !$('#ne-body textarea') && getComputedStyle($('.nbar [data-nb="kbd"]')).display === 'none'), '收起键盘：回到排版后的样子');
   await shot(page, 'note-editor');
   // 笔记列表：没写标题时第一行当标题，不重复
-  await page.evaluate(() => Notes.create({ course: 'learn', title: '', body: '第一行当标题\n\n第二行做摘要' }));
+  await page.evaluate(() => Notes.create({ course: 'os408', title: '', body: '第一行当标题\n\n第二行做摘要' }));
   await page.click('[data-back]'); await page.waitForTimeout(300); await page.evaluate(() => go('notebook', {}, { tab: true })); await page.waitForTimeout(500);
   check(await page.evaluate(() => { const c = $$('.ncard').find(x => /第一行当标题/.test(x.textContent)); return c && $('b', c).textContent === '第一行当标题' && $('p', c).textContent === '第二行做摘要'; }), '笔记列表：没写标题时第一行当标题，摘要不重复');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
@@ -1795,7 +1805,7 @@ await run('设置精简、搜索笔记、清空记录', async () => {
   await page.click('.sheet [data-close]'); await page.waitForTimeout(500);
   check(await page.evaluate(() => /17px/.test($('#s-typo').textContent)), '关掉弹层后设置页显示当前字号');
   // 搜索：我的笔记和卡片笔记也能搜到
-  await page.evaluate(() => { Notes.create({ course: 'learn', sec: 'learn1s1', title: '间隔效应的心得', body: '分散练习比集中练习记得牢，这就是独角兽法则。' }); const it = SECS.get('learn1s2').items[0]; (S().notes ||= {})[it.id] = '我的记法：麒麟口诀'; saveState(); searchQ = ''; go('search'); });
+  await page.evaluate(() => { Notes.create({ course: 'os408', sec: 'os408c1s1', title: '间隔效应的心得', body: '分散练习比集中练习记得牢，这就是独角兽法则。' }); const it = SECS.get('os408c1s2').items[0]; (S().notes ||= {})[it.id] = '我的记法：麒麟口诀'; saveState(); searchQ = ''; go('search'); });
   await page.waitForSelector('#sq'); await page.fill('#sq', '独角兽'); await page.waitForTimeout(200);
   check(await page.evaluate(() => $$('#sr [data-note]').length === 1 && /我的笔记/.test($('#sr [data-note]').textContent) && !!$('#sr mark')), '搜索能搜到我的笔记正文');
   await page.fill('#sq', '麒麟口诀'); await page.waitForTimeout(200);
@@ -1806,11 +1816,11 @@ await run('设置精简、搜索笔记、清空记录', async () => {
   await page.click('#sr [data-note]'); await page.waitForTimeout(500);
   check(await page.evaluate(() => Nav.stack.at(-1).view === 'note'), '点笔记结果打开笔记');
   // 清空学习记录：作答、提问记录和每日明细一起清掉，课程和笔记保留
-  await page.evaluate(() => { const it = SECS.get('learn1s1').items[0]; setSt(it, schedule(null, 3, Date.now())); saveSrs('learn'); attAdd({ id: it.id, c: 'learn', s: 'learn1s1', t: Date.now(), m: 'learn', g: 3 }); askAdd({ id: 'q1', t: Date.now(), src: 'chat', q: '测试', c: 'learn' }); S().hist = { [dayKey()]: { learn1s1: [1, 0, 0, 0] } }; S().reports = { learn: { at: 1, findings: [] } }; plan().fit = { at: 1 }; saveState(); go('settings'); });
+  await page.evaluate(() => { const it = SECS.get('os408c1s1').items[0]; setSt(it, schedule(null, 3, Date.now())); saveSrs('os408'); attAdd({ id: it.id, c: 'os408', s: 'os408c1s1', t: Date.now(), m: 'learn', g: 3 }); askAdd({ id: 'q1', t: Date.now(), src: 'chat', q: '测试', c: 'os408' }); S().hist = { [dayKey()]: { os408c1s1: [1, 0, 0, 0] } }; S().reports = { os408: { at: 1, findings: [] } }; plan().fit = { at: 1 }; saveState(); go('settings'); });
   await page.waitForTimeout(500);
   check(await page.evaluate(() => attAll().length > 0 && askAll().length > 0), '清空前有作答和提问记录');
   await page.click('#s-reset'); await page.waitForTimeout(400); await page.click('.sheet .acts [data-v="1"]'); await page.waitForTimeout(500);
-  const z = await page.evaluate(() => ({ att: Store.keys('att/').length, ask: Store.keys('ask/').length, attN: attAll().length, askN: askAll().length, hist: Object.keys(S().hist || {}).length, rep: Object.keys(S().reports || {}).length, fit: !!plan().fit, srs: Object.keys(Store.get('srs/learn')?.c || {}).length, notes: Notes.all().length, course: COURSES.has('learn') }));
+  const z = await page.evaluate(() => ({ att: Store.keys('att/').length, ask: Store.keys('ask/').length, attN: attAll().length, askN: askAll().length, hist: Object.keys(S().hist || {}).length, rep: Object.keys(S().reports || {}).length, fit: !!plan().fit, srs: Object.keys(Store.get('srs/os408')?.c || {}).length, notes: Notes.all().length, course: COURSES.has('os408') }));
   check(!z.att && !z.ask && !z.attN && !z.askN && !z.hist && !z.rep && !z.fit && !z.srs, `清空后不留作答、提问、每日明细、学情报告和拟合参数（${JSON.stringify(z)}）`);
   check(z.notes === 1 && z.course, '课程和笔记保留');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
@@ -1819,7 +1829,7 @@ await run('设置精简、搜索笔记、清空记录', async () => {
 
 await run('旧数据迁移：书签并入收藏', async () => {
   const { page, ctx, errors } = await newPage();
-  const r = await page.evaluate(() => { const ids = SECS.get('learn1s1').items.slice(0, 2).map(it => it.id); const m = { stars: { [ids[1]]: 1 }, bookmarks: { learn: [{ it: ids[0], sec: 'learn1s1', at: 1 }, { it: ids[1], sec: 'learn1s1', at: 2 }] } }; const changed = migrateState(m); return { changed, stars: Object.keys(m.stars).sort().join(), want: ids.slice().sort().join(), bm: 'bookmarks' in m, again: migrateState(m) }; });
+  const r = await page.evaluate(() => { const ids = SECS.get('os408c1s1').items.slice(0, 2).map(it => it.id); const m = { stars: { [ids[1]]: 1 }, bookmarks: { os408: [{ it: ids[0], sec: 'os408c1s1', at: 1 }, { it: ids[1], sec: 'os408c1s1', at: 2 }] } }; const changed = migrateState(m); return { changed, stars: Object.keys(m.stars).sort().join(), want: ids.slice().sort().join(), bm: 'bookmarks' in m, again: migrateState(m) }; });
   check(r.changed && r.stars === r.want && !r.bm && !r.again, `旧的书签转成收藏，不重复，迁移只做一次（${JSON.stringify(r)}）`);
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
@@ -1867,13 +1877,13 @@ await run('精工微交互：记忆印记、印章微光、步骤滑块、手账
   await page.waitForTimeout(400);
   check(wrongCk.ck && !wrongCk.conf && await page.evaluate(() => !$('.confetti')), '答错题触发自动打卡时不误放礼花');
   // 3) 会话顶栏步骤胶囊 .ssteps 切换带滑块，结束后清理
-  await page.evaluate(() => startSection('learn1s1')); await page.waitForSelector('.ssteps [data-step="practice"]');
+  await page.evaluate(() => startSection('os408c1s1')); await page.waitForSelector('.ssteps [data-step="practice"]');
   await page.click('.ssteps [data-step="practice"]'); await page.waitForTimeout(60);
   const hasThumb = await page.evaluate(() => $$('.ssteps .segthumb').length === 1);
   await page.waitForTimeout(450);
   check(hasThumb && await page.evaluate(() => $$('.segthumb').length === 0), '学习会话步骤胶囊切换平滑滑动，结束后不留滑块');
   // 4) 笔记待办勾选弹出弹性光环，状态栏在保存中与已保存间平滑切换
-  await page.evaluate(() => { const n = Notes.create({ course: 'learn', title: '动效测试', body: '- [ ] 复习公式' }); go('note', { id: n.id }); });
+  await page.evaluate(() => { const n = Notes.create({ course: 'os408', title: '动效测试', body: '- [ ] 复习公式' }); go('note', { id: n.id }); });
   await page.waitForSelector('.nbx');
   await page.click('.nbx'); await page.waitForTimeout(80);
   const td = await page.evaluate(() => ({ pop: $('.nbx')?.classList.contains('tdpop'), saving: $('#ne-saved')?.textContent }));
@@ -1881,7 +1891,7 @@ await run('精工微交互：记忆印记、印章微光、步骤滑块、手账
   await page.waitForTimeout(750);
   check(await page.evaluate(() => /已保存/.test($('#ne-saved')?.textContent || '') && !$('#ne-saved')?.classList.contains('saving')), '防抖落盘后状态切换为「已保存」');
   // 5) 学情知识地图色块带级联延迟序号 --i
-  await page.evaluate(() => go('insight', { course: 'learn' })); await page.waitForSelector('.km-t');
+  await page.evaluate(() => go('insight', { course: 'os408' })); await page.waitForSelector('.km-t');
   check(await page.evaluate(() => $$('.km-t').every((el, i) => el.style.getPropertyValue('--i') === String(i))), '知识地图色块按序号级联入场');
   // 6) 关闭界面动效时所有新微交互均静默跳过
   await page.evaluate(() => { P().motion = false; applyPrefs(); go('today', {}, { tab: true }); }); await page.waitForTimeout(300);
@@ -1893,24 +1903,24 @@ await run('精工微交互：记忆印记、印章微光、步骤滑块、手账
 await run('调整顺序；课程包不带卡片', async () => {
   const { page, ctx, errors } = await newPage();
   // 1) 小节里的知识点、题目调整顺序（内置课程也可以，刷新后保留）
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForSelector('#smore');
-  const before = await page.evaluate(() => ({ k: learnItems(SECS.get('learn1s1')).map(i => i.id), q: practiceItems(SECS.get('learn1s1')).map(i => i.id) }));
+  await page.evaluate(() => go('section', { id: 'os408c1s1' })); await page.waitForSelector('#smore');
+  const before = await page.evaluate(() => ({ k: learnItems(SECS.get('os408c1s1')).map(i => i.id), q: practiceItems(SECS.get('os408c1s1')).map(i => i.id) }));
   await page.click('#smore'); await page.waitForTimeout(300); await page.locator('.sheet .menu button', { hasText: '调整顺序' }).click(); await page.waitForSelector('[data-osave]');
   check(await page.evaluate(() => $('[data-mv="0:0:-1"]').disabled && $$('.ordrow').length >= 3), '排序弹层：分「学习」「练习」两组，第一项不能再上移');
   await page.click('[data-mv="0:0:1"]'); await page.click('[data-mv="1:0:1"]'); await page.click('[data-osave]'); await page.waitForTimeout(400);
-  const after = await page.evaluate(() => ({ k: learnItems(SECS.get('learn1s1')).map(i => i.id), q: practiceItems(SECS.get('learn1s1')).map(i => i.id), first: $('[data-kp]')?.dataset.kp === secKps(SECS.get('learn1s1'))[0].id }));
+  const after = await page.evaluate(() => ({ k: learnItems(SECS.get('os408c1s1')).map(i => i.id), q: practiceItems(SECS.get('os408c1s1')).map(i => i.id), first: $('[data-kp]')?.dataset.kp === secKps(SECS.get('os408c1s1'))[0].id }));
   check(after.k[0] === before.k[1] && after.k[1] === before.k[0] && after.q[0] === before.q[1] && after.first, '知识点和题目的顺序已调整，小节页立即更新');
   await page.evaluate(() => Store.flushAll?.()); await page.reload(); await page.waitForSelector('.dayband');
-  const kept = await page.evaluate(() => ({ k: learnItems(SECS.get('learn1s1')).map(i => i.id), q: practiceItems(SECS.get('learn1s1')).map(i => i.id) }));
+  const kept = await page.evaluate(() => ({ k: learnItems(SECS.get('os408c1s1')).map(i => i.id), q: practiceItems(SECS.get('os408c1s1')).map(i => i.id) }));
   check(kept.k.join() === after.k.join() && kept.q.join() === after.q.join(), '重新打开 App 后顺序保留');
-  await page.evaluate(() => startSection('learn1s1')); await page.waitForSelector('.post[data-pk]');
+  await page.evaluate(() => startSection('os408c1s1')); await page.waitForSelector('.post[data-pk]');
   check(await page.evaluate(k => Feed.queue[0]?.id === k, after.k[0]), '学习时按调整后的顺序出卡');
   // 2) 课程包不再带首页卡片；旧课程包里的卡片导入时忽略
-  const pack = await page.evaluate(() => coursePack(COURSES.get('learn'), false));
+  const pack = await page.evaluate(() => coursePack(COURSES.get('os408'), false));
   check(!('cards' in pack.course), '导出的课程包不带卡片');
   pack.course.cards = [{ type: 'text', title: '旧卡片', body: 'x' }];
   const nid = await page.evaluate(p => { importPack(p, 'x'); return Nav.stack.at(-1).params.id; }, pack); await page.waitForSelector('#cnotes');
-  check(await page.evaluate(id => id !== 'learn' && COURSES.has(id) && !('cards' in homeCfg()), nid), '导入带卡片的旧课程包：课程正常导入，卡片被忽略');
+  check(await page.evaluate(id => id !== 'os408' && COURSES.has(id) && !('cards' in homeCfg()), nid), '导入带卡片的旧课程包：课程正常导入，卡片被忽略');
   check(!errors.length, '没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await ctx.close();
 });
@@ -2117,8 +2127,8 @@ await run('课程封面图片、卡片内插图、全屏缩放与 Markdown v2 �
 
 await run('知识点↔题目关联：学后练习、错题知识回想与题目拓展、手动关联', async () => {
   const { page, ctx, errors } = await newPage();
-  // 1) 从示例课程「学习的科学」1.1 节知识点展开区与学习卡打开全屏详细学习页，完成学习并进入专属练习流
-  await page.evaluate(() => go('section', { id: 'learn1s1' }));
+  // 1) 从示例课程「计算机操作系统」1.1 节知识点展开区与学习卡打开全屏详细学习页，完成学习并进入专属练习流
+  await page.evaluate(() => go('section', { id: 'os408c1s1' }));
   await page.waitForSelector('[data-kp]');
   await page.locator('[data-kp]').first().click();
   await page.waitForSelector('.kopen [data-kp-study]');
@@ -2144,7 +2154,7 @@ await run('知识点↔题目关联：学后练习、错题知识回想与题目
 
   // 无关联题的知识点打开详细学习时，仍显示「暂无练习题」与手动/AI 出题兜底入口
   const fallbackOk = await page.evaluate(() => {
-    const emptySec = { id: 'tmpsec', course: 'learn', items: [{ id: 'tmpkp', t: 'kp', title: '空练习点', q: '- 要点', d: '详细内容', sec: 'tmpsec', course: 'learn' }] };
+    const emptySec = { id: 'tmpsec', course: 'os408', items: [{ id: 'tmpkp', t: 'kp', title: '空练习点', q: '- 要点', d: '详细内容', sec: 'tmpsec', course: 'os408' }] };
     SECS.set('tmpsec', emptySec);
     ITEMS.set('tmpkp', emptySec.items[0]);
     const html = Detail.html({ it: emptySec.items[0] }, 'd');
@@ -2162,7 +2172,7 @@ await run('知识点↔题目关联：学后练习、错题知识回想与题目
 
   // 2) 进入判断练习题，故意选错 → 出现「回顾知识点」与「练一道同类题」闭环区
   await page.evaluate(() => {
-    const sec = SECS.get('learn1s2');
+    const sec = SECS.get('os408c1s2');
     const tf = secQs(sec).find(q => q.t === 'tf');
     go('session', { kind: 'items', ids: [tf.id] });
   });
@@ -2176,7 +2186,7 @@ await run('知识点↔题目关联：学后练习、错题知识回想与题目
     hasExpand: !!$('.post .qwrong-bar [data-act="expand-kp"]'),
     expandText: $('.post .qwrong-bar [data-act="expand-kp"]')?.textContent?.trim() || '',
   }));
-  check(loop.hasRecall && /间隔效应/.test(loop.recallText), `答错后显示关联知识点回想按钮（${loop.recallText}）`);
+  check(loop.hasRecall && /多道批处理/.test(loop.recallText), `答错后显示关联知识点回想按钮（${loop.recallText}）`);
   check(loop.hasExpand && /练一道同类题/.test(loop.expandText), `答错后显示同知识点同类题按钮（${loop.expandText}）`);
 
   // 3) 点击知识点打开「知识回想」抽屉（主动回忆模式：先遮罩 → 揭晓要点 → 展开详解）
@@ -2201,7 +2211,7 @@ await run('知识点↔题目关联：学后练习、错题知识回想与题目
 
   // 5) 手动调整关联知识点并保存到状态
   const linkedOk = await page.evaluate(async () => {
-    const sec = SECS.get('learn1s1'), kp = secKps(sec)[1], q = secQs(sec).find(x => x.t === 'choice');
+    const sec = SECS.get('os408c1s1'), kp = secKps(sec)[1], q = secQs(sec).find(x => x.t === 'choice');
     linkKpSheet(q);
     await new Promise(r => setTimeout(r, 80));
     const chip = $(`.sheet [data-lk="${kp.id}"]`);
@@ -2258,8 +2268,8 @@ await run('QA 评审修复：AI 校验/报错重试、单题完成条件、KaTeX
   check(true, '点击重试按钮可重新发起并成功收到回复');
 
   // 3) 单道单选题未作答时不渲染「练习完成 查看小结」，作答后才显示
-  await page.evaluate(() => go('section', { id: 'learn1s1' })); await page.waitForSelector('.qrow [data-q="learn1s1-1dwae7x"]');
-  await page.click('.qrow [data-q="learn1s1-1dwae7x"]'); await page.waitForSelector('#feed .post .opt');
+  await page.evaluate(() => go('section', { id: 'os408c1s1' })); await page.waitForSelector('.qrow [data-q="os408-q11-3"]');
+  await page.click('.qrow [data-q="os408-q11-3"]'); await page.waitForSelector('#feed .post .opt');
   check(await page.evaluate(() => $('#sc')?.textContent === '0/1' && !$('#feed .endc')), '单道单选题 0/1 未作答时不提前显示「练习完成」');
   await page.click('#feed .post .opt[data-i="2"]'); await page.waitForSelector('#feed .endc');
   check(await page.evaluate(() => $('#sc')?.textContent === '1/1' && /练习完成/.test($('#feed .endc h3')?.textContent || '')), '作答完成后才展示「练习完成 查看小结」');
@@ -2269,7 +2279,7 @@ await run('QA 评审修复：AI 校验/报错重试、单题完成条件、KaTeX
   const katexCss = fs.readFileSync(path.join(ROOT, 'www/vendor/katex/katex.min.css'), 'utf8');
   check(indexHtml.includes('KaTeX_Main-Regular.woff2') && !katexCss.includes('font-display:block') && katexCss.includes('font-display:swap'), 'KaTeX 核心字体预加载且使用 font-display:swap');
   await page.evaluate(() => {
-    const sec = SECS.get('learn1s1');
+    const sec = SECS.get('os408c1s1');
     saveItems(sec.id, [{ id: 'kp-math-test', t: 'kp', title: '香农定理', q: '容量 $C = W\\log_2(1 + S/N)$\n$$E = mc^2$$' }]);
     go('section', { id: sec.id });
   });
@@ -2389,7 +2399,7 @@ await run('课程 v3 · 质量检查、修复、知识导航与时间安排', as
   const ids = await page.evaluate(() => {
     const text = '@course v3demo | 算法基础 | #3461f0 | 计算机\n@chapter v3c1 | 算法\n@section 算法的实现\n::kp 插入排序\n@id sort\n@type algorithm\n@requires seq\n@objective 会写出排序过程\n@minutes 4\n要点\n---\n排序的详解\n@section 基本概念\n::kp 顺序表\n@id seq\n@minutes 2\n存储结构\n@practice\n::tf\n下标从零开始。\n= 对\n@kp sort | seq\n?? 本例采用零基下标。';
     const c = importPack(parseRemoteCoursePayload(text, 'demo'), 'demo', { silent: true });
-    coursePlan('learn').on = false; coursePlan(c.id).pace = 2; saveState();
+    coursePlan('os408').on = false; coursePlan(c.id).pace = 2; saveState();
     go('course', { id: c.id });
     return courseSecs(COURSES.get(c.id)).map(x => x.id);
   });
@@ -2747,7 +2757,7 @@ await run('课程 v3 · 依据作答记录补弱和限制范围', async () => {
   const signals = await page.evaluate(() => {
     const text = '@course demo | 备考\n@chapter democ1 | 基础\n@section 一\n::kp 存储\n@id weak\n顺序存储\n---\n地址连续\n@practice\n::tf\n@id test1\n采用连续存储。\n= 对\n@kp weak\n?? 连续\n::tf\n@id test2\n存储地址可以不连续。\n= 错\n@kp weak\n?? 连续\n::qa\n@id test3\n@level L3\n下标为 1 的元素地址？\n---\n首地址加一个元素大小\n@kp weak\n?? 下标从 0 开始\n@chapter democ2 | 补充\n@section 二\n::kp 补充内容\n@id other\n要点\n---\n详解';
     importPack(parseRemoteCoursePayload(text, 'demo'), 'demo', { silent: true });
-    coursePlan('learn').on = false; coursePlan('demo').pace = 1;
+    coursePlan('os408').on = false; coursePlan('demo').pace = 1;
     homeCfg().range.demo = ['democ1'];
     const now = Date.now();
     const state = { s: 50, d: 4, reps: 3, lapses: 0, last: now, lr: 4, ivl: 30, due: now + 30 * DAY };

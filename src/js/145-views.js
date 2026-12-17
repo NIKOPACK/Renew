@@ -18,20 +18,12 @@ const coverTitleHTML = t => {
   const m = String(t || '').match(/^(.+?)([（(][^（）()]{1,14}[）)])$/);
   return m ? `${esc(m[1])}<span class="book-sub">${esc(m[2])}</span>` : esc(t);
 };
-const memoryCurve = `<svg viewBox="0 0 140 98" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-  <path d="M4 90H137M6 3V90" stroke-width=".7"/>
-  <path d="M6 6Q10 64 35 71T132 82" stroke-dasharray="2 3"/>
-  <path d="M6 6Q10 57 23 62V6Q30 46 60 55V6Q82 41 132 42"/>
-  <path d="M23 62V90M60 55V90" stroke-width=".7" stroke-dasharray="2 3"/>
-  <g fill="currentColor"><circle cx="6" cy="6" r="2.5"/><circle cx="23" cy="6" r="2.5"/><circle cx="60" cy="6" r="2.5"/></g>
-</svg>`;
 function coverHTML(c, done = false) {
-  const sample = c.builtin && c.id === 'learn';
   return `<div class="cover${c.cover ? ' has-cov' : ''}" style="--c:${safeColor(c.color)}">
     ${c.cover ? `<img class="cov-img" data-cover-c="${esc(c.id)}" alt="" decoding="async">` : ''}
-    <span class="cat">${sample ? '记忆与学习' : esc(c.cat)}</span>
+    <span class="cat">${esc(c.cat)}</span>
     <b>${coverTitleHTML(c.title)}</b>
-    <span class="art">${sample ? memoryCurve : ico(courseIcon(c))}</span>
+    <span class="art">${ico(courseIcon(c))}</span>
     ${done ? `<span class="done">${ico('check')}</span>` : ''}
   </div>`;
 }

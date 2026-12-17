@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './load.mjs';
 
-const sample = { builtin: true, id: 'learn', cat: '示例课程', title: '学习的科学', color: '#3461f0' };
+const sample = { builtin: true, id: 'os408', cat: '示例课程', title: '计算机操作系统', color: '#2862bd' };
 function shelf(courses) {
   const view = {}, create = {};
   const g = load(['000-util.js', '001-icons.js', '145-views.js'], {
@@ -19,17 +19,17 @@ function shelf(courses) {
   return { g, html: view.innerHTML };
 }
 
-test('书架仅页眉提供新建入口；示例封面使用遗忘曲线，保留分类', () => {
+test('书架仅页眉提供新建入口；示例封面使用终端图标，保留分类', () => {
   assert.doesNotMatch(shelf([]).html, /class="tile/);
   const { html } = shelf([sample]);
-  assert.match(html, /示例课程.*记忆与学习.*学习的科学.*stroke-dasharray.*未开始.*5 节/s);
+  assert.match(html, /示例课程.*计算机操作系统.*data-icon="terminal".*未开始.*5 节/s);
 });
 
 test('自选图片保留加载标记，默认书封使用线框课程图标并转义标题', () => {
   const { g } = shelf([]);
   const html = g.coverHTML({ ...sample, builtin: false, icon: 'cpu', title: '<A>（长标题）', cover: 'asset:cover' });
-  assert.match(html, /has-cov.*data-cover-c="learn".*&lt;A&gt;.*长标题.*data-icon="cpu" data-iw=""/s);
-  assert.doesNotMatch(html, /记忆与学习/);
+  assert.match(html, /has-cov.*data-cover-c="os408".*&lt;A&gt;.*长标题.*data-icon="cpu" data-iw=""/s);
+  assert.doesNotMatch(html, /data-icon="terminal"/);
 });
 
 test('书架与课程详情的进度文案和进度条一致', () => {

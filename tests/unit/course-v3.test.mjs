@@ -403,3 +403,19 @@ print(len(kps),len(qs),sum(bool(k['d']) for k in kps),counts.count(0),linked)`, 
   assert.deepEqual(data(cards(out.course)), data(cards(pack.course)));
   assert.deepEqual(data(cards(g.parseCourseDSL(g.courseSourceMD(c))).map(g.stripItem)), data(cards(pack.course)));
 });
+
+test('未指定 @id 的旧课程仍由 JS 与 Python 生成一致的卡片哈希', () => {
+  const file = 'examples/learn.txt';
+  const g = env();
+  const compiled = spawnSync('python3', ['-B', '-c', `import json, sys
+from scripts.build_content import parse_files
+courses, _, _ = parse_files([sys.argv[1]])
+print(json.dumps(courses['learn']))`, file], { encoding: 'utf8' });
+  assert.equal(compiled.status, 0, compiled.stderr);
+  const course = JSON.parse(compiled.stdout);
+  const used = new Set();
+  for (const sec of sections(course)) {
+    for (const it of sec.items) assert.equal(g.stableCardId(sec.id, it, used), it.id);
+  }
+  assert.equal(used.size, 25);
+});

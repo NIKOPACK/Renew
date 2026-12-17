@@ -29,7 +29,7 @@ function newCourseSheet() {
 let AIDraft = null;
 function manualCourseSheet() {
   const body = h(`<div style="display:flex;flex-direction:column;gap:12px">
-    <label class="field"><span>课程名称</span><input class="inp" id="mc-t" placeholder="如：数据结构、考研英语" maxlength="40"></label>
+    <label class="field"><span>课程名称</span><input class="inp" id="mc-t" placeholder="如：计算机操作系统、考研英语" maxlength="40"></label>
     <label class="field"><span>分类（可选）</span><input class="inp" id="mc-c" placeholder="如：计算机、外语" maxlength="20"></label>
     <button class="btn pri block" id="mc-ok">${ico('check')}创建并打开</button>
   </div>`);
