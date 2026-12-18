@@ -46,7 +46,7 @@
     "@capacitor/ios": "^8.6.3",
     "@phosphor-icons/core": "^2.1.1",
     "esbuild": "^0.28.2",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "katex": "^0.16.47",
     "mammoth": "^1.13.1",
