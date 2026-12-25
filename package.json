@@ -52,7 +52,7 @@
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^3.11.174",
     "playwright": "^1.65.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "engines": {
     "node": ">=22.13"
