@@ -28,7 +28,7 @@
     "ios": "npm run sync && cap open ios"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.18.0",
+    "@anthropic-ai/sdk": "^1.25.0",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.3",
     "@capacitor/filesystem": "^8.1.6",
